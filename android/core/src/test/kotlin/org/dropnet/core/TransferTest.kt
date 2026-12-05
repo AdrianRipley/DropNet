@@ -133,6 +133,23 @@ class TransferTest {
         assertFalse(timed.succeeded)
     }
 
+    @Test fun busyOutputDefersRetryButNotAbsoluteLifetime() {
+        val transfer = BoundedTransfer(ByteArray(587), 5, maxValueBytes = 20,
+            maxAttempts = 2, ackTimeoutMillis = 15000, lifetimeMillis = 45000)
+        assertEquals(74, transfer.start(0).size)
+        for (now in listOf(15000L, 44500L)) {
+            assertTrue(transfer.poll(now, allowRetry = false).isEmpty())
+            assertEquals(1, transfer.attempts)
+            assertFalse(transfer.finished)
+        }
+        assertTrue(transfer.poll(45000, allowRetry = false).isEmpty())
+        assertTrue(transfer.finished)
+        assertFalse(transfer.succeeded)
+        assertEquals(1, transfer.attempts)
+        transfer.acknowledge(45000)
+        assertFalse(transfer.succeeded)
+    }
+
     @Test fun lateAckCannotBypassDeadlineWhenPollWasDelayed() {
         val timed = BoundedTransfer(byteArrayOf(1), 2, ackTimeoutMillis = 10, lifetimeMillis = 10)
         timed.start(0)

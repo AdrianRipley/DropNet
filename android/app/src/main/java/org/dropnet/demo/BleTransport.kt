@@ -226,7 +226,14 @@ class BleTransport(private val context: Context, private val store: NodeStore,
         fun pollTransfer(expected: BoundedTransfer) {
             handler.postDelayed({
                 if (closed || transfer !== expected) return@postDelayed
-                if (!busy && queue.isEmpty()) enqueue(expected.poll(SystemClock.elapsedRealtime()))
+                val idle = !busy && queue.isEmpty()
+                val retry = expected.poll(SystemClock.elapsedRealtime(), allowRetry = idle)
+                if (expected.finished && !idle) {
+                    // Stop queued fragments as well as the ACK wait at the lifetime limit.
+                    close("Limite trasferimento raggiunto; copia conservata")
+                    return@postDelayed
+                }
+                if (idle) enqueue(retry)
                 if (expected.finished) {
                     update("Nessuna conferma: copia conservata per un prossimo incontro")
                     transfer = null; pending = null

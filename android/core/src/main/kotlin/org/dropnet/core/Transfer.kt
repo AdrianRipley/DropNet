@@ -166,7 +166,8 @@ class BoundedTransfer(
         return fragments.map { it.copyOf() }
     }
 
-    fun poll(nowMillis: Long): List<ByteArray> {
+    /** Check lifetime on every tick, even when the caller cannot queue a retry. */
+    fun poll(nowMillis: Long, allowRetry: Boolean = true): List<ByteArray> {
         val first = checkNotNull(started) { "Transfer has not started" }
         require(nowMillis >= lastNow) { "Transfer clock moved backwards" }
         lastNow = nowMillis
@@ -175,6 +176,7 @@ class BoundedTransfer(
             finished = true
             return emptyList()
         }
+        if (!allowRetry) return emptyList()
         if (nowMillis - lastAttempt < ackTimeoutMillis) return emptyList()
         if (attempts >= maxAttempts) {
             finished = true
