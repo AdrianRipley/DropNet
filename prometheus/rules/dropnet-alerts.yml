@@ -1,0 +1,220 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Prometheus Alerting Rules for DropNet
+
+groups:
+  - name: dropnet-simulator
+    interval: 30s
+    rules:
+      # Delivery rate alerts
+      - alert: DropNetSimulatorLowDeliveryRate
+        expr: dropnet_simulator_delivery_rate < 0.5
+        for: 5m
+        labels:
+          severity: warning
+          component: simulator
+        annotations:
+          summary: "Low delivery rate for {{ $labels.policy }}"
+          description: "Delivery rate for policy {{ $labels.policy }} is {{ $value | humanizePercentage }} for more than 5 minutes"
+
+      - alert: DropNetSimulatorCriticalDeliveryRate
+        expr: dropnet_simulator_delivery_rate < 0.1
+        for: 2m
+        labels:
+          severity: critical
+          component: simulator
+        annotations:
+          summary: "Critical delivery rate for {{ $labels.policy }}"
+          description: "Delivery rate for policy {{ $labels.policy }} is {{ $value | humanizePercentage }} for more than 2 minutes"
+
+      # Latency alerts
+      - alert: DropNetSimulatorHighLatency
+        expr: histogram_quantile(0.95, rate(dropnet_simulator_delivery_latency_seconds_bucket[5m])) > 30
+        for: 5m
+        labels:
+          severity: warning
+          component: simulator
+        annotations:
+          summary: "High P95 latency for {{ $labels.policy }}"
+          description: "P95 delivery latency for policy {{ $labels.policy }} is {{ $value }}s"
+
+      - alert: DropNetSimulatorCriticalLatency
+        expr: histogram_quantile(0.99, rate(dropnet_simulator_delivery_latency_seconds_bucket[5m])) > 120
+        for: 2m
+        labels:
+          severity: critical
+          component: simulator
+        annotations:
+          summary: "Critical P99 latency for {{ $labels.policy }}"
+          description: "P99 delivery latency for policy {{ $labels.policy }} is {{ $value }}s"
+
+      # Message drop alerts
+      - alert: DropNetSimulatorHighDropRate
+        expr: |
+          (rate(dropnet_simulator_messages_dropped_total[5m]) / rate(dropnet_simulator_messages_generated_total[5m])) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+          component: simulator
+        annotations:
+          summary: "High message drop rate for {{ $labels.policy }}"
+          description: "Drop rate for policy {{ $labels.policy }} is {{ $value | humanizePercentage }}"
+
+      # Contact utilization
+      - alert: DropNetSimulatorLowContactUtilization
+        expr: |
+          (rate(dropnet_simulator_control_bytes_total[5m]) / rate(dropnet_simulator_offered_contact_bytes_total[5m])) > 0.8
+        for: 10m
+        labels:
+          severity: warning
+          component: simulator
+        annotations:
+          summary: "High control plane overhead for {{ $labels.policy }}"
+          description: "Control plane overhead for policy {{ $labels.policy }} is {{ $value | humanizePercentage }}"
+
+      # Campaign alerts
+      - alert: DropNetCampaignHighFailureRate
+        expr: |
+          (dropnet_campaign_failed_runs / dropnet_campaign_total_runs) > 0.1
+        for: 1m
+        labels:
+          severity: warning
+          component: campaign
+        annotations:
+          summary: "High campaign failure rate"
+          description: "Campaign {{ $labels.campaign_id }} has {{ $value | humanizePercentage }} failure rate"
+
+  - name: dropnet-android
+    interval: 30s
+    rules:
+      # Battery alerts
+      - alert: DropNetAndroidLowBattery
+        expr: dropnet_android_battery_level_percent < 20
+        for: 5m
+        labels:
+          severity: warning
+          component: android
+        annotations:
+          summary: "Low battery on Android device"
+          description: "Battery level is {{ $value }}%"
+
+      - alert: DropNetAndroidCriticalBattery
+        expr: dropnet_android_battery_level_percent < 10
+        for: 2m
+        labels:
+          severity: critical
+          component: android
+        annotations:
+          summary: "Critical battery on Android device"
+          description: "Battery level is {{ $value }}%"
+
+      # Network alerts
+      - alert: DropNetAndroidNoNetwork
+        expr: dropnet_android_network_type == 0
+        for: 10m
+        labels:
+          severity: warning
+          component: android
+        annotations:
+          summary: "No network connectivity on Android device"
+          description: "Device has been without network for 10 minutes"
+
+      # Memory alerts
+      - alert: DropNetAndroidHighMemoryUsage
+        expr: dropnet_android_memory_usage_percent > 85
+        for: 5m
+        labels:
+          severity: warning
+          component: android
+        annotations:
+          summary: "High memory usage on Android device"
+          description: "Memory usage is {{ $value }}%"
+
+      - alert: DropNetAndroidCriticalMemoryUsage
+        expr: dropnet_android_memory_usage_percent > 95
+        for: 2m
+        labels:
+          severity: critical
+          component: android
+        annotations:
+          summary: "Critical memory usage on Android device"
+          description: "Memory usage is {{ $value }}%"
+
+      # Crash alerts
+      - alert: DropNetAndroidCrashDetected
+        expr: increase(dropnet_android_app_crashes_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+          component: android
+        annotations:
+          summary: "Application crash detected"
+          description: "{{ $value }} crashes detected in the last 5 minutes"
+
+      # BLE alerts
+      - alert: DropNetAndroidHighBleFailureRate
+        expr: |
+          rate(dropnet_android_ble_connections_total{result="failure"}[5m]) / rate(dropnet_android_ble_connections_total[5m]) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+          component: android
+        annotations:
+          summary: "High BLE connection failure rate"
+          description: "BLE connection failure rate is {{ $value | humanizePercentage }}"
+
+  - name: dropnet-infrastructure
+    interval: 30s
+    rules:
+      # Prometheus alerts
+      - alert: PrometheusTargetDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+          component: infrastructure
+        annotations:
+          summary: "Target {{ $labels.job }} is down"
+          description: "Target {{ $labels.job }} has been down for 1 minute"
+
+      # Disk space
+      - alert: DropNetDiskSpaceLow
+        expr: (node_filesystem_avail_bytes / node_filesystem_size_bytes) * 100 < 10
+        for: 5m
+        labels:
+          severity: warning
+          component: infrastructure
+        annotations:
+          summary: "Low disk space on {{ $labels.instance }}"
+          description: "Disk space is {{ $value }}% available"
+
+      - alert: DropNetDiskSpaceCritical
+        expr: (node_filesystem_avail_bytes / node_filesystem_size_bytes) * 100 < 5
+        for: 2m
+        labels:
+          severity: critical
+          component: infrastructure
+        annotations:
+          summary: "Critical disk space on {{ $labels.instance }}"
+          description: "Disk space is {{ $value }}% available"
+
+      # Memory
+      - alert: DropNetHighMemoryUsage
+        expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 85
+        for: 5m
+        labels:
+          severity: warning
+          component: infrastructure
+        annotations:
+          summary: "High memory usage on {{ $labels.instance }}"
+          description: "Memory usage is {{ $value }}%"
+
+      # CPU
+      - alert: DropNetHighCpuUsage
+        expr: (1 - avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[5m]))) * 100 > 85
+        for: 10m
+        labels:
+          severity: warning
+          component: infrastructure
+        annotations:
+          summary: "High CPU usage on {{ $labels.instance }}"
+          description: "CPU usage is {{ $value }}%"

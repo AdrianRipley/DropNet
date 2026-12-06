@@ -1,0 +1,77 @@
+# Sensor Network Configuration
+
+simulation:
+  policy: "epidemic"
+  loss_seed: 42
+  trace: true
+
+collector:
+  id: "collector"
+  capacity: 65536
+  dedup_capacity: 512
+
+sensors:
+  - id: "sensor-01"
+    location: "Field A"
+    interval: 300          # 5 minutes
+    sensors: ["temperature", "humidity", "pressure", "battery"]
+    mobile: false
+
+  - id: "sensor-02"
+    location: "Field B"
+    interval: 300
+    sensors: ["temperature", "humidity", "pressure", "battery"]
+    mobile: false
+
+  - id: "sensor-03"
+    location: "Greenhouse"
+    interval: 180          # 3 minutes
+    sensors: ["temperature", "humidity", "pressure"]
+    mobile: false
+
+  - id: "sensor-04"
+    location: "Weather Station"
+    interval: 600          # 10 minutes
+    sensors: ["temperature", "humidity", "pressure", "signal"]
+    mobile: false
+
+relays:
+  - id: "relay-01"
+    name: "Tractor"
+    mobile: true
+
+  - id: "relay-02"
+    name: "Drone"
+    mobile: true
+
+contact_defaults:
+  rate: 5000               # bytes/second
+  budget: 20000            # bytes per contact
+  loss: 0.1                # 10% packet loss (challenging radio)
+
+scenario:
+  # Morning collection round
+  - contact: ["sensor-01", "relay-01", 60]
+  - contact: ["relay-01", "sensor-02", 60]
+  - contact: ["relay-01", "sensor-03", 60]
+  - contact: ["relay-01", "collector", 120]
+
+  - advance: 1800          # 30 minutes
+
+  # Drone aerial pickup
+  - contact: ["sensor-04", "relay-02", 60]
+  - contact: ["relay-02", "collector", 60]
+
+  - advance: 1800
+
+  # Tractor second round
+  - contact: ["sensor-01", "relay-01", 60]
+  - contact: ["relay-01", "sensor-02", 60]
+  - contact: ["relay-01", "collector", 120]
+
+  - advance: 3600          # 1 hour
+
+# Data format
+reading_format: "compact"  # compact text format for low overhead
+ttl: 86400                 # 24 hours
+hop_limit: 10

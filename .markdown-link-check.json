@@ -1,0 +1,27 @@
+{
+  "ignorePatterns": [
+    "http://127.0.0.1:*",
+    "http://localhost:*",
+    "https://developer.android.com/*",
+    "https://github.com/AdrianRipley/DropNet/discussions",
+    "https://github.com/AdrianRipley/DropNet/issues",
+    "https://github.com/AdrianRipley/DropNet/releases/*"
+  ],
+  "retryOn429": true,
+  "retryCount": 3,
+  "fallbackRetryDelay": 5000,
+  "aliveStatusCodes": [200, 301, 302],
+  "ignoreDirectories": [
+    ".git",
+    "scripts/outputs",
+    "fixtures/baselines",
+    ".ai-tools",
+    "free-claude-code",
+    ".fcc-runtime",
+    "community",
+    "research",
+    "android/app/build",
+    "android/core/build",
+    "simulator/scripts/outputs"
+  ]
+}

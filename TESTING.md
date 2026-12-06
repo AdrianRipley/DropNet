@@ -6,18 +6,26 @@ which provides a debug Android APK, source, checksums and validation reports.
 Use synthetic messages only: there is no encryption or authentication. The app
 participates only while its screen remains open. It is not an emergency messenger.
 
-## Three-phone relay experiment
+## 📋 Three-phone relay experiment — Detailed Plan
 
-Use three compatible Android phones (Android 8/API 26 or later). Follow the
+**Nuovo**: Piano completo in [`TEST_PLAN_3_PHONES.md`](TEST_PLAN_3_PHONES.md) con 3 esperimenti:
+
+| Esperimento | Cosa testa | Durata |
+|-------------|------------|--------|
+| **1. Base A→B→C** | Relay persistenza, riavvio B, no duplicati | ~15 min |
+| **2. Lifetime 45s** | Copia conservata se scade durante coda occupata | ~10 min |
+| **3. Busy Queue** | Retry differiti, lifetime rispettato | ~10 min |
+
+### Quick Reference (da TEST_PLAN_3_PHONES.md)
+
+Use three compatible Android phones (Android 10/API 29+ recommended). Follow the
 [Android guide](docs/ANDROID.md), including permissions and device limitations.
 
-1. Install the same identified release APK on A, B and C. Record its version/checksum.
-2. Keep C paused or unreachable. Create a synthetic message on A addressed to C.
-3. Start participation on A and B; wait for B's saved-for-forwarding status.
-4. Stop or turn off A. Restart B's app, then explicitly restart participation.
-5. Bring B and C together with both app screens open. Record whether C receives it.
-6. Repeat the encounter and observe duplicate suppression. Retention is bounded;
-   this does not establish exactly-once delivery forever.
+1. **Build APK** from commit `3f97446` (include fix Transfer lifetime) — vedi `docs/ANDROID.md`
+2. Install same APK on A, B, C. Record version/checksum.
+3. **Esperimento 1 (Base)**: C spento/lontano → A invia a C → A↔B (B salva) → **Spegni A** → **Riavvia B** → B↔C → C riceve **1 copia** → Ripeti B↔C → **No duplicati**
+4. **Esperimento 2 (Lifetime)**: A→B, allontana B da C >45s → B: "copia conservata" → Riavvicina B↔C → C riceve
+5. **Esperimento 3 (Busy Queue)**: A invia 3 msg rapidi → A↔B (coda GATT occupata) → Attendi >45s → B chiude, conserva → B↔C → C riceve tutti e 3
 
 Report each attempt, including failures. A relay acceptance ACK is not proof that
 C received the message. This experiment does not test a propagated final receipt

@@ -15,6 +15,7 @@ object RelaySelfTest {
         val prefix = "selftest-${UUID.randomUUID()}"
         val ids = List(3) { UUID.randomUUID() }
         val names = List(3) { "$prefix-$it.sqlite" }
+        // NodeStore now uses schema version 2 with priority column
         val stores = names.mapIndexed { index, name -> NodeStore(context, name, ids[index]) }.toMutableList()
         try {
             val now = System.currentTimeMillis()

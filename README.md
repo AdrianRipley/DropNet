@@ -92,6 +92,19 @@ authentication, anonymity guarantee, radio-range measurement or energy measureme
 It is not ready for sensitive messages or emergency use. Retained deduplication
 state is bounded; do not infer unlimited exactly-once delivery.
 
+## Documentation
+
+| Document | Description |
+|----------|-------------|
+| [API Reference](docs/API_REFERENCE.md) | Complete Kotlin core API, Python simulator API, shared binary formats with byte diagrams, version compatibility matrix |
+| [Architecture Diagrams](docs/ARCHITECTURE_DIAGRAMS.md) | Mermaid diagrams: system context, containers, components, sequences (message flow, contact exchange, restart recovery, BLE transport), deployment |
+| [Developer Guide](docs/DEVELOPER_GUIDE.md) | Environment setup (Linux/macOS/Windows), Android BLE debugging (logcat, PCAP), simulator internals (event queue, RNG, SQLite), adding policies, running campaigns at scale |
+| [Security Audit](docs/SECURITY_AUDIT.md) | Threat model summary, current gaps (no crypto, no auth, etc.), planned mitigations (v0.5-v1.0), audit checklist, attack scenarios |
+| [Protocol Specification](docs/PROTOCOL.md) | Wire formats (DATA, Compact, Fragment, App Envelope), clocks, ACK, compatibility |
+| [Threat Model](docs/THREAT_MODEL.md) | Assets, boundaries, implemented containment, explicitly absent protections |
+| [Android Guide](docs/ANDROID.md) | Build, test, foreground experiment, implemented transport/storage |
+| [Simulator README](simulator/README.md) | Offline reference simulator workflow, assumptions, campaign interpretation |
+
 ## Participate
 
 **Testers wanted:** use the [demo release](https://github.com/AdrianRipley/DropNet/releases/tag/v0.4.0-demo)

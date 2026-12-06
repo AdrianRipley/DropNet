@@ -13,11 +13,40 @@ The checked-in wrapper selects Gradle 9.4.1; the Android Gradle plugin is 9.1.1.
 The first build downloads normal Maven/Gradle dependencies. SDK auto-download is
 disabled: install the stated SDK components deliberately before building.
 
+### Quick start (Ubuntu/Debian)
+
 ```sh
-cd android
-export ANDROID_HOME=/path/to/your/android-sdk
-export JAVA_HOME=/path/to/your/jdk-17
+# 1. Installa JDK 17
+sudo apt update && sudo apt install -y openjdk-17-jdk
+
+# 2. Installa Android SDK (command line tools)
+#    Scarica da https://developer.android.com/studio#command-tools
+#    Esempio:
+mkdir -p ~/Android/Sdk/cmdline-tools
+cd ~/Android/Sdk/cmdline-tools
+wget https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+unzip commandlinetools-linux-11076708_latest.zip
+mv cmdline-tools latest
+export ANDROID_HOME=~/Android/Sdk
+export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin
+yes | sdkmanager --licenses
+sdkmanager "platforms;android-36" "build-tools;36.1.0" "platform-tools"
+
+# 3. Build DropNet
+cd /home/pietro/Documenti/ChatGPT/DropNet/publication/DropNet/android
+export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64  # verifica con: ls /usr/lib/jvm/
+export ANDROID_HOME=~/Android/Sdk
 sh gradlew :core:test :app:assembleDebug :app:assembleDebugAndroidTest
+```
+
+### Verifica build
+
+```sh
+# APK debug (installabile su telefoni)
+ls -lh app/build/outputs/apk/debug/app-debug.apk
+
+# Test report JVM
+cat core/build/reports/tests/test/index.html  # apri in browser
 ```
 
 The debug APK is `app/build/outputs/apk/debug/app-debug.apk`. This is a debug
