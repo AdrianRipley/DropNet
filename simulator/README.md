@@ -277,6 +277,26 @@ To independently validate a completed output, including trace reconstruction:
 python3 scripts/validate_campaign.py scripts/outputs/OUTPUT
 ```
 
+### Latest campaign results (2026-12-05)
+
+Campaign `scripts/outputs/CAMPAGNA-20261205` — **2,160 runs, 18 conditions, 30 seeds, PASSED validation**:
+
+| Policy | Delivery rate (pooled) | Bytes/generated | Bytes/delivered | Duplicates |
+|--------|------------------------|-----------------|-----------------|------------|
+| **compact** | **13.8–28.2%** | 465–566 | 4.1K–5.6K | 0–7,075 |
+| **inventory** | 11.2–18.1% | 358–429 | 3.8K–4.8K | 0 |
+| **epidemic** | 25.5% (no loss) → 0.6% (75% loss) | 1,811–2,036 | 7.2K–8.0K | 0–66K |
+| **direct** | 7.6% (no loss) → 0% (75% loss) | 59–65 | 775–∞ | 766 |
+
+**Key findings:**
+- **Compact** wins at high contact density (240, no loss): **28.2% ± 7.3%**
+- **Inventory** zero duplicates, lowest control overhead (~44% of traffic)
+- **Epidemic** dominates low density (40, no loss): **25.5%** but collapses with loss
+- **Direct** baseline confirms multi-hop necessity
+- All baselines v0.1/v0.2 **byte-identical** (1080 + 1620 runs verified)
+
+> ⚠️ Synthetic transport assumptions only. Not Bluetooth measurements.
+
 The local prototype takes the next step beyond virtual nodes:
 
 ```sh

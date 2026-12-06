@@ -1,0 +1,4 @@
+# Offline Chat Requirements
+# Run: pip install -r requirements.txt
+
+pyyaml>=6.0

@@ -1,0 +1,171 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# DropNet Observability Stack
+# Run with: docker-compose -f docker-compose.observability.yaml up -d
+
+version: '3.8'
+
+services:
+  # Prometheus for metrics collection
+  prometheus:
+    image: prom/prometheus:v2.47.0
+    container_name: dropnet-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/rules:/etc/prometheus/rules:ro
+      - prometheus-data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=30d'
+      - '--web.enable-lifecycle'
+      - '--web.enable-admin-api'
+    restart: unless-stopped
+    networks:
+      - dropnet-observability
+
+  # Prometheus Pushgateway for batch/ephemeral jobs
+  pushgateway:
+    image: prom/pushgateway:v1.6.0
+    container_name: dropnet-pushgateway
+    ports:
+      - "9091:9091"
+    volumes:
+      - pushgateway-data:/pushgateway
+    restart: unless-stopped
+    networks:
+      - dropnet-observability
+
+  # Grafana for visualization
+  grafana:
+    image: grafana/grafana:10.1.0
+    container_name: dropnet-grafana
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./grafana/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_INSTALL_PLUGINS=grafana-piechart-panel
+    restart: unless-stopped
+    networks:
+      - dropnet-observability
+    depends_on:
+      - prometheus
+
+  # Jaeger for distributed tracing
+  jaeger:
+    image: jaegertracing/all-in-one:1.48
+    container_name: dropnet-jaeger
+    ports:
+      - "16686:16686"  # UI
+      - "6831:6831/udp"  # Agent
+      - "14268:14268"  # Collector HTTP
+      - "4317:4317"    # OTLP gRPC
+      - "4318:4318"    # OTLP HTTP
+    environment:
+      - COLLECTOR_OTLP_ENABLED=true
+      - SPAN_STORAGE_TYPE=badger
+    volumes:
+      - jaeger-data:/var/lib/jaeger
+    restart: unless-stopped
+    networks:
+      - dropnet-observability
+
+  # Loki for log aggregation
+  loki:
+    image: grafana/loki:2.9.0
+    container_name: dropnet-loki
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./loki/config.yml:/etc/loki/local-config.yaml:ro
+      - loki-data:/loki
+    command: -config.file=/etc/loki/local-config.yaml
+    restart: unless-stopped
+    networks:
+      - dropnet-observability
+
+  # Promtail for log shipping
+  promtail:
+    image: grafana/promtail:2.9.0
+    container_name: dropnet-promtail
+    volumes:
+      - ./promtail/config.yml:/etc/promtail/config.yml:ro
+      - ./logs:/var/log/dropnet:ro
+      - /var/log:/var/log/host:ro
+    command: -config.file=/etc/promtail/config.yml
+    restart: unless-stopped
+    networks:
+      - dropnet-observability
+    depends_on:
+      - loki
+
+  # DropNet Simulator (example)
+  simulator:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.simulator
+    container_name: dropnet-simulator
+    ports:
+      - "8080:8080"
+      - "9090:9090"
+    volumes:
+      - ./simulator-output:/data
+      - ./simulator-config:/config
+    environment:
+      - PYTHONUNBUFFERED=1
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
+      - DROP_METRICS_NAMESPACE=dropnet
+      - DROP_METRICS_SUBSYSTEM=simulator
+      - DROP_PUSHGATEWAY_URL=http://pushgateway:9091
+      - DROP_HEALTH_PORT=8080
+    restart: unless-stopped
+    networks:
+      - dropnet-observability
+    depends_on:
+      - pushgateway
+      - jaeger
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 1G
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+
+  # Metrics exporter (periodic push to pushgateway)
+  metrics-exporter:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.exporter
+    container_name: dropnet-metrics-exporter
+    volumes:
+      - ./simulator-output:/data:ro
+    environment:
+      - PUSHGATEWAY_URL=http://pushgateway:9091
+      - JOB_NAME=dropnet-simulator
+      - EXPORT_INTERVAL=30
+    restart: unless-stopped
+    networks:
+      - dropnet-observability
+    depends_on:
+      - pushgateway
+
+networks:
+  dropnet-observability:
+    driver: bridge
+
+volumes:
+  prometheus-data:
+  pushgateway-data:
+  grafana-data:
+  jaeger-data:
+  loki-data:
