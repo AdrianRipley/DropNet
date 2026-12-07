@@ -49,6 +49,7 @@ object Varint {
 
     /** Returns the value and the offset after it. */
     fun decode(data: ByteArray, offset: Int): Pair<Long, Int> {
+        require(offset >= 0) { "Negative offset" }
         var value = 0L
         for (i in 0 until MAX_BYTES) {
             require(offset + i < data.size) { "Truncated varint" }
@@ -56,6 +57,7 @@ object Varint {
             value = value or ((b and 0x7F).toLong() shl (7 * i))
             if (b and 0x80 == 0) {
                 require(i == 0 || b != 0) { "Non-canonical varint" }
+                require(value >= 0L) { "Varint overflow" }
                 return value to offset + i + 1
             }
         }
@@ -65,6 +67,9 @@ object Varint {
 
 /** Raw DEFLATE (RFC 1951, no zlib/gzip wrapper) with bounded inflation. */
 object RawDeflate {
+    /** Upper bound on any inflated body; matches the 512-byte text limit. */
+    const val MAX_INFLATED = 512
+
     fun compress(data: ByteArray): ByteArray {
         val deflater = Deflater(9, true)
         try {
@@ -81,6 +86,7 @@ object RawDeflate {
 
     /** Inflates at most expected+1 bytes; requires exact length, end of stream, no trailing input. */
     fun inflateBounded(body: ByteArray, expected: Int): ByteArray {
+        require(expected in 0..MAX_INFLATED) { "Inflated size out of range" }
         val inflater = Inflater(true)
         try {
             inflater.setInput(body)
@@ -203,7 +209,10 @@ object CompactCodecV2 {
 
     fun fingerprint32(id: String, salt: Long): Int = (CompactCodec.fingerprint(id, salt) ushr 32).toInt()
 
-    fun summarySize(count: Int): Int = 1 + Varint.encode(count.toLong()).size + 8 + TOKEN_BYTES * count
+    fun summarySize(count: Int): Int {
+        require(count in 0..MAX_TOKENS) { "Too many summary tokens" }
+        return 1 + Varint.encode(count.toLong()).size + 8 + TOKEN_BYTES * count
+    }
 
     fun encodeSummary(salt: Long, tokens: Collection<Int>): ByteArray {
         val sorted = tokens.distinct().sortedWith(unsignedOrder)
@@ -260,6 +269,7 @@ object CompactCodecV2 {
 
     fun encodeDigest(ids: Collection<String>, salt: Long): ByteArray {
         val (count, digest) = inventoryDigest(ids, salt)
+        require(count <= MAX_TOKENS) { "Too many inventory tokens" }
         val c = Varint.encode(count.toLong())
         return ByteBuffer.allocate(1 + c.size + 16).apply {
             put(DIGEST_TAG.toByte())
