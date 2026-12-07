@@ -64,6 +64,12 @@ See [PUBLICATION_NOTES.md](PUBLICATION_NOTES.md) for the explicit packaging chan
 - `baseline_comparison.json`, `previous_version_comparison.json`: exact checks
   of original v0.1 and v0.2 fields, including all counters and saved inputs.
 
+Optional energy model (off by default, not used by the campaign): see
+`dropnet/energy.py` and `python3 scripts/energy_sweep.py`. It filters encounters
+by BLE scan duty cycle and estimates per-node joules from datasheet/literature
+parameters (ESTIMATES, not phone measurements); results and the parameter table
+are in [research/20261207-energy-model](../research/20261207-energy-model/RESULTS.md).
+
 Replay one saved input with an explicit condition:
 
 ```sh

@@ -24,6 +24,8 @@ class MainActivity : Activity() {
     private lateinit var contents: TextView
     private lateinit var journal: TextView
     private lateinit var participation: Button
+    private lateinit var background: Button
+    private val listener: (String) -> Unit = { message -> if (!closing && !isDestroyed) show(message) }
     private var foreground = false
     private var closing = false
     private val events = ArrayDeque<String>()
@@ -33,11 +35,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val preferences = getSharedPreferences("node", MODE_PRIVATE)
-        val identity = preferences.getString("id", null)?.let(UUID::fromString) ?: UUID.randomUUID().also {
-            preferences.edit().putString("id", it.toString()).commit()
-        }
-        store = NodeStore(this, "dropnet.sqlite", identity)
+        store = Participation.store(this)
+        val identity = store.nodeId
         val scroll = ScrollView(this).apply { setBackgroundColor(Color.rgb(244, 248, 246)); isFillViewport = true }
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -61,11 +60,12 @@ class MainActivity : Activity() {
         label("Prototipo in chiaro: usa solo testi di prova. Funziona tra nodi compatibili; non è un servizio di emergenza.", 14f)
         state = label("In pausa", 17f, true)
         state.setTextColor(teal)
-        transport = BleTransport(this, store) { message ->
-            runOnUiThread { if (!closing && !isDestroyed) show(message) }
-        }
+        transport = Participation.transport(this)
+        Participation.addListener(listener)
         participation = button("Avvia partecipazione Bluetooth") { toggleParticipation() }
-        label("La partecipazione si ferma uscendo da questa schermata. I messaggi restano salvati.", 13f)
+        label("Senza modalità background, la partecipazione si ferma uscendo da questa schermata. I messaggi restano salvati.", 13f)
+        background = button("Avvia in background (schermo spento)") { toggleBackground() }
+        label("Opzionale: mostra una notifica fissa con il pulsante Ferma. Consumo energetico non misurato.", 13f)
         label("Il tuo identificativo", 18f, true)
         label(identity.toString(), 13f).apply { typeface = Typeface.MONOSPACE; setTextIsSelectable(true) }
         button("Copia identificativo") {
@@ -85,6 +85,7 @@ class MainActivity : Activity() {
             gravity = Gravity.TOP
             column.addView(this, LinearLayout.LayoutParams(-1, -2))
         }
+        intent?.getStringExtra(ShareActivity.EXTRA_SHARED_TEXT)?.let { messageText.setText(it) }
         button("Salva per l'inoltro") {
             try {
                 val target = UUID.fromString(destination.text.toString().trim())
@@ -132,10 +133,20 @@ class MainActivity : Activity() {
 
     private fun toggleParticipation() {
         if (!foreground || closing) return
+        if (Participation.serviceActive) { ParticipationService.stop(this); refresh(); return }
         if (transport.running) { transport.stop(); refresh(); return }
         val missing = permissions().filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 41)
         else { transport.start(); refresh() }
+    }
+
+    private fun toggleBackground() {
+        if (!foreground || closing) return
+        if (Participation.serviceActive) { ParticipationService.stop(this); refresh(); return }
+        val needed = permissions() + if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else emptyArray()
+        val missing = needed.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 42)
+        else { ParticipationService.start(this); show("Partecipazione in background avviata") }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -147,6 +158,15 @@ class MainActivity : Activity() {
                 else show("Permessi acquisiti: torna alla schermata e avvia esplicitamente la partecipazione")
             }
             else show("Permessi non concessi: test locale e memoria restano disponibili")
+            refresh()
+        }
+        if (requestCode == 42) {
+            // Bluetooth permissions are mandatory; the notification permission is not
+            // (the service still runs, its notification may be hidden on API 33+).
+            val bluetoothOk = permissions().all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+            if (bluetoothOk && foreground) { ParticipationService.start(this); show("Partecipazione in background avviata") }
+            else if (!bluetoothOk) show("Permessi Bluetooth non concessi: modalità background non avviata")
+            else show("Permessi acquisiti: torna alla schermata e avvia esplicitamente la partecipazione")
             refresh()
         }
     }
@@ -161,6 +181,7 @@ class MainActivity : Activity() {
 
     private fun refresh() {
         if (::participation.isInitialized) participation.text = if (transport.running) "Metti in pausa" else "Avvia partecipazione Bluetooth"
+        if (::background.isInitialized) background.text = if (Participation.serviceActive) "Ferma background" else "Avvia in background (schermo spento)"
         if (::contents.isInitialized) {
             val queued = store.queued()
             val received = store.inbox()
@@ -171,12 +192,18 @@ class MainActivity : Activity() {
         }
     }
 
-    override fun onStart() { super.onStart(); foreground = true }
-    override fun onStop() { foreground = false; if (::transport.isInitialized) transport.stop(); super.onStop() }
+    override fun onStart() { super.onStart(); foreground = true; refresh() }
+    override fun onStop() {
+        foreground = false
+        // Default stays foreground-only; only the user-started service keeps running.
+        if (::transport.isInitialized && !Participation.serviceActive) transport.stop()
+        super.onStop()
+    }
     override fun onDestroy() {
         closing = true
-        if (::transport.isInitialized) transport.stop()
-        if (::store.isInitialized) store.close()
+        Participation.removeListener(listener)
+        if (::transport.isInitialized && !Participation.serviceActive) transport.stop()
+        // The process-wide store stays open for the service; SQLite closes with the process.
         super.onDestroy()
     }
 }

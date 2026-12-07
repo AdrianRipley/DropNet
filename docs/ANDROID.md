@@ -4,7 +4,8 @@ The native Android application is a **plaintext engineering demo**, not an
 emergency messenger or a private communications product. Use synthetic text.
 It implements a real BLE GATT transport path, but successful compilation and
 emulator tests do not establish interoperability, range or reliability on phones.
-The application has **no Internet permission** and no background service.
+The application has **no Internet permission**. An opt-in foreground service
+(see below) is the only way it runs off-screen.
 
 ## Build
 
@@ -17,8 +18,14 @@ disabled: install the stated SDK components deliberately before building.
 cd android
 export ANDROID_HOME=/path/to/your/android-sdk
 export JAVA_HOME=/path/to/your/jdk-17
-sh gradlew :core:test :app:assembleDebug :app:assembleDebugAndroidTest
+sh gradlew :core:test :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest
 ```
+
+The release build (`app/build/outputs/apk/release/app-release-unsigned.apk`) has
+R8 code shrinking and resource shrinking enabled and is **unsigned**: no signing
+key is configured or included, and Android will not install it until someone
+signs it. Keep rules are in `app/proguard-rules.pro`. Shrinking was added for
+size only; this repository's checks have not run the release APK on a device.
 
 The debug APK is `app/build/outputs/apk/debug/app-debug.apk`. This is a debug
 signature, not a stable release signing identity. Do not distribute a private
@@ -66,10 +73,64 @@ BLE scanning also depends on the system's location setting.
 4. Bring B near C, start participation on both, and check C's received message.
 5. Repeat the encounter and check that C receives no second application copy.
 
-Leaving the app screen stops scanning, advertising and active connections. Opening
-another app to share an identifier also pauses participation; restart explicitly
-when returning. No screen-off or always-on behavior is promised. Bluetooth power
-and runtime permissions remain explicit device/user choices.
+By default, leaving the app screen stops scanning, advertising and active
+connections. Opening another app to share an identifier also pauses participation;
+restart explicitly when returning. Bluetooth power and runtime permissions remain
+explicit device/user choices.
+
+## Opt-in background participation (unmeasured)
+
+**Avvia in background (schermo spento)** starts `ParticipationService`, a foreground
+service of type `connectedDevice` with a persistent notification and a **Ferma**
+action. It is never started automatically, is not sticky (if Android kills it,
+participation stays off until the user restarts it) and does not start at boot.
+It requires `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE` and, on
+API 33+, the `POST_NOTIFICATIONS` runtime permission (if refused, the service runs
+but its notification may be hidden). The activity and the service share one
+process-wide store and transport, so there is never a second GATT server.
+
+**Energy use and screen-off behaviour are UNMEASURED on physical phones.** Only
+compilation, JVM unit tests of the scheduler and emulator-free builds were done.
+Vendor battery optimisers (Doze, app standby, OEM task killers) may still stop or
+throttle the service or BLE scanning; whether relaying actually continues with the
+screen off, for how long, and at what battery cost is unknown.
+
+Power measures implemented (engineering defaults, not tuned on hardware):
+
+- Scans use a hardware `ScanFilter` on the DropNet service UUID, so compatible
+  controllers can filter without waking the application processor.
+- Scanning is duty-cycled by the pure `ScanSchedule` state machine in `android/core`
+  (JVM-tested): idle, a 1-second window per 10-second cycle (10% duty) in
+  `SCAN_MODE_LOW_POWER`; for 60 seconds after a DropNet peer is seen, 4-second
+  `SCAN_MODE_BALANCED` windows with 4-second pauses. Scanning stops during an
+  active contact. All values are constants in `ScanScheduleConfig`.
+- These defaults are **model-informed, not phone-verified**: the simulator energy
+  model (estimates) found scanning dominates energy over connection/payload costs,
+  with roughly 29% encounter detection at 1% duty, 96% at 5% and 100% at 25%, and
+  energy roughly linear in duty. Late detection still lowers delivery in that model.
+  Android's own `SCAN_MODE_LOW_POWER` scans in intervals internally, so a 1-second
+  window may catch less than the model suggests; real detection rates are unknown.
+- At most 4 scan starts per 30 seconds, below Android's limit of 5, including
+  failed starts.
+- Advertising stays `ADVERTISE_MODE_LOW_POWER`; stopping participation stops scan,
+  advertising, links and the GATT server.
+
+Not implemented: `PendingIntent`-based scanning (process wake on filtered match),
+negotiated MTU (`requestMtu`) and connection-priority switching. Fragments remain
+20 bytes on the wire.
+
+## Sharing text into DropNet
+
+`ShareActivity` is an exported share target for `ACTION_SEND` with `text/plain`,
+so another app's Share menu can offer "DropNet demo". It only checks the text
+(non-empty, at most 512 UTF-8 bytes, the same limit as the core message) and
+opens the main screen with the composer pre-filled, after a toast saying that the
+app is a plaintext demo. Longer text is rejected, not truncated. It does **not**
+save, queue or transmit anything: you must still enter the destination UUID and
+tap **Salva per l'inoltro**. Only plain text is handled (no files or images), and
+it adds no permission or dependency. Any app can send such an intent, so treat
+shared text as untrusted input. Sharing from a private chat copies that text out
+of the chat into a plaintext, unauthenticated relay network.
 
 ## Implemented transport and storage
 
@@ -111,7 +172,7 @@ and runtime permissions remain explicit device/user choices.
 
 The demo does not implement encryption, signatures, trusted contacts, source
 authentication, anti-abuse admission, end-to-end receipt propagation, battery
-measurement or production background operation. UUIDs and compact fingerprints
+measurement or production-grade background operation. UUIDs and compact fingerprints
 are not authentication. A nearby malicious participant may lie about inventory
 or acknowledgments; see [THREAT_MODEL.md](THREAT_MODEL.md).
 
