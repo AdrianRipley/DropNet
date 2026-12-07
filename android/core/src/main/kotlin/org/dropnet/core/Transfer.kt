@@ -3,7 +3,7 @@ package org.dropnet.core
 
 import java.nio.ByteBuffer
 
-data class Fragment(val transferId: Int, val index: Int, val count: Int, val payload: ByteArray)
+data class Fragment(val transferId: Int, val index: Int, val count: Int, val payload: ByteArray, val version: Int = 1)
 data class CompletedFrame(val transferId: Int, val bytes: ByteArray)
 
 /** ATT-value framing, independent of an Android Bluetooth implementation. */
@@ -14,38 +14,76 @@ object FragmentCodec {
     const val MAX_VALUE_BYTES = 512
     private const val MAGIC = 0x4446 // DF
 
-    fun fragment(frame: ByteArray, transferId: Int, maxValueBytes: Int = 20): List<ByteArray> {
+    const val V2_TAG = 0xF2
+    const val V2_HEADER_BYTES = 5 // tag, u16 transferId, u8 index, u8 count
+
+    /** Usable ATT value bytes for a negotiated ATT MTU: min(MTU-3, 512). */
+    fun valueBytesForMtu(mtu: Int): Int {
+        require(mtu >= 23) { "ATT MTU must be >= 23" }
+        return minOf(mtu - 3, MAX_VALUE_BYTES)
+    }
+
+    /** v1 (default, 12-byte header) or v2 (5-byte header, transferId 0..65535). */
+    fun fragment(frame: ByteArray, transferId: Int, maxValueBytes: Int = 20, version: Int = WireVersion.V1): List<ByteArray> {
+        val header = when (version) {
+            WireVersion.V1 -> HEADER_BYTES
+            WireVersion.V2 -> V2_HEADER_BYTES
+            else -> throw IllegalArgumentException("Unsupported wire version")
+        }
         require(frame.size in 1..MAX_FRAME_BYTES) { "Frame exceeds transport limit" }
-        require(maxValueBytes in HEADER_BYTES + 1..MAX_VALUE_BYTES) { "Invalid ATT value size" }
-        val chunkSize = maxValueBytes - HEADER_BYTES
+        require(maxValueBytes in header + 1..MAX_VALUE_BYTES) { "Invalid ATT value size" }
+        require(version == WireVersion.V1 || transferId in 0..65535) { "v2 transfer id must fit 16 bits" }
+        val chunkSize = maxValueBytes - header
         val count = (frame.size + chunkSize - 1) / chunkSize
         require(count <= MAX_FRAGMENTS) { "Too many fragments for negotiated value size" }
         return List(count) { index ->
             val first = index * chunkSize
             val last = minOf(frame.size, first + chunkSize)
-            ByteBuffer.allocate(HEADER_BYTES + last - first).apply {
-                putShort(MAGIC.toShort())
-                put(1.toByte())
-                put(0.toByte())
-                putInt(transferId)
-                putShort(index.toShort())
-                putShort(count.toShort())
+            ByteBuffer.allocate(header + last - first).apply {
+                if (version == WireVersion.V1) {
+                    putShort(MAGIC.toShort())
+                    put(1.toByte())
+                    put(0.toByte())
+                    putInt(transferId)
+                    putShort(index.toShort())
+                    putShort(count.toShort())
+                } else {
+                    put(V2_TAG.toByte())
+                    putShort(transferId.toShort())
+                    put(index.toByte())
+                    put(count.toByte())
+                }
                 put(frame, first, last - first)
             }.array()
         }
     }
 
     fun decode(value: ByteArray): Fragment {
-        require(value.size in HEADER_BYTES + 1..MAX_VALUE_BYTES) { "Invalid fragment length" }
+        require(value.isNotEmpty() && value.size <= MAX_VALUE_BYTES) { "Invalid fragment length" }
         val buffer = ByteBuffer.wrap(value)
-        require((buffer.short.toInt() and 65535) == MAGIC && buffer.get().toInt() == 1 && buffer.get().toInt() == 0) {
-            "Unsupported fragment header"
+        val version: Int
+        val transferId: Int
+        val index: Int
+        val count: Int
+        if ((value[0].toInt() and 255) == V2_TAG) {
+            require(value.size >= V2_HEADER_BYTES + 1) { "Invalid fragment length" }
+            buffer.get()
+            version = WireVersion.V2
+            transferId = buffer.short.toInt() and 65535
+            index = buffer.get().toInt() and 255
+            count = buffer.get().toInt() and 255
+        } else {
+            require(value.size >= HEADER_BYTES + 1) { "Invalid fragment length" }
+            require((buffer.short.toInt() and 65535) == MAGIC && buffer.get().toInt() == 1 && buffer.get().toInt() == 0) {
+                "Unsupported fragment header"
+            }
+            version = WireVersion.V1
+            transferId = buffer.int
+            index = buffer.short.toInt() and 65535
+            count = buffer.short.toInt() and 65535
         }
-        val transferId = buffer.int
-        val index = buffer.short.toInt() and 65535
-        val count = buffer.short.toInt() and 65535
         require(count in 1..MAX_FRAGMENTS && index < count) { "Invalid fragment index/count" }
-        return Fragment(transferId, index, count, ByteArray(buffer.remaining()).also { buffer.get(it) })
+        return Fragment(transferId, index, count, ByteArray(buffer.remaining()).also { buffer.get(it) }, version)
     }
 }
 
@@ -55,7 +93,7 @@ class Reassembler(
     private val maxPerPeer: Int = 2,
     private val timeoutMillis: Long = 10000,
 ) {
-    private data class Key(val peer: String, val id: Int)
+    private data class Key(val peer: String, val id: Int, val version: Int)
     private data class Assembly(val started: Long, val parts: Array<ByteArray?>, var size: Int = 0)
     private val assemblies = LinkedHashMap<Key, Assembly>()
     private var lastNow = 0L
@@ -84,7 +122,7 @@ class Reassembler(
         require(peer.isNotEmpty() && peer.length <= 128) { "Invalid transport peer" }
         expire(nowMillis)
         val parsed = FragmentCodec.decode(fragment)
-        val key = Key(peer, parsed.transferId)
+        val key = Key(peer, parsed.transferId, parsed.version)
         var assembly = assemblies[key]
         if (assembly == null) {
             require(assemblies.size < maxTransfers) { "Reassembly capacity reached" }
@@ -134,8 +172,9 @@ class BoundedTransfer(
     private val maxAttempts: Int = 2,
     private val ackTimeoutMillis: Long = 3000,
     private val lifetimeMillis: Long = 15000,
+    fragmentVersion: Int = WireVersion.V1,
 ) {
-    private val fragments = FragmentCodec.fragment(frame.copyOf(), transferId, maxValueBytes)
+    private val fragments = FragmentCodec.fragment(frame.copyOf(), transferId, maxValueBytes, fragmentVersion)
     private var started: Long? = null
     private var lastAttempt = 0L
     private var lastNow = 0L
