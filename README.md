@@ -58,26 +58,6 @@ compact summaries delivered 83.67% compared with 64.67% for full inventories and
 The compact policy does not dominate every condition; the reports include failures
 and total control/data traffic.
 
-### Latest experimental campaign (2026-12-05)
-
-Campaign `scripts/outputs/CAMPAGNA-20261205` — **2,160 runs, 18 conditions, 30 seeds, PASSED validation**:
-
-| Policy | Delivery rate (mean ± SD) | Bytes/generated | Bytes/delivered | Duplicates |
-|--------|---------------------------|-----------------|-----------------|------------|
-| **compact** | **13.8–28.2%** (varies by contacts/loss) | 465–566 | 4.1K–5.6K | 0–7,075 |
-| **inventory** | 11.2–18.1% | 358–429 | 3.8K–4.8K | 0 |
-| **epidemic** | 25.5% (no loss) → 0.6% (75% loss) | 1,811–2,036 | 7.2K–8.0K | 0–66K |
-| **direct** | 7.6% (no loss) → 0% (75% loss) | 59–65 | 775–∞ | 766 |
-
-**Key findings (pooled across 30 seeds):**
-- **Compact** achieves highest delivery at high contact counts (240, no loss): **28.2% ± 7.3%**
-- **Inventory** uses zero duplicates, lowest control overhead (~44% of traffic)
-- **Epidemic** dominates at low contacts (40, no loss): **25.5%** but collapses with loss
-- **Direct** baseline confirms multi-hop necessity
-- All baselines v0.1/v0.2 **byte-identical** (1080 + 1620 runs verified)
-
-> ⚠️ These are **synthetic transport** results (Python simulator assumptions: 512B messages, 45s lifetime, 2 hop limit, 64 KiB/node, explicit loss model). **Not Bluetooth measurements.**
-
 The Android APK and its instrumentation APK compile locally; all 19 Kotlin core
 tests pass. The automated Android workflow separately checks native SQLite
 persistence on an emulator. Consult the workflow result for that run; emulator
@@ -91,19 +71,6 @@ This is an early research and development release. It has no end-to-end encrypti
 authentication, anonymity guarantee, radio-range measurement or energy measurement.
 It is not ready for sensitive messages or emergency use. Retained deduplication
 state is bounded; do not infer unlimited exactly-once delivery.
-
-## Documentation
-
-| Document | Description |
-|----------|-------------|
-| [API Reference](docs/API_REFERENCE.md) | Complete Kotlin core API, Python simulator API, shared binary formats with byte diagrams, version compatibility matrix |
-| [Architecture Diagrams](docs/ARCHITECTURE_DIAGRAMS.md) | Mermaid diagrams: system context, containers, components, sequences (message flow, contact exchange, restart recovery, BLE transport), deployment |
-| [Developer Guide](docs/DEVELOPER_GUIDE.md) | Environment setup (Linux/macOS/Windows), Android BLE debugging (logcat, PCAP), simulator internals (event queue, RNG, SQLite), adding policies, running campaigns at scale |
-| [Security Audit](docs/SECURITY_AUDIT.md) | Threat model summary, current gaps (no crypto, no auth, etc.), planned mitigations (v0.5-v1.0), audit checklist, attack scenarios |
-| [Protocol Specification](docs/PROTOCOL.md) | Wire formats (DATA, Compact, Fragment, App Envelope), clocks, ACK, compatibility |
-| [Threat Model](docs/THREAT_MODEL.md) | Assets, boundaries, implemented containment, explicitly absent protections |
-| [Android Guide](docs/ANDROID.md) | Build, test, foreground experiment, implemented transport/storage |
-| [Simulator README](simulator/README.md) | Offline reference simulator workflow, assumptions, campaign interpretation |
 
 ## Participate
 
