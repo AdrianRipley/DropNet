@@ -138,3 +138,12 @@ actual datagram-byte counts separately from simulator accounting. It is not BLE,
 not Android, and not authenticated/encrypted. A future native implementation can
 reuse the documented format and conformance vectors; hardware validation remains
 necessary before any claims about range, background behavior or energy.
+
+## v0.4 compact wire v2 (2026-12-07)
+
+Opt-in, negotiated binary formats in `dropnet/wire.py` and `android/core/.../WireV2.kt`:
+DATA v2 (tag 0xD2, varint times/length, optional bounded raw DEFLATE), DNCS v2 summaries
+(4-byte tokens), inventory digest (0xC3) and 5-byte fragment header (0xF2). v1 formats, vectors,
+the `compact` policy and all campaign fixtures are unchanged; decoders dispatch on the first byte.
+Shared vectors: `tests/fixtures/wire_v2_vectors.txt`. Layout, collision math and measurements:
+`research/20261207-compact-wire/RESULTS.md`. Not measured on BLE hardware.
