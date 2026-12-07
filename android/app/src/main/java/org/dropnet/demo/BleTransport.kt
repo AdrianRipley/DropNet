@@ -15,7 +15,11 @@ import java.security.SecureRandom
 import java.util.ArrayDeque
 import java.util.UUID
 
-/** Foreground-only GATT experiment. Link success is not an end-to-end receipt. */
+/**
+ * GATT experiment. Runs while MainActivity is visible, or under the opt-in
+ * [ParticipationService]. Scanning is hardware-filtered on [SERVICE] and duty-cycled
+ * by [ScanSchedule]. Link success is not an end-to-end receipt.
+ */
 class BleTransport(private val context: Context, private val store: NodeStore,
                    private val update: (String) -> Unit) {
     companion object {
@@ -38,6 +42,9 @@ class BleTransport(private val context: Context, private val store: NodeStore,
     private var tx: BluetoothGattCharacteristic? = null
     var running = false
         private set
+    private val schedule = ScanSchedule()
+    private var scanGeneration = 0
+    private val scanFilters = listOf(ScanFilter.Builder().setServiceUuid(ParcelUuid(SERVICE)).build())
 
     private inner class Link(val device: BluetoothDevice, val outgoing: Boolean) {
         val key = device.address + if (outgoing) "/client" else "/server"
@@ -247,6 +254,7 @@ class BleTransport(private val context: Context, private val store: NodeStore,
             closed = true
             transfer?.reject(); assembler.clearPeer(key); queue.clear(); earlyFragments.clear()
             links.remove(key)
+            scheduleScan()
             cooldown[device.address] = SystemClock.elapsedRealtime() + 10000 + random.nextInt(3000)
             if (outgoing) {
                 runCatching { gatt?.disconnect() }
@@ -263,14 +271,20 @@ class BleTransport(private val context: Context, private val store: NodeStore,
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             handler.post {
+                if (running) schedule.peerSeen(SystemClock.elapsedRealtime())
                 if (!running || links.isNotEmpty() || (cooldown[result.device.address] ?: 0) > SystemClock.elapsedRealtime()) return@post
                 val link = Link(result.device, true)
                 links[link.key] = link
+                scheduleScan()
                 link.gatt = result.device.connectGatt(context, false, clientCallback, BluetoothDevice.TRANSPORT_LE)
                 handler.postDelayed({ if (!link.ready && !link.closed) link.close("Timeout connessione") }, 15000)
             }
         }
-        override fun onScanFailed(errorCode: Int) { handler.post { update("Scansione non disponibile ($errorCode)") } }
+        override fun onScanFailed(errorCode: Int) { handler.post {
+            schedule.startFailed(SystemClock.elapsedRealtime())
+            update("Scansione non disponibile ($errorCode); nuovo tentativo dopo la pausa")
+            scheduleScan()
+        } }
     }
 
     private fun client(gatt: BluetoothGatt) = links[gatt.device.address + "/client"]?.takeIf { it.gatt === gatt }
@@ -313,6 +327,7 @@ class BleTransport(private val context: Context, private val store: NodeStore,
                 if (!running || links.isNotEmpty()) server?.cancelConnection(device)
                 else {
                     val link = Link(device, false); links[key] = link
+                    scheduleScan()
                     handler.postDelayed({ if (!link.ready && !link.closed) link.close("Timeout sottoscrizione") }, 15000)
                 }
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) links[key]?.close("Vicino disconnesso; dati conservati")
@@ -355,20 +370,45 @@ class BleTransport(private val context: Context, private val store: NodeStore,
             }
             service.addCharacteristic(tx)
             if (server?.addService(service) != true) update("GATT server non disponibile; tentativo di sola scansione")
-            adapter.bluetoothLeScanner?.startScan(listOf(ScanFilter.Builder().setServiceUuid(ParcelUuid(SERVICE)).build()),
-                ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_BALANCED).build(), scanCallback)
-            update("Partecipazione attiva solo con questa schermata aperta")
+            schedule.reset()
+            scheduleScan()
+            update("Partecipazione attiva; scansione filtrata a cicli")
         } catch (failure: RuntimeException) { stop(); update("Bluetooth non disponibile: ${failure.javaClass.simpleName}") }
     }
 
     fun stop() {
+        val wasRunning = running
         running = false
+        scanGeneration++
         links.values.toList().forEach { it.close("Partecipazione sospesa") }
-        runCatching { adapter?.bluetoothLeScanner?.stopScan(scanCallback) }
+        if (schedule.scanning) runCatching { adapter?.bluetoothLeScanner?.stopScan(scanCallback) }
+        schedule.reset()
         runCatching { adapter?.bluetoothLeAdvertiser?.stopAdvertising(advertiseCallback) }
         runCatching { server?.close() }
         server = null; tx = null
-        update("In pausa; messaggi conservati localmente")
+        if (wasRunning) update("In pausa; messaggi conservati localmente")
+    }
+
+    /** Runs one duty-cycle step now and arms the next one; older pending steps become no-ops. */
+    private fun scheduleScan() {
+        if (!running) return
+        val generation = ++scanGeneration
+        val now = SystemClock.elapsedRealtime()
+        val decision = schedule.tick(now, links.isNotEmpty())
+        val scanner = adapter?.bluetoothLeScanner
+        when (val action = decision.action) {
+            is ScanAction.Start -> {
+                val mode = if (action.mode == ScanMode.BALANCED) ScanSettings.SCAN_MODE_BALANCED else ScanSettings.SCAN_MODE_LOW_POWER
+                val started = scanner != null && runCatching {
+                    scanner.startScan(scanFilters, ScanSettings.Builder().setScanMode(mode).build(), scanCallback)
+                }.isSuccess
+                if (!started) schedule.startFailed(now)
+            }
+            ScanAction.Stop -> runCatching { scanner?.stopScan(scanCallback) }
+            ScanAction.None -> Unit
+        }
+        handler.postDelayed({ if (generation == scanGeneration) scheduleScan() },
+            (decision.nextCheckAt - now).coerceAtLeast(1))
     }
 
     private fun uuidBytes(id: UUID) = ByteBuffer.allocate(16).putLong(id.mostSignificantBits).putLong(id.leastSignificantBits).array()
