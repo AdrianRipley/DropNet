@@ -18,8 +18,14 @@ disabled: install the stated SDK components deliberately before building.
 cd android
 export ANDROID_HOME=/path/to/your/android-sdk
 export JAVA_HOME=/path/to/your/jdk-17
-sh gradlew :core:test :app:assembleDebug :app:assembleDebugAndroidTest
+sh gradlew :core:test :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest
 ```
+
+The release build (`app/build/outputs/apk/release/app-release-unsigned.apk`) has
+R8 code shrinking and resource shrinking enabled and is **unsigned**: no signing
+key is configured or included, and Android will not install it until someone
+signs it. Keep rules are in `app/proguard-rules.pro`. Shrinking was added for
+size only; this repository's checks have not run the release APK on a device.
 
 The debug APK is `app/build/outputs/apk/debug/app-debug.apk`. This is a debug
 signature, not a stable release signing identity. Do not distribute a private
@@ -112,6 +118,19 @@ Power measures implemented (engineering defaults, not tuned on hardware):
 Not implemented: `PendingIntent`-based scanning (process wake on filtered match),
 negotiated MTU (`requestMtu`) and connection-priority switching. Fragments remain
 20 bytes on the wire.
+
+## Sharing text into DropNet
+
+`ShareActivity` is an exported share target for `ACTION_SEND` with `text/plain`,
+so another app's Share menu can offer "DropNet demo". It only checks the text
+(non-empty, at most 512 UTF-8 bytes, the same limit as the core message) and
+opens the main screen with the composer pre-filled, after a toast saying that the
+app is a plaintext demo. Longer text is rejected, not truncated. It does **not**
+save, queue or transmit anything: you must still enter the destination UUID and
+tap **Salva per l'inoltro**. Only plain text is handled (no files or images), and
+it adds no permission or dependency. Any app can send such an intent, so treat
+shared text as untrusted input. Sharing from a private chat copies that text out
+of the chat into a plaintext, unauthenticated relay network.
 
 ## Implemented transport and storage
 
