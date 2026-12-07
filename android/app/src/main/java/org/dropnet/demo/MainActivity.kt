@@ -85,6 +85,7 @@ class MainActivity : Activity() {
             gravity = Gravity.TOP
             column.addView(this, LinearLayout.LayoutParams(-1, -2))
         }
+        intent?.getStringExtra(ShareActivity.EXTRA_SHARED_TEXT)?.let { messageText.setText(it) }
         button("Salva per l'inoltro") {
             try {
                 val target = UUID.fromString(destination.text.toString().trim())
