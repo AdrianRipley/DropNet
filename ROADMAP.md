@@ -2,17 +2,6 @@
 
 Milestones describe results to work toward, not release dates or completed work.
 
-## ✅ Completed (this session — v0.5.0 target)
-
-| Milestone | Status | Evidence |
-|-----------|--------|----------|
-| **Three-phone relay experiment plan** | ✅ **READY** | `TEST_PLAN_3_PHONES.md` (3 esperimenti: base, lifetime, busy queue) |
-| **Full experimental campaign** | ✅ **PASSED** | `CAMPAGNA-20261205` — 2.160 run, validated, baselines byte-identical |
-| **Android Transfer lifetime fix** | ✅ **COMMITTED** | `77b941e` — separa lifetime assoluto (45s) da retry su coda GATT occupata |
-| **Regression test** | ✅ **ADDED** | `busyOutputDefersRetryButNotAbsoluteLifetime` |
-| **Documentation overhaul** | ✅ **DONE** | README, simulator/README, docs/ANDROID.md, QUICKSTART.md, CONTRIBUTING.md |
-| **Release checklist** | ✅ **CREATED** | `RELEASE_CHECKLIST.md` per v0.5.0-three-phone-validated |
-
 ## Current priorities after v0.4.0-demo
 
 The [demo release](https://github.com/AdrianRipley/DropNet/releases/tag/v0.4.0-demo)
@@ -20,7 +9,7 @@ now includes Android APK, source and validation reports. The foreground BLE path
 is implemented; physical-phone interoperability, range and energy remain unverified.
 Emulator persistence tests are separate evidence from radio tests.
 
-1. **Run the three-phone relay experiment** using the same identified APK (commit `3f97446`) and synthetic text.
+1. Run the three-phone relay experiment using the same identified APK and synthetic text.
 2. Obtain independent reproduction of the Python demo and documented checks.
 3. Review message states: local save, relay acceptance, recipient receipt and expiry.
 4. Design identity verification and end-to-end protection in parallel, comparing existing components.

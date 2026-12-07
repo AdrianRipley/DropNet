@@ -16,18 +16,6 @@ def finite(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
-def _exponential_average(old_value, new_sample, alpha):
-    """Exponential weighted moving average: new = alpha * sample + (1-alpha) * old."""
-    if old_value is None:
-        return new_sample
-    return alpha * new_sample + (1 - alpha) * old_value
-
-
-def _standardize_name(name):
-    """Standardize node name for consistent hashing."""
-    return name.encode('utf-8')
-
-
 @dataclass(frozen=True)
 class Message:
     id: str
@@ -178,7 +166,7 @@ class Simulator:
     Loss RNG draws once per attempted full transfer, in attempt order.
     """
     def __init__(self, stores, policy='epidemic', loss_seed=0, trace=False):
-        if policy not in ('epidemic', 'direct', 'inventory', 'compact', 'prophet', 'spray_and_wait', 'bubble_rap'):
+        if policy not in ('epidemic', 'direct', 'inventory', 'compact'):
             raise ValueError('unknown policy')
         self.stores, self.policy = stores, policy
         self.rng = random.Random(loss_seed)
@@ -268,7 +256,7 @@ class Simulator:
         candidates = []
         for sender, receiver in ((contact.a, contact.b), (contact.b, contact.a)):
             for message in self.stores[sender].messages(self.now):
-                if self.policy in ('epidemic', 'inventory', 'compact', 'prophet', 'spray_and_wait', 'bubble_rap') or message.destination == receiver:
+                if self.policy in ('epidemic', 'inventory', 'compact') or message.destination == receiver:
                     candidates.append((sender, receiver, message))
         self.busy.update((contact.a, contact.b))
         # An observation boundary pauses the event loop, not the physical contact.
@@ -281,12 +269,6 @@ class Simulator:
             self.advance_control(state)
         elif self.policy == 'compact':
             self.start_compact_control(state)
-        elif self.policy == 'prophet':
-            self.start_prophet(state)
-        elif self.policy == 'spray_and_wait':
-            self.start_spray_and_wait(state)
-        elif self.policy == 'bubble_rap':
-            self.start_bubble_rap(state)
         else:
             self.advance(state)
 
@@ -415,216 +397,3 @@ class Simulator:
             self.push(finish, 0, 'complete', (state, sender, receiver, message, lost))
             return
         self.busy.difference_update((c.a, c.b))
-
-    # --- PRoPHET: Probabilistic Routing Protocol using History of Encounters and Transitivity ---
-
-    def _init_prophet_state(self):
-        """Initialize PRoPHET delivery predictabilities."""
-        if not hasattr(self, '_prophet_probs'):
-            self._prophet_probs = {}  # (node, dest) -> probability
-            self._prophet_last_encounter = {}  # (node, other) -> time
-            self._prophet_beta = 0.25  # aging constant
-            self._prophet_gamma = 0.25  # transitivity constant
-            self._prophet_p_init = 0.75  # initial probability on encounter
-            self._prophet_threshold = 0.01  # minimum probability to forward
-
-    def _update_prophet_encounter(self, a, b, now):
-        """Update delivery predictabilities when nodes a and b meet."""
-        self._init_prophet_state()
-        # Direct delivery probability update
-        for node, other in ((a, b), (b, a)):
-            key = (node, other)
-            old = self._prophet_probs.get(key, 0)
-            self._prophet_probs[key] = old + (1 - old) * self._prophet_p_init
-            self._prophet_last_encounter[key] = now
-        # Transitivity update: P(a,d) += (1-P(a,d)) * P(b,d) * gamma
-        all_destinations = set(d for (_, d) in self._prophet_probs.keys())
-        all_destinations.update(node for (node, _) in self._prophet_probs.keys())
-        for dest in all_destinations:
-            if dest == a or dest == b:
-                continue
-            p_a_dest = self._prophet_probs.get((a, dest), 0)
-            p_b_dest = self._prophet_probs.get((b, dest), 0)
-            if p_b_dest > 0:
-                self._prophet_probs[(a, dest)] = p_a_dest + (1 - p_a_dest) * p_b_dest * self._prophet_gamma
-            p_b_dest = self._prophet_probs.get((b, dest), 0)
-            p_a_dest = self._prophet_probs.get((a, dest), 0)
-            if p_a_dest > 0:
-                self._prophet_probs[(b, dest)] = p_b_dest + (1 - p_b_dest) * p_a_dest * self._prophet_gamma
-
-    def _age_prophet_probs(self, now):
-        """Age delivery predictabilities based on time since last encounter."""
-        self._init_prophet_state()
-        for (node, other), last_time in list(self._prophet_last_encounter.items()):
-            if last_time > 0:
-                dt = now - last_time
-                if dt > 0:
-                    key = (node, other)
-                    old = self._prophet_probs.get(key, 0)
-                    # P = P * beta^(dt)
-                    aged = old * (self._prophet_beta ** dt)
-                    if aged < self._prophet_threshold:
-                        self._prophet_probs.pop(key, None)
-                        self._prophet_last_encounter.pop(key, None)
-                    else:
-                        self._prophet_probs[key] = aged
-
-    def start_prophet(self, state):
-        """PRoPHET forwarding: forward to node with higher delivery probability to destination."""
-        self._age_prophet_probs(self.now)
-        c = state['contact']
-        a, b = c.a, c.b
-        self._update_prophet_encounter(a, b, self.now)
-
-        # Filter candidates based on delivery probability
-        filtered = []
-        for sender, receiver, message in state['candidates']:
-            dest = message.destination
-            # Probability that sender can deliver to dest
-            p_sender = self._prophet_probs.get((sender, dest), 0)
-            # Probability that receiver can deliver to dest
-            p_receiver = self._prophet_probs.get((receiver, dest), 0)
-
-            # Forward if receiver has higher probability (or sender is destination)
-            if receiver == dest or p_receiver > p_sender:
-                filtered.append((sender, receiver, message))
-            else:
-                self.counters['prophet_suppressed'] += 1
-                self.log('prophet_suppress', id=message.id, sender=sender, receiver=receiver,
-                         p_sender=p_sender, p_receiver=p_receiver)
-
-        state['candidates'] = iter(filtered)
-        self.advance(state)
-
-    # --- Spray and Wait: Limited copies then wait for destination ---
-
-    def _init_spray_state(self):
-        """Initialize Spray and Wait state."""
-        if not hasattr(self, '_spray_copies'):
-            self._spray_copies = {}  # message_id -> copies remaining
-            self._spray_L = 8  # max copies (including original)
-
-    def start_spray_and_wait(self, state):
-        """Spray and Wait: spray phase distributes copies, wait phase delivers directly."""
-        self._init_spray_state()
-        c = state['contact']
-        a, b = c.a, c.b
-
-        filtered = []
-        for sender, receiver, message in state['candidates']:
-            mid = message.id
-            copies = self._spray_copies.get(mid, self._spray_L)
-
-            # If sender is destination, always deliver
-            if sender == message.destination:
-                filtered.append((sender, receiver, message))
-                continue
-
-            # If receiver is destination, always deliver
-            if receiver == message.destination:
-                filtered.append((sender, receiver, message))
-                continue
-
-            # Spray phase: forward if we have copies to spare
-            if copies > 1:
-                # Forward to receiver, decrement copies
-                self._spray_copies[mid] = copies - 1
-                # Also track that receiver now has a copy
-                self._spray_copies[(mid, receiver)] = copies - 1
-                filtered.append((sender, receiver, message))
-                self.counters['spray_forwarded'] += 1
-            else:
-                # Wait phase: only forward if receiver is destination
-                self.counters['wait_suppressed'] += 1
-                self.log('spray_wait_suppress', id=message.id, sender=sender, receiver=receiver, copies=copies)
-
-        state['candidates'] = iter(filtered)
-        self.advance(state)
-
-    # --- Bubble Rap: Social-based forwarding with community detection ---
-
-    def _init_bubble_state(self):
-        """Initialize Bubble Rap social state."""
-        if not hasattr(self, '_bubble_centrality'):
-            self._bubble_centrality = {}  # node -> centrality score
-            self._bubble_communities = {}  # node -> community id
-            self._bubble_encounters = {}  # (a, b) -> count
-            self._bubble_k = 3  # number of top centrality nodes per community
-            self._bubble_threshold = 0.1  # min centrality to consider
-
-    def _update_bubble_social(self, a, b):
-        """Update social metrics when nodes meet."""
-        self._init_bubble_state()
-        key = tuple(sorted((a, b)))
-        self._bubble_encounters[key] = self._bubble_encounters.get(key, 0) + 1
-
-        # Update centrality based on encounter frequency
-        all_nodes = set()
-        for (x, y) in self._bubble_encounters:
-            all_nodes.add(x)
-            all_nodes.add(y)
-
-        # Simple centrality: sum of encounter counts
-        for node in all_nodes:
-            total = sum(cnt for (x, y), cnt in self._bubble_encounters.items() if x == node or y == node)
-            self._bubble_centrality[node] = total
-
-        # Community detection: nodes that frequently meet are in same community
-        # Simple approach: community = cluster of high mutual encounters
-        # Use a simple label propagation
-        for node in all_nodes:
-            neighbors = [(other, cnt) for (x, y), cnt in self._bubble_encounters.items()
-                         for other in ((y,) if x == node else ((x,) if y == node else ()))]
-            if neighbors:
-                # Assign to community of most encountered neighbor
-                best_neighbor = max(neighbors, key=lambda x: x[1])[0]
-                self._bubble_communities[node] = self._bubble_communities.get(best_neighbor, node)
-            else:
-                self._bubble_communities[node] = node
-
-    def start_bubble_rap(self, state):
-        """Bubble Rap: forward based on social centrality and community."""
-        self._init_bubble_state()
-        c = state['contact']
-        a, b = c.a, c.b
-        self._update_bubble_social(a, b)
-
-        filtered = []
-        for sender, receiver, message in state['candidates']:
-            dest = message.destination
-
-            # Always deliver if sender or receiver is destination
-            if sender == dest or receiver == dest:
-                filtered.append((sender, receiver, message))
-                continue
-
-            # Get social metrics
-            sender_centrality = self._bubble_centrality.get(sender, 0)
-            receiver_centrality = self._bubble_centrality.get(receiver, 0)
-            sender_community = self._bubble_communities.get(sender, sender)
-            receiver_community = self._bubble_communities.get(receiver, receiver)
-            dest_community = self._bubble_communities.get(dest, dest)
-
-            # Bubble Rap forwarding rule:
-            # 1. If receiver is in destination's community and has higher centrality, forward
-            # 2. If receiver has higher global centrality, forward
-            should_forward = False
-
-            if receiver_community == dest_community and receiver_centrality > sender_centrality:
-                should_forward = True
-                self.counters['bubble_community_forward'] += 1
-            elif receiver_centrality > sender_centrality and receiver_centrality > self._bubble_threshold:
-                should_forward = True
-                self.counters['bubble_global_forward'] += 1
-            else:
-                self.counters['bubble_suppressed'] += 1
-                self.log('bubble_suppress', id=message.id, sender=sender, receiver=receiver,
-                         sender_cent=sender_centrality, receiver_cent=receiver_centrality,
-                         sender_comm=sender_community, receiver_comm=receiver_community,
-                         dest_comm=dest_community)
-
-            if should_forward:
-                filtered.append((sender, receiver, message))
-
-        state['candidates'] = iter(filtered)
-        self.advance(state)
