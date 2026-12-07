@@ -4,7 +4,8 @@ The native Android application is a **plaintext engineering demo**, not an
 emergency messenger or a private communications product. Use synthetic text.
 It implements a real BLE GATT transport path, but successful compilation and
 emulator tests do not establish interoperability, range or reliability on phones.
-The application has **no Internet permission** and no background service.
+The application has **no Internet permission**. An opt-in foreground service
+(see below) is the only way it runs off-screen.
 
 ## Build
 
@@ -66,10 +67,44 @@ BLE scanning also depends on the system's location setting.
 4. Bring B near C, start participation on both, and check C's received message.
 5. Repeat the encounter and check that C receives no second application copy.
 
-Leaving the app screen stops scanning, advertising and active connections. Opening
-another app to share an identifier also pauses participation; restart explicitly
-when returning. No screen-off or always-on behavior is promised. Bluetooth power
-and runtime permissions remain explicit device/user choices.
+By default, leaving the app screen stops scanning, advertising and active
+connections. Opening another app to share an identifier also pauses participation;
+restart explicitly when returning. Bluetooth power and runtime permissions remain
+explicit device/user choices.
+
+## Opt-in background participation (unmeasured)
+
+**Avvia in background (schermo spento)** starts `ParticipationService`, a foreground
+service of type `connectedDevice` with a persistent notification and a **Ferma**
+action. It is never started automatically, is not sticky (if Android kills it,
+participation stays off until the user restarts it) and does not start at boot.
+It requires `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE` and, on
+API 33+, the `POST_NOTIFICATIONS` runtime permission (if refused, the service runs
+but its notification may be hidden). The activity and the service share one
+process-wide store and transport, so there is never a second GATT server.
+
+**Energy use and screen-off behaviour are UNMEASURED on physical phones.** Only
+compilation, JVM unit tests of the scheduler and emulator-free builds were done.
+Vendor battery optimisers (Doze, app standby, OEM task killers) may still stop or
+throttle the service or BLE scanning; whether relaying actually continues with the
+screen off, for how long, and at what battery cost is unknown.
+
+Power measures implemented (engineering defaults, not tuned on hardware):
+
+- Scans use a hardware `ScanFilter` on the DropNet service UUID, so compatible
+  controllers can filter without waking the application processor.
+- Scanning is duty-cycled by the pure `ScanSchedule` state machine in `android/core`
+  (JVM-tested): an 8-second window then a 22-second pause in `SCAN_MODE_LOW_POWER`;
+  for 60 seconds after a DropNet peer is seen, `SCAN_MODE_BALANCED` with 4-second
+  pauses. Scanning stops during an active contact.
+- At most 4 scan starts per 30 seconds, below Android's limit of 5, including
+  failed starts.
+- Advertising stays `ADVERTISE_MODE_LOW_POWER`; stopping participation stops scan,
+  advertising, links and the GATT server.
+
+Not implemented: `PendingIntent`-based scanning (process wake on filtered match),
+negotiated MTU (`requestMtu`) and connection-priority switching. Fragments remain
+20 bytes on the wire.
 
 ## Implemented transport and storage
 
@@ -111,7 +146,7 @@ and runtime permissions remain explicit device/user choices.
 
 The demo does not implement encryption, signatures, trusted contacts, source
 authentication, anti-abuse admission, end-to-end receipt propagation, battery
-measurement or production background operation. UUIDs and compact fingerprints
+measurement or production-grade background operation. UUIDs and compact fingerprints
 are not authentication. A nearby malicious participant may lie about inventory
 or acknowledgments; see [THREAT_MODEL.md](THREAT_MODEL.md).
 
