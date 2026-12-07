@@ -6,7 +6,7 @@ import org.junit.Test
 
 class ScanScheduleTest {
     private val config = ScanScheduleConfig(windowMillis = 5_000, idlePauseMillis = 20_000,
-        boostPauseMillis = 1_000, boostMillis = 30_000)
+        boostWindowMillis = 2_000, boostPauseMillis = 1_000, boostMillis = 30_000)
 
     @Test fun idleCycleStartsLowPowerThenPauses() {
         val s = ScanSchedule(config)
@@ -25,7 +25,9 @@ class ScanScheduleTest {
         val s = ScanSchedule(config)
         s.tick(0, false); s.peerSeen(1_000)
         assertEquals(ScanAction.Stop, s.tick(5_000, false).action)
-        assertEquals(ScanAction.Start(ScanMode.BALANCED), s.tick(6_000, false).action)
+        val boost = s.tick(6_000, false)
+        assertEquals(ScanAction.Start(ScanMode.BALANCED), boost.action)
+        assertEquals(8_000, boost.nextCheckAt)
         var now = 6_000L
         var lastStart: ScanAction? = null
         while (now < 100_000) {
@@ -37,7 +39,7 @@ class ScanScheduleTest {
     }
 
     @Test fun neverExceedsStartQuotaEvenWithZeroPause() {
-        val tight = ScanScheduleConfig(windowMillis = 1, idlePauseMillis = 0, boostPauseMillis = 0,
+        val tight = ScanScheduleConfig(windowMillis = 1, idlePauseMillis = 0, boostWindowMillis = 1, boostPauseMillis = 0,
             boostMillis = 0, maxStarts = 4)
         val s = ScanSchedule(tight)
         val startTimes = mutableListOf<Long>()
@@ -77,6 +79,20 @@ class ScanScheduleTest {
         val d = s.tick(10, false)
         assertEquals(ScanAction.None, d.action)
         assertEquals(30_000, d.nextCheckAt)
+    }
+
+    @Test fun defaultsStayNearTenPercentIdleDutyAndWithinQuota() {
+        val s = ScanSchedule()
+        var now = 0L; var scanned = 0L; var since = 0L; var starts = 0
+        while (now < 3_600_000) {
+            val d = s.tick(now, false)
+            if (d.action is ScanAction.Start) { starts++; since = now }
+            if (d.action == ScanAction.Stop) scanned += now - since
+            now = d.nextCheckAt
+        }
+        val duty = scanned.toDouble() / now
+        assertTrue("duty $duty", duty in 0.05..0.11)
+        assertTrue(starts <= 3_600_000 / 30_000 * 4)
     }
 
     @Test(expected = IllegalArgumentException::class) fun rejectsQuotaAtPlatformLimit() {

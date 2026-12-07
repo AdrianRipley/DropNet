@@ -94,9 +94,16 @@ Power measures implemented (engineering defaults, not tuned on hardware):
 - Scans use a hardware `ScanFilter` on the DropNet service UUID, so compatible
   controllers can filter without waking the application processor.
 - Scanning is duty-cycled by the pure `ScanSchedule` state machine in `android/core`
-  (JVM-tested): an 8-second window then a 22-second pause in `SCAN_MODE_LOW_POWER`;
-  for 60 seconds after a DropNet peer is seen, `SCAN_MODE_BALANCED` with 4-second
-  pauses. Scanning stops during an active contact.
+  (JVM-tested): idle, a 1-second window per 10-second cycle (10% duty) in
+  `SCAN_MODE_LOW_POWER`; for 60 seconds after a DropNet peer is seen, 4-second
+  `SCAN_MODE_BALANCED` windows with 4-second pauses. Scanning stops during an
+  active contact. All values are constants in `ScanScheduleConfig`.
+- These defaults are **model-informed, not phone-verified**: the simulator energy
+  model (estimates) found scanning dominates energy over connection/payload costs,
+  with roughly 29% encounter detection at 1% duty, 96% at 5% and 100% at 25%, and
+  energy roughly linear in duty. Late detection still lowers delivery in that model.
+  Android's own `SCAN_MODE_LOW_POWER` scans in intervals internally, so a 1-second
+  window may catch less than the model suggests; real detection rates are unknown.
 - At most 4 scan starts per 30 seconds, below Android's limit of 5, including
   failed starts.
 - Advertising stays `ADVERTISE_MODE_LOW_POWER`; stopping participation stops scan,
