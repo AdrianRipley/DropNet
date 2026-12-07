@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package org.dropnet.core
 
-/** Engineering defaults for duty-cycled BLE scanning. Not measured on phones. */
+/**
+ * Duty-cycle defaults, informed by the simulator energy model (scanning dominates
+ * energy; ~5% duty detected ~96% of 8 s encounters there). Model estimates only:
+ * NOT measured on phones. Idle: 1 s per 10 s cycle (10%). Boost: 4 s per 8 s (50%).
+ */
 data class ScanScheduleConfig(
-    val windowMillis: Long = 8_000,
-    val idlePauseMillis: Long = 22_000,
+    val windowMillis: Long = 1_000,
+    val idlePauseMillis: Long = 9_000,
+    val boostWindowMillis: Long = 4_000,
     val boostPauseMillis: Long = 4_000,
     val boostMillis: Long = 60_000,
     /** Android throttles apps after 5 scan starts in 30 s; stay below it. */
@@ -12,7 +17,7 @@ data class ScanScheduleConfig(
     val startWindowMillis: Long = 30_000,
 ) {
     init {
-        require(windowMillis > 0 && idlePauseMillis >= 0 && boostPauseMillis >= 0 && boostMillis >= 0)
+        require(windowMillis > 0 && boostWindowMillis > 0 && idlePauseMillis >= 0 && boostPauseMillis >= 0 && boostMillis >= 0)
         require(maxStarts in 1..4 && startWindowMillis >= 30_000)
     }
 }
@@ -42,6 +47,7 @@ class ScanSchedule(private val config: ScanScheduleConfig = ScanScheduleConfig()
     var mode = ScanMode.LOW_POWER
         private set
     private var scanStartedAt = 0L
+    private var scanWindow = 0L
     private var pausedAt = NEVER
     private var boostUntil = NEVER
 
@@ -64,7 +70,7 @@ class ScanSchedule(private val config: ScanScheduleConfig = ScanScheduleConfig()
             return ScanDecision(ScanAction.None, now + maxOf(pause, 1_000))
         }
         if (scanning) {
-            val end = scanStartedAt + config.windowMillis
+            val end = scanStartedAt + scanWindow
             if (now >= end) { scanning = false; pausedAt = now; return ScanDecision(ScanAction.Stop, now + maxOf(pause, 1)) }
             return ScanDecision(ScanAction.None, end)
         }
@@ -76,7 +82,8 @@ class ScanSchedule(private val config: ScanScheduleConfig = ScanScheduleConfig()
         scanStartedAt = now
         starts.addLast(now)
         mode = if (boosted) ScanMode.BALANCED else ScanMode.LOW_POWER
-        return ScanDecision(ScanAction.Start(mode), now + config.windowMillis)
+        scanWindow = if (boosted) config.boostWindowMillis else config.windowMillis
+        return ScanDecision(ScanAction.Start(mode), now + scanWindow)
     }
 
     private fun prune(now: Long) {
