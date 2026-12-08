@@ -27,10 +27,14 @@ class BleTransport(private val context: Context, private val store: NodeStore,
         private val RX = UUID.fromString("73ead002-d151-4c5e-a2d8-a4bfe374a300")
         private val TX = UUID.fromString("73ead003-d151-4c5e-a2d8-a4bfe374a300")
         private val CCC = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+        /** v2 capability/selection characteristic; absent on v0.4.0-demo servers. */
+        private val CAPS = UUID.fromString("73ead004-d151-4c5e-a2d8-a4bfe374a300")
         private const val HELLO = 1
         private const val SUMMARY = 2
         private const val DATA = 3
         private const val ACK = 4
+        private const val DIGEST = 5 // v2 links only
+        private const val DONE = 6 // v2 links only
     }
     private val handler = Handler(Looper.getMainLooper())
     private val manager = context.getSystemService(BluetoothManager::class.java)
@@ -58,7 +62,12 @@ class BleTransport(private val context: Context, private val store: NodeStore,
         val queue = ArrayDeque<ByteArray>()
         val earlyFragments = ArrayDeque<ByteArray>()
         val assembler = Reassembler()
-        val summaries = mutableListOf<Summary>()
+        val summaries = mutableListOf<(String) -> Boolean>()
+        var wire = LinkWire()
+        val setup = ClientSetup()
+        val end = EncounterEnd()
+        var inSync = false
+        var highPriority = false
         var snapshot = emptyList<Message>()
         val candidates = ArrayDeque<Message>()
         var offered = false
@@ -89,7 +98,7 @@ class BleTransport(private val context: Context, private val store: NodeStore,
         }
 
         fun sendApp(bytes: ByteArray) {
-            enqueue(FragmentCodec.fragment(bytes, ++seq, 20))
+            enqueue(wire.fragment(bytes, ++seq))
         }
 
         fun pump() {
@@ -119,6 +128,7 @@ class BleTransport(private val context: Context, private val store: NodeStore,
             wireBytes += queue.removeFirst().size
             busy = false
             pump()
+            maybeFinish()
         }
 
         fun receive(fragment: ByteArray) {
@@ -150,21 +160,36 @@ class BleTransport(private val context: Context, private val store: NodeStore,
                 require(id != store.nodeId)
                 peerId = id
                 update("Nodo vicino: ${id.toString().take(8)}; scambio attivo")
-                CompactCodec.planFrames(store.inventory(), random.nextLong(), 128).forEach {
-                    sendApp(byteArrayOf(SUMMARY.toByte()) + it)
-                }
+                if (wire.isV2) {
+                    // Summaries follow only if the peer's digest differs (see DIGEST).
+                    sendApp(byteArrayOf(DIGEST.toByte()) + CompactCodecV2.encodeDigest(store.inventory(), random.nextLong()))
+                } else sendSummaries()
                 // No summary is valid too: fallback must not wait indefinitely.
                 handler.postDelayed({ if (!closed) beginOffers() }, 2000)
                 return
             }
             require(peerId != null)
             when (kind) {
+                DIGEST -> {
+                    require(!inSync)
+                    if (wire.digestMatches(body, store.inventory())) {
+                        if (offered) return // Late digest after the fallback already offered.
+                        inSync = true
+                        update("Inventari identici: riepilogo saltato")
+                        beginOffers()
+                    } else sendSummaries()
+                }
+                DONE -> {
+                    require(wire.isV2 && body.isEmpty())
+                    end.markPeerDone()
+                    maybeFinish()
+                }
                 SUMMARY -> {
-                    if (summaries.size < 2) summaries.add(CompactCodec.decodeSummary(body))
+                    if (summaries.size < 2) summaries.add(wire.decodeSummary(body))
                     // Allow the other bounded control copy to arrive before DATA.
                 }
                 DATA -> {
-                    val message = DataCodec.decode(body)
+                    val message = wire.decodeData(body)
                     require(message.hops > 0)
                     val result = try { store.accept(message) } catch (_: android.database.SQLException) { NodeStore.Acceptance.REJECTED }
                     sendApp(byteArrayOf(ACK.toByte()) + uuidBytes(message.id) + byteArrayOf(result.wire.toByte()))
@@ -208,9 +233,10 @@ class BleTransport(private val context: Context, private val store: NodeStore,
         fun beginOffers() {
             if (offered || closed || peerId == null) return
             offered = true
-            snapshot.filter { message -> !summaries.any { it.contains(message.id.toString()) } }
+            if (!inSync) snapshot.filter { message -> !summaries.any { contains -> contains(message.id.toString()) } }
                 .forEach { candidates.add(it) }
-            if (summaries.isEmpty()) update("Riepilogo assente: inoltro normale, senza bloccare i dati")
+            // inSync: the peer's inventory digest equals ours, so it already holds every queued copy.
+            if (summaries.isEmpty() && !inSync) update("Riepilogo assente: inoltro normale, senza bloccare i dati")
             nextMessage()
         }
 
@@ -220,14 +246,40 @@ class BleTransport(private val context: Context, private val store: NodeStore,
                 val message = candidates.removeFirst()
                 val forwarded = runCatching { message.forwarded(System.currentTimeMillis()) }.getOrNull() ?: continue
                 pending = message
-                val data = byteArrayOf(DATA.toByte()) + DataCodec.encode(forwarded)
-                val pendingTransfer = BoundedTransfer(data, ++seq, 20, 2, 15000, 45000)
+                val data = byteArrayOf(DATA.toByte()) + wire.encodeData(forwarded)
+                seq++
+                val pendingTransfer = BoundedTransfer(data, if (wire.isV2) seq and 0xFFFF else seq,
+                    wire.valueBytes, 2, 15000, 45000, wire.version)
                 transfer = pendingTransfer
+                setPriority(true)
                 enqueue(pendingTransfer.start(SystemClock.elapsedRealtime()))
                 pollTransfer(pendingTransfer)
                 return
             }
+            setPriority(false)
             update("Incontro completato: copie locali conservate fino alla scadenza")
+            if (wire.isV2 && end.markLocalDone()) sendApp(byteArrayOf(DONE.toByte()))
+            maybeFinish()
+        }
+
+        fun sendSummaries() {
+            wire.planSummaries(store.inventory(), random.nextLong(), 128).forEach {
+                sendApp(byteArrayOf(SUMMARY.toByte()) + it)
+            }
+        }
+
+        /** v2 only: both sides sent DONE and nothing is in flight, so release the radio now. */
+        fun maybeFinish() {
+            if (!closed && end.shouldClose(!busy && queue.isEmpty(), pending != null))
+                close("Scambio concluso; connessione chiusa")
+        }
+
+        /** Client-side only; Android exposes no connection-priority API to a GATT server. */
+        fun setPriority(high: Boolean) {
+            if (!outgoing || highPriority == high) return
+            highPriority = high
+            runCatching { gatt?.requestConnectionPriority(if (high) BluetoothGatt.CONNECTION_PRIORITY_HIGH
+                else BluetoothGatt.CONNECTION_PRIORITY_BALANCED) }
         }
 
         fun pollTransfer(expected: BoundedTransfer) {
@@ -292,31 +344,88 @@ class BleTransport(private val context: Context, private val store: NodeStore,
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) { handler.post {
             val link = client(gatt) ?: return@post
             if (status != BluetoothGatt.GATT_SUCCESS || newState == BluetoothProfile.STATE_DISCONNECTED) link.close("Connessione terminata; dati conservati")
-            else if (newState == BluetoothProfile.STATE_CONNECTED && !gatt.discoverServices()) link.close("Ricerca servizio fallita")
+            else if (newState == BluetoothProfile.STATE_CONNECTED) step(link, link.setup.connected())
         } }
+        override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) { handler.post {
+            val link = client(gatt) ?: return@post
+            step(link, link.setup.mtuDone(if (status == BluetoothGatt.GATT_SUCCESS) mtu else null))
+        } }
+        override fun onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+            val value = characteristic.value?.copyOf()
+            handler.post { capsRead(gatt, characteristic, status, value) }
+        }
+        override fun onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
+            val copy = value.copyOf(); handler.post { capsRead(gatt, characteristic, status, copy) }
+        }
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) { handler.post {
             val link = client(gatt) ?: return@post
             val service = gatt.getService(SERVICE)
             link.rx = service?.getCharacteristic(RX)
             val notify = service?.getCharacteristic(TX)
-            val descriptor = notify?.getDescriptor(CCC)
-            if (status != BluetoothGatt.GATT_SUCCESS || link.rx == null || notify == null || descriptor == null) {
+            if (status != BluetoothGatt.GATT_SUCCESS || link.rx == null || notify?.getDescriptor(CCC) == null) {
                 link.close("Servizio DropNet incompatibile"); return@post
             }
-            if (!gatt.setCharacteristicNotification(notify, true)) { link.close("Notifiche non attivabili"); return@post }
-            descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-            if (!gatt.writeDescriptor(descriptor)) link.close("Sottoscrizione non avviata")
+            step(link, link.setup.discovered(true, service.getCharacteristic(CAPS) != null))
         } }
         override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) { handler.post {
-            client(gatt)?.let { if (status == BluetoothGatt.GATT_SUCCESS) it.activate() else it.close("Sottoscrizione fallita") }
+            client(gatt)?.let { link ->
+                link.setup.subscribed(status == BluetoothGatt.GATT_SUCCESS)
+                if (status == BluetoothGatt.GATT_SUCCESS) { link.wire = link.setup.wire; link.activate() }
+                else link.close("Sottoscrizione fallita")
+            }
         } }
-        override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) { handler.post { client(gatt)?.sent(status) } }
+        override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) { handler.post {
+            val link = client(gatt) ?: return@post
+            if (characteristic.uuid == CAPS) step(link, link.setup.selectWritten(status == BluetoothGatt.GATT_SUCCESS))
+            else link.sent(status)
+        } }
         override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
             val value = characteristic.value?.copyOf() ?: return
             handler.post { if (characteristic.uuid == TX) client(gatt)?.receive(value) }
         }
         override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) {
             val copy = value.copyOf(); handler.post { if (characteristic.uuid == TX) client(gatt)?.receive(copy) }
+        }
+    }
+
+    private fun capsRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int, value: ByteArray?) {
+        val link = client(gatt) ?: return
+        if (characteristic.uuid == CAPS) step(link, link.setup.capsRead(status == BluetoothGatt.GATT_SUCCESS, value))
+    }
+
+    /** Performs the GATT operation chosen by the pure [ClientSetup] state machine. */
+    private fun step(link: Link, next: ClientSetup.Step) {
+        if (link.closed) return
+        val gatt = link.gatt ?: return
+        val caps = { gatt.getService(SERVICE)?.getCharacteristic(CAPS) }
+        when (next) {
+            ClientSetup.Step.RequestMtu -> {
+                if (runCatching { gatt.requestMtu(517) }.getOrDefault(false)) {
+                    // Some stacks never call back; continue with the default MTU.
+                    handler.postDelayed({ step(link, link.setup.mtuDone(null)) }, 3000)
+                } else step(link, link.setup.mtuDone(null))
+            }
+            ClientSetup.Step.Discover -> if (!gatt.discoverServices()) link.close("Ricerca servizio fallita")
+            ClientSetup.Step.ReadCaps -> if (caps()?.let { gatt.readCharacteristic(it) } != true) step(link, link.setup.capsRead(false, null))
+            is ClientSetup.Step.WriteSelect -> {
+                val ok = caps()?.let { c ->
+                    c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                    c.value = next.value
+                    gatt.writeCharacteristic(c)
+                } == true
+                if (!ok) step(link, link.setup.selectWritten(false))
+            }
+            ClientSetup.Step.Subscribe -> {
+                val notify = gatt.getService(SERVICE)?.getCharacteristic(TX)
+                val descriptor = notify?.getDescriptor(CCC)
+                if (notify == null || descriptor == null || !gatt.setCharacteristicNotification(notify, true)) {
+                    link.close("Notifiche non attivabili"); return
+                }
+                descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                if (!gatt.writeDescriptor(descriptor)) link.close("Sottoscrizione non avviata")
+            }
+            is ClientSetup.Step.Fail -> link.close("Negoziazione fallita: ${next.reason}")
+            ClientSetup.Step.None -> Unit
         }
     }
 
@@ -350,9 +459,29 @@ class BleTransport(private val context: Context, private val store: NodeStore,
         } }
         override fun onCharacteristicWriteRequest(device: BluetoothDevice, requestId: Int, characteristic: BluetoothGattCharacteristic,
             preparedWrite: Boolean, responseNeeded: Boolean, offset: Int, value: ByteArray) { handler.post {
-            val valid = characteristic.uuid == RX && !preparedWrite && offset == 0 && value.size in 13..20
-            if (valid) links[device.address + "/server"]?.receive(value.copyOf())
+            val link = links[device.address + "/server"]
+            val valid = if (characteristic.uuid == CAPS) {
+                // SELECT is accepted once, before subscription; later attempts are rejected.
+                link != null && !link.ready && !link.wire.isV2 && !preparedWrite && offset == 0 &&
+                    runCatching { link.wire.selectVersion(GattCaps.decodeSelect(value)) }.isSuccess
+            } else {
+                // v1 links: 13..20 bytes; negotiated v2 links: 6..min(MTU-3, 512).
+                val ok = characteristic.uuid == RX && !preparedWrite && offset == 0 &&
+                    (link?.wire ?: LinkWire()).acceptsWrite(value.size)
+                if (ok) link?.receive(value.copyOf())
+                ok
+            }
             if (responseNeeded) server?.sendResponse(device, requestId, if (valid) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_INVALID_ATTRIBUTE_LENGTH, 0, null)
+        } }
+        override fun onMtuChanged(device: BluetoothDevice, mtu: Int) { handler.post {
+            links[device.address + "/server"]?.wire?.mtuChanged(mtu)
+        } }
+        override fun onCharacteristicReadRequest(device: BluetoothDevice, requestId: Int, offset: Int,
+            characteristic: BluetoothGattCharacteristic) { handler.post {
+            val caps = GattCaps.encodeCaps()
+            if (characteristic.uuid == CAPS && offset in 0..caps.size)
+                server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, caps.copyOfRange(offset, caps.size))
+            else server?.sendResponse(device, requestId, BluetoothGatt.GATT_READ_NOT_PERMITTED, 0, null)
         } }
         override fun onNotificationSent(device: BluetoothDevice, status: Int) { handler.post { links[device.address + "/server"]?.sent(status) } }
     }
@@ -369,6 +498,9 @@ class BleTransport(private val context: Context, private val store: NodeStore,
                 addDescriptor(BluetoothGattDescriptor(CCC, BluetoothGattDescriptor.PERMISSION_WRITE or BluetoothGattDescriptor.PERMISSION_READ))
             }
             service.addCharacteristic(tx)
+            service.addCharacteristic(BluetoothGattCharacteristic(CAPS,
+                BluetoothGattCharacteristic.PROPERTY_READ or BluetoothGattCharacteristic.PROPERTY_WRITE,
+                BluetoothGattCharacteristic.PERMISSION_READ or BluetoothGattCharacteristic.PERMISSION_WRITE))
             if (server?.addService(service) != true) update("GATT server non disponibile; tentativo di sola scansione")
             schedule.reset()
             scheduleScan()

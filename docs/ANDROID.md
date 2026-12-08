@@ -115,9 +115,31 @@ Power measures implemented (engineering defaults, not tuned on hardware):
 - Advertising stays `ADVERTISE_MODE_LOW_POWER`; stopping participation stops scan,
   advertising, links and the GATT server.
 
-Not implemented: `PendingIntent`-based scanning (process wake on filtered match),
-negotiated MTU (`requestMtu`) and connection-priority switching. Fragments remain
-20 bytes on the wire.
+Not implemented: `PendingIntent`-based scanning (process wake on filtered match
+while the service is not running).
+
+## Compact wire v2 and larger MTU over GATT (unverified on phones)
+
+**Nothing in this section has been run on physical phones.** It is compiled and its
+decision logic (`android/core/.../GattLink.kt`) is JVM-tested, including v1<->v2
+interoperability and malformed/oversized writes. Whether real stacks grant 517, how
+OEM stacks order MTU/discovery callbacks, and any throughput/energy gain are unknown.
+
+- Negotiation: the server exposes an extra CAPS characteristic
+  (`73ead004-d151-4c5e-a2d8-a4bfe374a300`). The client requests MTU 517 after connect
+  (continuing with 23 if nothing arrives within 3 s), discovers services, reads CAPS
+  and writes its selected version before subscribing. Without CAPS, or with an
+  unreadable/malformed value, the link stays v1. A released v0.4.0-demo APK therefore
+  talks v1 in both roles, with 20-byte fragments and the 13..20-byte write check.
+  Layout: `simulator/SPEC.md`, "Wire v2 over GATT".
+- On negotiated v2 links: 5-byte fragment headers sized `min(MTU-3, 512)` (20 until a
+  larger MTU is reported), server writes accepted only in `6..min(MTU-3, 512)`, DATA v2,
+  32-bit summaries, and an inventory digest that skips the summary exchange when
+  inventories match. Both sides send DONE after their last offer; the link then closes
+  immediately (client `disconnect()` + `close()`, server `cancelConnection`).
+- Connection priority: the GATT client requests `CONNECTION_PRIORITY_HIGH` while a DATA
+  transfer is active and `BALANCED` when its offers are finished. Android has no
+  server-side equivalent, so a link where this phone is the server is unaffected.
 
 ## Sharing text into DropNet
 
@@ -138,9 +160,9 @@ of the chat into a plaintext, unauthenticated relay network.
   `73ead001-d151-4c5e-a2d8-a4bfe374a300`. Unsupported advertising is reported; a
   device may still act as a scanning client.
 - GATT write-with-response carries client-to-server fragments; notifications
-  carry server-to-client fragments after CCC subscription. The app uses a
-  conservative fixed ATT value size of 20 bytes and does not assume a negotiated
-  larger MTU. Characteristic callbacks pace the fragment queue.
+  carry server-to-client fragments after CCC subscription. v1 links use a
+  fixed ATT value size of 20 bytes; only negotiated v2 links use the reported MTU
+  (see above). Characteristic callbacks pace the fragment queue.
 - A HELLO exchanges node UUIDs. Compact summaries use the shared Kotlin/Python
   codec and a 128-byte raw summary quota per direction. A missing summary after
   a two-second phase causes ordinary forwarding, not a failed whole contact.

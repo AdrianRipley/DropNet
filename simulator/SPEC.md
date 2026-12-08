@@ -147,3 +147,26 @@ DATA v2 (tag 0xD2, varint times/length, optional bounded raw DEFLATE), DNCS v2 s
 the `compact` policy and all campaign fixtures are unchanged; decoders dispatch on the first byte.
 Shared vectors: `tests/fixtures/wire_v2_vectors.txt`. Layout, collision math and measurements:
 `research/20261207-compact-wire/RESULTS.md`. Not measured on BLE hardware.
+
+### Wire v2 over GATT: negotiation (2026-12-08, Android only)
+
+Smallest safe mechanism, implemented in `android/core/.../GattLink.kt` (JVM-tested) and wired
+in `BleTransport.kt`. **Not verified on physical phones.**
+
+- A v2-capable GATT server adds characteristic `73ead004-…` (CAPS, read+write). Reading it
+  returns `CA <bitmap>` (bit0 = v1, bit1 = v2; unknown bits ignored).
+- The client, after connect, calls `requestMtu(517)` (3-s fallback to MTU 23), discovers,
+  reads CAPS and writes `CB <version>` (write-with-response) **before** subscribing to TX.
+  v2 is used only after the server confirms that write. The server accepts one SELECT per
+  link, before subscription.
+- Default is v1: a v0.4.0-demo server has no CAPS characteristic, a v0.4.0-demo client never
+  writes it, and malformed/unreadable CAPS falls back to v1. v1 links keep v1 frames,
+  20-byte `DF` fragments and the 13..20-byte server write check.
+- On v2 links: fragments `F2` sized `min(MTU-3, 512)` (20 bytes until a larger MTU is
+  reported); server writes accepted only in `6..min(MTU-3, 512)`; DATA `D2`; summaries `C2`.
+  After HELLO each side sends app kind 5 (DIGEST, frame `C3`). A receiver whose own inventory
+  digest under the peer's salt matches skips summaries and offers nothing; otherwise it sends
+  its v2 summaries. Each side sends app kind 6 (DONE, empty) after its last offer; when both
+  sides are done and no output/ACK is pending the link closes immediately (v1 links keep the
+  90-s contact limit). Digest collision is safe: the other side still sends summaries or
+  offers, and duplicates are acknowledged as such.
