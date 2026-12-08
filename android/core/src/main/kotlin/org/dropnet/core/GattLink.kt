@@ -53,12 +53,20 @@ class LinkWire {
     var mtu: Int = 23
         private set
 
-    /** May be set at most once per link, and only before application frames flow. */
+    /** True once a version was selected or traffic started; v1 is the explicit unlocked default. */
+    var locked = false
+        private set
+
+    /** May be called at most once per link, and only before [lock] (start of application frames). */
     fun selectVersion(selected: Int) {
         require(selected in WireVersion.SUPPORTED) { "Unsupported wire version" }
-        require(version == WireVersion.V1) { "Version already negotiated" }
+        require(!locked) { "Version already negotiated or traffic started" }
         version = selected
+        locked = true
     }
+
+    /** Freeze the version (v1 if nothing was selected) when subscription completes. */
+    fun lock() { locked = true }
 
     fun mtuChanged(newMtu: Int) {
         if (newMtu >= 23) mtu = minOf(newMtu, 517)
@@ -185,5 +193,10 @@ class EncounterEnd {
 
     fun markLocalDone(): Boolean { val first = !localDone; localDone = true; return first }
     fun markPeerDone() { peerDone = true }
-    fun shouldClose(outputIdle: Boolean, awaitingAck: Boolean) = localDone && peerDone && outputIdle && !awaitingAck
+    /**
+     * outputIdle must mean every queued fragment (including our DONE) has completed its GATT
+     * write/notification callback; inboundIdle means no partial frame is being reassembled.
+     */
+    fun shouldClose(outputIdle: Boolean, awaitingAck: Boolean, inboundIdle: Boolean) =
+        localDone && peerDone && outputIdle && !awaitingAck && inboundIdle
 }
