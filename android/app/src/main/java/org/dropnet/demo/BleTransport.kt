@@ -80,6 +80,7 @@ class BleTransport(private val context: Context, private val store: NodeStore,
         fun activate() {
             if (ready || closed) return
             ready = true
+            wire.lock() // No SELECT after subscription; v1 unless one was confirmed before.
             snapshot = store.queued()
             sendApp(byteArrayOf(HELLO.toByte()) + uuidBytes(store.nodeId))
             while (earlyFragments.isNotEmpty() && !closed) consume(earlyFragments.removeFirst())
@@ -270,7 +271,7 @@ class BleTransport(private val context: Context, private val store: NodeStore,
 
         /** v2 only: both sides sent DONE and nothing is in flight, so release the radio now. */
         fun maybeFinish() {
-            if (!closed && end.shouldClose(!busy && queue.isEmpty(), pending != null))
+            if (!closed && end.shouldClose(!busy && queue.isEmpty(), pending != null, assembler.activeTransfers == 0))
                 close("Scambio concluso; connessione chiusa")
         }
 
@@ -462,7 +463,7 @@ class BleTransport(private val context: Context, private val store: NodeStore,
             val link = links[device.address + "/server"]
             val valid = if (characteristic.uuid == CAPS) {
                 // SELECT is accepted once, before subscription; later attempts are rejected.
-                link != null && !link.ready && !link.wire.isV2 && !preparedWrite && offset == 0 &&
+                link != null && !link.ready && !link.wire.locked && !preparedWrite && offset == 0 &&
                     runCatching { link.wire.selectVersion(GattCaps.decodeSelect(value)) }.isSuccess
             } else {
                 // v1 links: 13..20 bytes; negotiated v2 links: 6..min(MTU-3, 512).

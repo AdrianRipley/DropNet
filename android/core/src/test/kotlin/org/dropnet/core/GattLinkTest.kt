@@ -154,10 +154,22 @@ class GattLinkTest {
     @Test fun encounterEnd() {
         val e = EncounterEnd()
         assertTrue(e.markLocalDone()); assertFalse(e.markLocalDone())
-        assertFalse(e.shouldClose(true, false))
+        assertFalse(e.shouldClose(true, false, true))
         e.markPeerDone()
-        assertFalse(e.shouldClose(false, false))
-        assertFalse(e.shouldClose(true, true))
-        assertTrue(e.shouldClose(true, false))
+        assertFalse(e.shouldClose(false, false, true)) // our DONE not yet written
+        assertFalse(e.shouldClose(true, true, true))
+        assertFalse(e.shouldClose(true, false, false)) // partial inbound frame
+        assertTrue(e.shouldClose(true, false, true))
+    }
+
+    @Test fun versionSelectionLocksOnce() {
+        val a = LinkWire()
+        a.selectVersion(1)
+        assertThrows(IllegalArgumentException::class.java) { a.selectVersion(2) }
+        assertEquals(1, a.version)
+        val b = LinkWire().apply { lock() }
+        assertThrows(IllegalArgumentException::class.java) { b.selectVersion(2) }
+        assertFalse(b.isV2)
+        assertEquals(20, b.apply { mtuChanged(517) }.valueBytes)
     }
 }
