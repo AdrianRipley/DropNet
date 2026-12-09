@@ -50,21 +50,21 @@ class AbuseLimitTests(unittest.TestCase):
         self.assertEqual(s.messages(0)[0].hop_limit, 4)
         self.assertEqual(s.accept(self.msg('b', hop_limit=255, hops=5), 0), 'hop_rejected')
 
-    def test_eviction_prefers_soonest_expiry_then_most_hops(self):
+    def test_own_message_evicts_soonest_expiry_then_most_hops(self):
         s = self.store(max_messages=3, evict=True)
         s.accept(self.msg('early', expires=20), 0)
         s.accept(self.msg('late_many', expires=90, hops=5), 0)
         s.accept(self.msg('late_few', expires=90, hops=1), 0)
-        self.assertEqual(s.accept(self.msg('new1', expires=95), 0), 'accepted_transfers')
-        self.assertEqual(self.ids(s), {'late_many', 'late_few', 'new1'})
-        self.assertEqual(s.accept(self.msg('new2', expires=95), 0), 'accepted_transfers')
-        self.assertEqual(self.ids(s), {'late_few', 'new1', 'new2'})
+        self.assertEqual(s.accept(self.msg('own1', source='B', hops=0), 0), 'accepted_transfers')
+        self.assertEqual(self.ids(s), {'late_many', 'late_few', 'own1'})
+        self.assertEqual(s.accept(self.msg('own2', source='B', hops=0), 0), 'accepted_transfers')
+        self.assertEqual(self.ids(s), {'late_few', 'own1', 'own2'})
         self.assertEqual(s.evicted, 2)
 
-    def test_lower_ranked_relay_cannot_evict(self):
+    def test_relayed_copy_never_evicts_relayed(self):
         s = self.store(max_messages=1, evict=True)
-        s.accept(self.msg('keep', expires=90), 0)
-        self.assertEqual(s.accept(self.msg('weak', expires=50), 0), 'storage_rejected')
+        s.accept(self.msg('keep', expires=10, hops=7), 0)
+        self.assertEqual(s.accept(self.msg('max_ttl', expires=10**9, hops=1), 0), 'storage_rejected')
         self.assertEqual(self.ids(s), {'keep'})
 
     def test_own_messages_never_evicted_by_relay(self):
@@ -76,8 +76,8 @@ class AbuseLimitTests(unittest.TestCase):
     def test_forged_own_source_is_not_protected(self):
         s = self.store(max_messages=1, evict=True)
         s.accept(self.msg('forged', source='B', expires=10, hops=1), 0)
-        self.assertEqual(s.accept(self.msg('better', expires=99), 0), 'accepted_transfers')
-        self.assertEqual(self.ids(s), {'better'})
+        self.assertEqual(s.accept(self.msg('mine', source='B', expires=99, hops=0), 0), 'accepted_transfers')
+        self.assertEqual(self.ids(s), {'mine'})
 
     def test_own_message_evicts_relayed(self):
         s = self.store(max_messages=1, evict=True)
@@ -95,7 +95,8 @@ class AbuseLimitTests(unittest.TestCase):
         s = self.store(capacity=2 * 97 + 10, evict=True)
         s.accept(self.msg('a', expires=10), 0)
         s.accept(self.msg('b', expires=20), 0)
-        self.assertEqual(s.accept(self.msg('c', expires=30), 0), 'accepted_transfers')
+        self.assertEqual(s.accept(self.msg('c', expires=30), 0), 'storage_rejected')
+        self.assertEqual(s.accept(self.msg('c', source='B', hops=0, expires=30), 0), 'accepted_transfers')
         self.assertEqual(self.ids(s), {'b', 'c'})
         s.check()
 
