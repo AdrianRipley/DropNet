@@ -49,13 +49,41 @@ class Message:
         return METADATA_BYTES + len(self.text.encode('utf-8'))
 
 
+@dataclass(frozen=True)
+class StoreLimits:
+    """Optional local abuse limits (v0.6). None disables a limit.
+
+    These are local resource bounds, not authentication: they do not stop a Sybil
+    attacker that creates many identities. With limits=None the Store behaves exactly
+    as in v0.1..v0.5 (drop-new), so the saved campaigns are unaffected.
+    """
+    max_messages: int | None = None      # queued relay+own messages
+    max_ttl: float | None = None         # seconds; expiry clamped to now+max_ttl
+    max_hop_limit: int | None = None     # peer hop_limit clamped to this
+    evict: bool = False                  # rank-based eviction of relayed copies
+
+    def __post_init__(self):
+        if self.max_messages is not None and (type(self.max_messages) is not int or self.max_messages < 1):
+            raise ValueError('invalid max_messages')
+        if self.max_ttl is not None and (not finite(self.max_ttl) or self.max_ttl <= 0):
+            raise ValueError('invalid max_ttl')
+        if self.max_hop_limit is not None and (type(self.max_hop_limit) is not int or self.max_hop_limit < 0):
+            raise ValueError('invalid max_hop_limit')
+
+
+def eviction_rank(expires, hops, mid):
+    """Lower ranks are evicted first: soonest expiry, then most hops, then ID."""
+    return (expires, -hops, mid)
+
+
 class Store:
     """Bounded logical queue and dedup cache, persisted atomically in SQLite.
 
     Capacity counts payload plus assumed metadata, not SQLite file overhead.
     Delivered payloads leave the queue. Dedup eviction is oldest admission first.
     """
-    def __init__(self, path, node, capacity=65536, dedup_capacity=2048):
+    def __init__(self, path, node, capacity=65536, dedup_capacity=2048, limits=None):
+        self.limits = limits or StoreLimits()
         if type(capacity) is not int or capacity < 0 or type(dedup_capacity) is not int or dedup_capacity < 1:
             raise ValueError('invalid storage limits')
         self.node, self.capacity, self.dedup_capacity = node, capacity, dedup_capacity
@@ -117,8 +145,22 @@ class Store:
                                (message.id, message.id)).fetchone():
                 return 'duplicates'
             delivered = self.node == message.destination
-            if not delivered and self.used + message.size > self.capacity:
-                return 'storage_rejected'
+            lim = self.limits
+            if lim.max_hop_limit is not None and message.hop_limit > lim.max_hop_limit:
+                if message.hops > lim.max_hop_limit:
+                    return 'hop_rejected'
+                message = replace(message, hop_limit=lim.max_hop_limit)
+            if lim.max_ttl is not None and message.expires > now + lim.max_ttl:
+                message = replace(message, expires=now + lim.max_ttl)
+            if not delivered:
+                victims = self._make_room(message)
+                if victims is None:
+                    return 'storage_rejected'
+                for victim in victims:
+                    self.db.execute('DELETE FROM queue WHERE id=?', (victim,))
+                if victims:
+                    self.db.execute("INSERT OR IGNORE INTO state VALUES('evicted',0)")
+                    self.db.execute("UPDATE state SET value=value+? WHERE key='evicted'", (len(victims),))
             ordinal = self.db.execute("SELECT value FROM state WHERE key='ordinal'").fetchone()[0] + 1
             self.db.execute("UPDATE state SET value=? WHERE key='ordinal'", (ordinal,))
             self.db.execute('INSERT INTO seen VALUES(?,?,?)', (message.id, message.expires, ordinal))
@@ -132,11 +174,51 @@ class Store:
                 self.db.execute("UPDATE state SET value=MAX(value,?) WHERE key='peak'", (self.used,))
             return 'local_delivery' if delivered else 'accepted_transfers'
 
+    def _make_room(self, message):
+        """IDs to evict so message fits, [] if it fits, None to reject it.
+
+        Own messages (source == node and hops == 0, i.e. created here; a network copy
+        always has hops >= 1, so a forged source gains nothing) are never evicted. A relayed message may only
+        evict relayed copies that rank strictly below it; own messages may evict any
+        relayed copy. Destination copies never enter the queue, so they are never
+        displaced. Not FIFO: arrival order gives a flooder no advantage.
+        """
+        lim = self.limits
+        count = self.db.execute('SELECT COUNT(*) FROM queue').fetchone()[0]
+        used = self.used
+        def fits(u, c):
+            return u + message.size <= self.capacity and (lim.max_messages is None or c + 1 <= lim.max_messages)
+        if fits(used, count):
+            return []
+        if not lim.evict or message.size > self.capacity:
+            return None
+        own = message.source == self.node and message.hops == 0
+        incoming = eviction_rank(message.expires, message.hops, message.id)
+        victims = []
+        for mid, expires, hops, size in self.db.execute(
+                'SELECT id,expires,hops,size FROM queue WHERE NOT (source=? AND hops=0) '
+                'ORDER BY expires,hops DESC,id', (self.node,)):
+            if not own and eviction_rank(expires, hops, mid) >= incoming:
+                break
+            victims.append(mid)
+            used -= size
+            count -= 1
+            if fits(used, count):
+                return victims
+        return None
+
+    @property
+    def evicted(self):
+        row = self.db.execute("SELECT value FROM state WHERE key='evicted'").fetchone()
+        return row[0] if row else 0
+
     def deliveries(self):
         return list(self.db.execute('SELECT id,time,created FROM deliveries ORDER BY time,id'))
 
     def check(self):
         assert 0 <= self.used <= self.capacity
+        if self.limits.max_messages is not None:
+            assert self.db.execute('SELECT COUNT(*) FROM queue').fetchone()[0] <= self.limits.max_messages
         assert self.db.execute('SELECT COUNT(*) FROM seen').fetchone()[0] <= self.dedup_capacity
         assert self.db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
 
@@ -165,10 +247,19 @@ class Simulator:
     Simultaneous starts ordered by input order; an occupied node declines overlap.
     Loss RNG draws once per attempted full transfer, in attempt order.
     """
-    def __init__(self, stores, policy='epidemic', loss_seed=0, trace=False):
+    def __init__(self, stores, policy='epidemic', loss_seed=0, trace=False, encounter_max_messages=None,
+                 offer_shuffle_seed=None):
         if policy not in ('epidemic', 'direct', 'inventory', 'compact'):
             raise ValueError('unknown policy')
         self.stores, self.policy = stores, policy
+        if encounter_max_messages is not None and (type(encounter_max_messages) is not int or encounter_max_messages < 0):
+            raise ValueError('invalid encounter_max_messages')
+        # Receiver-side per-contact quota of newly stored relay copies (v0.6, None = off).
+        # Checked at planning: a receiver at quota gets no further offers this contact.
+        self.encounter_max_messages = encounter_max_messages
+        # Optional per-contact random offer order from a separate RNG (loss RNG untouched).
+        # Creation order lets a flooder that backdates `created` always go first.
+        self.offer_rng = None if offer_shuffle_seed is None else random.Random(offer_shuffle_seed)
         self.rng = random.Random(loss_seed)
         self.counters = Counter()
         self.trace = [] if trace else None
@@ -233,6 +324,8 @@ class Simulator:
                     result = 'lost_transfers'
                 else:
                     result = self.stores[receiver].accept(replace(message, hops=message.hops + 1), self.now)
+                    if result == 'accepted_transfers':
+                        state['received'][receiver] += 1
                     if result == 'local_delivery':
                         self.counters['accepted_transfers'] += 1
                 self.counters[result] += 1
@@ -258,10 +351,12 @@ class Simulator:
             for message in self.stores[sender].messages(self.now):
                 if self.policy in ('epidemic', 'inventory', 'compact') or message.destination == receiver:
                     candidates.append((sender, receiver, message))
+        if self.offer_rng is not None:
+            self.offer_rng.shuffle(candidates)
         self.busy.update((contact.a, contact.b))
         # An observation boundary pauses the event loop, not the physical contact.
         state = dict(contact=contact, end=contact.start + contact.duration,
-                     remaining=contact.budget, candidates=iter(candidates))
+                     remaining=contact.budget, candidates=iter(candidates), received=Counter())
         self.log('contact', a=contact.a, b=contact.b, budget=contact.budget)
         if self.policy == 'inventory':
             state['inventories'] = {n: self.stores[n].inventory(self.now) for n in (contact.a, contact.b)}
@@ -382,6 +477,10 @@ class Simulator:
                 continue
             if message.hops >= message.hop_limit:
                 self.counters['hop_rejected'] += 1
+                continue
+            if (self.encounter_max_messages is not None
+                    and state['received'][receiver] >= self.encounter_max_messages):
+                self.counters['encounter_budget_rejected'] += 1
                 continue
             finish = self.now + message.size / c.rate
             if message.size > state['remaining'] or finish > state['end']:
