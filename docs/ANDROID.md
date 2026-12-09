@@ -187,13 +187,70 @@ of the chat into a plaintext, unauthenticated relay network.
   suppress duplicates. The inbox retains the latest 100 messages independently.
   After dedup eviction a still-live message can be delivered again. SQLite file
   size and journal overhead are not equal to the logical queue limit.
+
+### Local abuse limits (v0.6, 2026-12-09)
+
+Local resource bounds against a hostile or buggy peer. They are **not
+authentication and do not stop Sybil attacks**: UUIDs and message sources are
+free, so no limit is keyed on a sender ID (a per-sender quota would be useless).
+No proof-of-work. JVM-tested in `core` (`Limits.kt`, `LimitsTest.kt`); **not
+verified on physical phones**.
+
+| Limit | Value | Enforced in | Rationale |
+|---|---|---|---|
+| Relay queue bytes | 65,536 encoded DATA bytes | `NodeStore` + `EvictionPolicy` | unchanged since v0.1 |
+| Relay queue entries | 512 | `NodeStore` + `EvictionPolicy` | 65,536/128; bounds rows and per-admission decode work |
+| Max stored TTL | expiry clamped to now + 7 days | `AbuseLimits.clamp` in `NodeStore.accept` | peer expiry is not trusted; UI uses 24 h |
+| Max hop limit | 16 (lowered); copies with hops > 16 refused | `AbuseLimits.clamp` | UI uses 8; bounds onward spread of one copy |
+| DATA frames per link | 64, then the link closes | `BleTransport` + `EncounterBudget` | bounds SQLite admissions per link independently of message size (small DATA frames would otherwise allow ~800 under the 64-KiB receive cap) |
+| New relay copies stored per link | 32, then ACK 0 (sender keeps its copy) | `BleTransport` + `EncounterBudget` | one encounter can fill at most 1/16 of the queue entries; copies for this node are exempt |
+| New relay copies stored node-wide | 128 per 10 min, all links together | `BleTransport` + `RelayRateLimit` | reconnecting with a rotated BLE address does not reset it; at most 1/4 of the queue per window |
+| Dedup / inbox | 256 / 100 | `NodeStore` | unchanged |
+| Link receive / send bytes | 65,536 / 65,536 | `BleTransport` | unchanged |
+| Outgoing fragment queue | 512 | `BleTransport` | unchanged |
+| Fragments before subscription | 64 | `BleTransport` | unchanged |
+| Contact lifetime | 90 s (v2 may close earlier on DONE) | `BleTransport` | unchanged |
+| HELLO wait | 8 s | `BleTransport` | unchanged |
+| Summaries kept per link | 2 | `BleTransport` | unchanged; each <= 1,024-byte frame, so <= 126 v1 / 253 v2 tokens |
+| Reassembly | 8 transfers, 2 per peer, 10 s, 1,024-byte frame, 128 fragments | `Reassembler`, `FragmentCodec` | unchanged |
+| DATA transfer | 2 attempts, 15 s ACK timeout, 45 s lifetime | `BoundedTransfer` | unchanged |
+| Text | 512 UTF-8 bytes; DEFLATE inflates at most expected+1 bytes | `Message`, `RawDeflate` | unchanged |
+
+Eviction (when the byte or entry cap would be exceeded) is not FIFO. A relayed
+copy is **rejected** when the queue is full; relayed copies never evict each other,
+because expiry, hops and ID are all chosen by the sender and a flooder would win any
+ranking (an earlier draft of this change ranked them; see
+research/20261209-abuse-limits/RESULTS.md). Only a message created on this node may
+displace relayed copies (soonest expiry, then most hops, then ID). Local origin is an
+explicit flag (`local_origin` table, written only by `NodeStore.acceptLocal` from the
+UI or self-test), never derived from wire fields; `NodeStore.accept` refuses copies
+with hops = 0. Local messages are never evicted. Messages for this node go to the
+inbox and never compete for the queue. Clamping changes only local residency and the
+onward hop budget of the stored copy; the message ID is unchanged. Trade-off: a flood
+that fills the queue blocks new relayed copies until its copies expire (at most
+7 days after admission); the per-link and node-wide quotas only slow the filling.
+
+The inbox (messages for this node) keeps the newest 100 entries, each at most
+586 encoded bytes (about 58.6 KB), in SQLite and across restarts and reconnects. A
+flood addressed to this node can push older inbox entries out; that is not fixed.
+
+All `EncounterBudget`/`RelayRateLimit` calls run on BleTransport's main-looper
+handler (every GATT/scan callback posts to it), so they are not synchronized.
+`RelayRateLimit` is in memory and resets when the app process restarts.
+
+Strict parsing (audited, unchanged): every count/length read from the wire is
+checked against the frame size or a constant before allocation. v1/v2 summary
+counts must match the frame length (max 65,535, and frames are <= 1,024 bytes after
+reassembly); the digest is 18..20 bytes; CAPS/SELECT are exactly 2 bytes; DATA
+text length is <= 512 before allocation or inflation; fragment count <= 128 and
+index < count; HELLO body exactly 16 bytes; ACK body exactly 17 bytes.
 - Native IDs are UUIDs, timestamps are UTC epoch **milliseconds**, and binary hop
   fields are uint8. This differs from the Python simulator's generic strings and
   abstract second-based times. The summary byte format is shared; native DATA is
   a separately versioned wire format. See [PROTOCOL.md](PROTOCOL.md).
 
 The demo does not implement encryption, signatures, trusted contacts, source
-authentication, anti-abuse admission, end-to-end receipt propagation, battery
+authentication, identity-based anti-abuse admission (only the local limits above), end-to-end receipt propagation, battery
 measurement or production-grade background operation. UUIDs and compact fingerprints
 are not authentication. A nearby malicious participant may lie about inventory
 or acknowledgments; see [THREAT_MODEL.md](THREAT_MODEL.md).

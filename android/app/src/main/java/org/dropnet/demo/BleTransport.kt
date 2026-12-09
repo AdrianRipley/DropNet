@@ -41,6 +41,8 @@ class BleTransport(private val context: Context, private val store: NodeStore,
     private val adapter get() = manager.adapter
     private val random = SecureRandom()
     private val links = mutableMapOf<String, Link>()
+    /** Shared by all links, so a reconnect with a new address does not reset it. */
+    private val relayRate = RelayRateLimit()
     private val cooldown = mutableMapOf<String, Long>()
     private var server: BluetoothGattServer? = null
     private var tx: BluetoothGattCharacteristic? = null
@@ -63,6 +65,7 @@ class BleTransport(private val context: Context, private val store: NodeStore,
         val earlyFragments = ArrayDeque<ByteArray>()
         val assembler = Reassembler()
         val summaries = mutableListOf<(String) -> Boolean>()
+        val budget = EncounterBudget()
         var wire = LinkWire()
         val setup = ClientSetup()
         val end = EncounterEnd()
@@ -190,9 +193,15 @@ class BleTransport(private val context: Context, private val store: NodeStore,
                     // Allow the other bounded control copy to arrive before DATA.
                 }
                 DATA -> {
+                    if (!budget.onData()) { close("Limite incontro: troppi messaggi"); return }
                     val message = wire.decodeData(body)
                     require(message.hops > 0)
-                    val result = try { store.accept(message) } catch (_: android.database.SQLException) { NodeStore.Acceptance.REJECTED }
+                    // Per-link and node-wide relay quotas; copies for this node are always admitted.
+                    val clock = SystemClock.elapsedRealtime()
+                    val result = if (message.destination != store.nodeId && (!budget.canStore || !relayRate.canStore(clock)))
+                        NodeStore.Acceptance.REJECTED
+                        else try { store.accept(message) } catch (_: android.database.SQLException) { NodeStore.Acceptance.REJECTED }
+                    if (result == NodeStore.Acceptance.RELAY) { budget.onStored(); relayRate.onStored(clock) }
                     sendApp(byteArrayOf(ACK.toByte()) + uuidBytes(message.id) + byteArrayOf(result.wire.toByte()))
                     update(when (result) {
                         NodeStore.Acceptance.DELIVERED -> "Messaggio ricevuto da questo destinatario"

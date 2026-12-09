@@ -92,7 +92,7 @@ class MainActivity : Activity() {
                 val now = System.currentTimeMillis()
                 val message = Message(UUID.randomUUID(), identity, target, now, now + 86400000,
                     messageText.text.toString(), 0, 8)
-                when (store.accept(message, now)) {
+                when (store.acceptLocal(message, now)) {
                     NodeStore.Acceptance.RELAY -> { messageText.text.clear(); show("Salvato: scade tra 24 ore, massimo 8 passaggi") }
                     NodeStore.Acceptance.DELIVERED -> { messageText.text.clear(); show("Destinatario locale: ricevuto su questo nodo") }
                     else -> show("Non salvato: quota locale esaurita")
