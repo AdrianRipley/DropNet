@@ -187,13 +187,59 @@ of the chat into a plaintext, unauthenticated relay network.
   suppress duplicates. The inbox retains the latest 100 messages independently.
   After dedup eviction a still-live message can be delivered again. SQLite file
   size and journal overhead are not equal to the logical queue limit.
+
+### Local abuse limits (v0.6, 2026-12-09)
+
+Local resource bounds against a hostile or buggy peer. They are **not
+authentication and do not stop Sybil attacks**: UUIDs and message sources are
+free, so no limit is keyed on a sender ID (a per-sender quota would be useless).
+No proof-of-work. JVM-tested in `core` (`Limits.kt`, `LimitsTest.kt`); **not
+verified on physical phones**.
+
+| Limit | Value | Enforced in | Rationale |
+|---|---|---|---|
+| Relay queue bytes | 65,536 encoded DATA bytes | `NodeStore` + `EvictionPolicy` | unchanged since v0.1 |
+| Relay queue entries | 512 | `NodeStore` + `EvictionPolicy` | 65,536/128; bounds rows and per-admission decode work |
+| Max stored TTL | expiry clamped to now + 7 days | `AbuseLimits.clamp` in `NodeStore.accept` | peer expiry is not trusted; UI uses 24 h |
+| Max hop limit | 16 (lowered); copies with hops > 16 refused | `AbuseLimits.clamp` | UI uses 8; bounds onward spread of one copy |
+| DATA frames per link | 64, then the link closes | `BleTransport` + `EncounterBudget` | bounds SQLite admissions per link independently of message size (small DATA frames would otherwise allow ~800 under the 64-KiB receive cap) |
+| New relay copies stored per link | 32, then ACK 0 (sender keeps its copy) | `BleTransport` + `EncounterBudget` | one encounter can fill at most 1/16 of the queue entries; copies for this node are exempt |
+| Dedup / inbox | 256 / 100 | `NodeStore` | unchanged |
+| Link receive / send bytes | 65,536 / 65,536 | `BleTransport` | unchanged |
+| Outgoing fragment queue | 512 | `BleTransport` | unchanged |
+| Fragments before subscription | 64 | `BleTransport` | unchanged |
+| Contact lifetime | 90 s (v2 may close earlier on DONE) | `BleTransport` | unchanged |
+| HELLO wait | 8 s | `BleTransport` | unchanged |
+| Summaries kept per link | 2 | `BleTransport` | unchanged; each <= 1,024-byte frame, so <= 126 v1 / 253 v2 tokens |
+| Reassembly | 8 transfers, 2 per peer, 10 s, 1,024-byte frame, 128 fragments | `Reassembler`, `FragmentCodec` | unchanged |
+| DATA transfer | 2 attempts, 15 s ACK timeout, 45 s lifetime | `BoundedTransfer` | unchanged |
+| Text | 512 UTF-8 bytes; DEFLATE inflates at most expected+1 bytes | `Message`, `RawDeflate` | unchanged |
+
+Eviction (when the byte or entry cap would be exceeded) is rank-based, not FIFO:
+messages created on this node (source is this node **and** hops = 0; a network
+copy always has hops >= 1, so forging the source gains nothing) are never evicted;
+messages for this node go to the inbox and never compete for the queue. A relayed
+copy may only evict relayed copies that rank strictly lower (sooner expiry, then
+more hops, then ID); a local message may evict any relayed copy. Otherwise the new
+copy is rejected (ACK 0). Clamping changes only local residency and the onward hop
+budget of the stored copy; the message ID is unchanged. An attacker can still
+choose the best rank (maximum TTL, hops = 1) and displace honest relayed copies
+over several encounters, or use many identities/devices; the limits bound the
+damage per node and per encounter, they do not prevent it.
+
+Strict parsing (audited, unchanged): every count/length read from the wire is
+checked against the frame size or a constant before allocation. v1/v2 summary
+counts must match the frame length (max 65,535, and frames are <= 1,024 bytes after
+reassembly); the digest is 18..20 bytes; CAPS/SELECT are exactly 2 bytes; DATA
+text length is <= 512 before allocation or inflation; fragment count <= 128 and
+index < count; HELLO body exactly 16 bytes; ACK body exactly 17 bytes.
 - Native IDs are UUIDs, timestamps are UTC epoch **milliseconds**, and binary hop
   fields are uint8. This differs from the Python simulator's generic strings and
   abstract second-based times. The summary byte format is shared; native DATA is
   a separately versioned wire format. See [PROTOCOL.md](PROTOCOL.md).
 
 The demo does not implement encryption, signatures, trusted contacts, source
-authentication, anti-abuse admission, end-to-end receipt propagation, battery
+authentication, identity-based anti-abuse admission (only the local limits above), end-to-end receipt propagation, battery
 measurement or production-grade background operation. UUIDs and compact fingerprints
 are not authentication. A nearby malicious participant may lie about inventory
 or acknowledgments; see [THREAT_MODEL.md](THREAT_MODEL.md).

@@ -63,6 +63,7 @@ class BleTransport(private val context: Context, private val store: NodeStore,
         val earlyFragments = ArrayDeque<ByteArray>()
         val assembler = Reassembler()
         val summaries = mutableListOf<(String) -> Boolean>()
+        val budget = EncounterBudget()
         var wire = LinkWire()
         val setup = ClientSetup()
         val end = EncounterEnd()
@@ -190,9 +191,13 @@ class BleTransport(private val context: Context, private val store: NodeStore,
                     // Allow the other bounded control copy to arrive before DATA.
                 }
                 DATA -> {
+                    if (!budget.onData()) { close("Limite incontro: troppi messaggi"); return }
                     val message = wire.decodeData(body)
                     require(message.hops > 0)
-                    val result = try { store.accept(message) } catch (_: android.database.SQLException) { NodeStore.Acceptance.REJECTED }
+                    // Per-link relay quota; copies for this node are always admitted.
+                    val result = if (message.destination != store.nodeId && !budget.canStore) NodeStore.Acceptance.REJECTED
+                        else try { store.accept(message) } catch (_: android.database.SQLException) { NodeStore.Acceptance.REJECTED }
+                    if (result == NodeStore.Acceptance.RELAY) budget.onStored()
                     sendApp(byteArrayOf(ACK.toByte()) + uuidBytes(message.id) + byteArrayOf(result.wire.toByte()))
                     update(when (result) {
                         NodeStore.Acceptance.DELIVERED -> "Messaggio ricevuto da questo destinatario"
