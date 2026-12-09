@@ -9,8 +9,8 @@ android {
         applicationId = "org.dropnet.demo"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.4.0-demo"
+        versionCode = 2
+        versionName = "0.5.0-demo"
         testInstrumentationRunner = "org.dropnet.demo.SelfTestInstrumentation"
     }
     compileOptions {

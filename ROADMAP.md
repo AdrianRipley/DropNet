@@ -2,9 +2,9 @@
 
 Milestones describe results to work toward, not release dates or completed work.
 
-## Current priorities after v0.4.0-demo
+## Current priorities after v0.5.0-demo
 
-The [demo release](https://github.com/AdrianRipley/DropNet/releases/tag/v0.4.0-demo)
+The [demo release](https://github.com/AdrianRipley/DropNet/releases/tag/v0.5.0-demo)
 now includes Android APK, source and validation reports. The foreground BLE path
 is implemented; physical-phone interoperability, range and energy remain unverified.
 Emulator persistence tests are separate evidence from radio tests.
@@ -13,7 +13,7 @@ Emulator persistence tests are separate evidence from radio tests.
 2. Obtain independent reproduction of the Python demo and documented checks.
 3. Review message states: local save, relay acceptance, recipient receipt and expiry.
 4. Design identity verification and end-to-end protection in parallel, comparing existing components.
-5. After the foreground baseline, investigate screen-off/background behavior and measure energy.
+5. Measure screen-off/background behavior and energy of the opt-in service on phones.
 
 See [TESTING.md](TESTING.md) for the first contribution and reporting checklist.
 Local diagnostics should use explicit units and a separate schema from simulated
