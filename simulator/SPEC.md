@@ -139,6 +139,30 @@ not Android, and not authenticated/encrypted. A future native implementation can
 reuse the documented format and conformance vectors; hardware validation remains
 necessary before any claims about range, background behavior or energy.
 
+## v0.6 local abuse limits (2026-12-09)
+
+Optional, **off by default** so every saved campaign is unchanged (`Store(..., limits=None)`,
+`Simulator(..., encounter_max_messages=None, offer_shuffle_seed=None)`):
+
+- `StoreLimits(max_messages, max_ttl, max_hop_limit, evict)`: queue entry cap; stored expiry
+  clamped to `now + max_ttl` (peer value not trusted); hop limit lowered to `max_hop_limit`,
+  copies with more hops refused (`hop_rejected`); with `evict`, rank-based eviction instead of
+  drop-new for relayed copies (they never evict each other: every ranking field is
+  sender-chosen), while an own message (generated here, hops = 0) may evict relayed copies,
+  soonest expiry, then most hops, then ID. Own messages are never evicted. Destination copies never enter the queue. Evictions are
+  counted in `Store.evicted`. The limits are not persisted in the SQLite config row.
+- `encounter_max_messages`: per contact, a receiver stores at most this many new relay
+  copies (`accepted_transfers` results; deliveries to itself are exempt). Checked when
+  planning the next offer; skipped offers count as `encounter_budget_rejected`.
+- `offer_shuffle_seed`: per-contact random candidate order from a separate RNG (the loss
+  RNG is not consumed). Experimental; not used on Android.
+
+Android defaults (512 entries, 7-day TTL, hop limit 16, 64 DATA / 32 stored per link,
+128 stored per 10 min node-wide; the node-wide cap is not modelled here) are
+tabled in docs/ANDROID.md. None of this is authentication or Sybil resistance.
+Small flood scenario: `scripts/abuse_flood.py`, results in
+`research/20261209-abuse-limits/RESULTS.md`.
+
 ## v0.4 compact wire v2 (2026-12-07)
 
 Opt-in, negotiated binary formats in `dropnet/wire.py` and `android/core/.../WireV2.kt`:

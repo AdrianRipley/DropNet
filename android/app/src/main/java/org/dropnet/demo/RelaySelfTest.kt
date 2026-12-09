@@ -19,7 +19,7 @@ object RelaySelfTest {
         try {
             val now = System.currentTimeMillis()
             val message = Message(UUID.randomUUID(), ids[0], ids[2], now - 1000, now + 60000, "DropNet synthetic relay")
-            check(stores[0].accept(message, now) == NodeStore.Acceptance.RELAY)
+            check(stores[0].acceptLocal(message, now) == NodeStore.Acceptance.RELAY)
             val sent = message.forwarded(now)
             val fragments = FragmentCodec.fragment(DataCodec.encode(sent), 1, 20)
             val assembler = Reassembler()

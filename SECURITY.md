@@ -16,3 +16,9 @@ promised by this early volunteer project.
 Reports about absent cryptographic protection are already within the documented
 limitations. Parser crashes, unbounded resource use, incorrect persistence and
 misleading delivery acknowledgments are useful concrete findings.
+
+Local resource limits (queue bytes and entries, TTL and hop clamps, per-encounter
+DATA quotas; see docs/ANDROID.md, "Local abuse limits") bound what one peer or one
+encounter can consume. They are not authentication and do not stop an attacker
+with many identities or devices (Sybil). A way to exceed a documented bound is a
+useful finding; the absence of Sybil resistance is a known limitation.
