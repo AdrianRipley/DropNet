@@ -5,8 +5,11 @@ import android.content.Context
 import org.dropnet.core.CompactCodec
 import org.dropnet.core.DataCodec
 import org.dropnet.core.FragmentCodec
+import org.dropnet.core.LocalIdentity
 import org.dropnet.core.Message
 import org.dropnet.core.Reassembler
+import org.dropnet.core.Sealed
+import org.dropnet.core.SealedFrame
 import java.util.UUID
 
 /** Native SQLite + real codec test. No Bluetooth packets or radio claims. */
@@ -43,10 +46,54 @@ object RelaySelfTest {
             check(stores[2].accept(relayed, now) == NodeStore.Acceptance.DUPLICATE)
             check(stores[2].inbox().size == 1)
             check(runCatching { DataCodec.decode(byteArrayOf(1, 2)) }.isFailure)
-            return "PASS: A → B; A offline; SQLite di B riaperto; B → C; una consegna; deduplica dopo riavvio; riepilogo e frammenti verificati. Test sintetico, senza radio Bluetooth."
+            sealed(context, prefix, now)
+            return "PASS: A → B; A offline; SQLite di B riaperto; B → C; una consegna; deduplica dopo riavvio; riepilogo e frammenti verificati; " +
+                "v3 cifrato: relay opaco, consegna verificata, replay, mittente sconosciuto, testo in chiaro bloccato. Test sintetico, senza radio Bluetooth."
         } finally {
             stores.forEach { runCatching { it.close() } }
             // Only this run's explicitly disposable synthetic databases.
+            names.forEach { context.deleteDatabase(it) }
+        }
+    }
+
+    /** Sealed v3 path through real SQLite stores; in-memory test identities (not the Keystore one). */
+    private fun sealed(context: Context, prefix: String, now: Long) {
+        val alice = LocalIdentity.generate()
+        val bob = LocalIdentity.generate()
+        val mallory = LocalIdentity.generate()
+        val names = List(3) { "$prefix-sealed-$it.sqlite" }
+        val a = NodeStore(context, names[0], UUID.randomUUID(), identity = alice)
+        val relay = NodeStore(context, names[1], UUID.randomUUID())
+        val b = NodeStore(context, names[2], UUID.randomUUID(), identity = bob)
+        try {
+            check(a.addContact("Bob", bob.public) == NodeStore.AddResult.ADDED)
+            check(b.addContact("Alice", alice.public) == NodeStore.AddResult.ADDED)
+            val frame = Sealed.seal(alice, bob.public, UUID.randomUUID(), now, 60000, 8, "ciao cifrato")
+            check(a.acceptSealed(frame, now, local = true) == NodeStore.Acceptance.RELAY)
+            val hop1 = SealedFrame.decode(a.queuedSealed(now).single().forwarded(now).encode())
+            check(relay.acceptSealed(hop1, now) == NodeStore.Acceptance.RELAY) // opaque relay, no identity
+            val hop2 = relay.queuedSealed(now).single().forwarded(now)
+            // Pending (unverified) sender: dropped, counted, no inbox row.
+            check(b.acceptSealed(hop2, now) == NodeStore.Acceptance.REJECTED)
+            check(b.sealedInbox().isEmpty() && b.diagnostics()["sealed_unknown_sender"] == 1L)
+            b.markVerified("Alice")
+            check(b.acceptSealed(hop2, now) == NodeStore.Acceptance.DELIVERED)
+            check(b.sealedInbox().single().text == "ciao cifrato")
+            check(b.acceptSealed(hop2, now) == NodeStore.Acceptance.DUPLICATE) // replay of (sender, id)
+            // Mallory is not a contact: dropped.
+            val spam = Sealed.seal(mallory, bob.public, UUID.randomUUID(), now, 60000, 8, "spam").forwarded(now)
+            check(b.acceptSealed(spam, now) == NodeStore.Acceptance.REJECTED && b.sealedInbox().size == 1)
+            // Plaintext claiming Alice's routing ID never reaches the conversation; no plaintext to Bob.
+            val forged = Message(UUID.randomUUID(), alice.public.routingUuid, b.nodeId, now - 1, now + 60000, "falso", 1, 8)
+            check(b.accept(forged, now) == NodeStore.Acceptance.REJECTED && b.inbox().isEmpty())
+            check(a.acceptLocal(Message(UUID.randomUUID(), a.nodeId, bob.public.routingUuid, now, now + 60000, "x"), now) ==
+                NodeStore.Acceptance.REJECTED)
+            // Key change blocks the contact until re-verified.
+            check(b.addContact("Alice", mallory.public) == NodeStore.AddResult.KEY_CHANGED)
+            val again = Sealed.seal(alice, bob.public, UUID.randomUUID(), now, 60000, 8, "dopo").forwarded(now)
+            check(b.acceptSealed(again, now) == NodeStore.Acceptance.REJECTED)
+        } finally {
+            listOf(a, relay, b).forEach { runCatching { it.close() } }
             names.forEach { context.deleteDatabase(it) }
         }
     }
