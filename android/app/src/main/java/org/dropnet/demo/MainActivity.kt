@@ -115,7 +115,7 @@ class MainActivity : Activity() {
         journal = label("Nessun evento", 13f)
         button("Sorgenti e licenza") {
             val notice = TextView(this).apply {
-                text = "DropNet demo 0.4.0\nGPL-3.0-or-later · senza garanzia\n\nSorgenti:\nhttps://github.com/AdrianRipley/DropNet\n\n" +
+                text = "DropNet demo 0.5.0\nGPL-3.0-or-later · senza garanzia\n\nSorgenti:\nhttps://github.com/AdrianRipley/DropNet\n\n" +
                     assets.open("LICENSE").bufferedReader().use { it.readText() } +
                     "\n\nKotlin standard library — JetBrains, Apache License 2.0:\n" +
                     assets.open("Apache-2.0.txt").bufferedReader().use { it.readText() }

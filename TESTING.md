@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Help test the DropNet demo
 
-Start with [v0.4.0-demo](https://github.com/AdrianRipley/DropNet/releases/tag/v0.4.0-demo),
+Start with [v0.5.0-demo](https://github.com/AdrianRipley/DropNet/releases/tag/v0.5.0-demo),
 which provides a debug Android APK, source, checksums and validation reports.
 Use synthetic messages only: there is no encryption or authentication. The app
 participates only while its screen remains open. It is not an emergency messenger.
