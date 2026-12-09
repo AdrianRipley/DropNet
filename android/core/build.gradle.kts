@@ -6,6 +6,8 @@ plugins {
 kotlin { jvmToolchain(17) }
 
 dependencies {
+    // Lightweight API only (HPKE, Ed25519, X25519); the JCA provider is never registered.
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
     testImplementation("junit:junit:4.13.2")
 }
 

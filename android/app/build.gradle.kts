@@ -25,4 +25,8 @@ android {
         }
     }
 }
-dependencies { implementation(project(":core")) }
+dependencies {
+    implementation(project(":core"))
+    // QR encoder only (no camera, no AndroidX). Apache-2.0.
+    implementation("com.google.zxing:core:3.5.4")
+}

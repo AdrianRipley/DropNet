@@ -27,3 +27,10 @@ released Python demo does not require an AI service, account or API key.
 The APK is a debug demonstration, not a security-reviewed production release.
 Its corresponding project source and build instructions are published here.
 Do not strip notices when redistributing third-party files.
+
+## Android runtime libraries (v0.7)
+
+- Bouncy Castle `org.bouncycastle:bcprov-jdk18on:1.87` (MIT-style Bouncy Castle licence,
+  `android/app/src/main/assets/BouncyCastle-LICENSE.txt`), lightweight API.
+- ZXing `com.google.zxing:core:3.5.4` (Apache-2.0), QR encoder only.
+- Python reference/tests only: `cryptography` (Apache-2.0 OR BSD-3-Clause), optional.

@@ -17,6 +17,9 @@ object Participation {
     private var node: Pair<NodeStore, BleTransport>? = null
     /** True while the user-started foreground service keeps participation alive. */
     var serviceActive = false
+    /** Why the E2E identity is unavailable, or null. */
+    var identityError: String? = null
+        private set
 
     fun store(context: Context): NodeStore = open(context).first
     fun transport(context: Context): BleTransport = open(context).second
@@ -30,7 +33,11 @@ object Participation {
         val identity = preferences.getString("id", null)?.let(UUID::fromString) ?: UUID.randomUUID().also {
             preferences.edit().putString("id", it.toString()).commit()
         }
-        val store = NodeStore(app, "dropnet.sqlite", identity)
+        // A Keystore failure disables sealed messaging (relay of sealed copies continues); it never
+        // silently creates a replacement identity over an unreadable one.
+        val keys = runCatching { IdentityStore.loadOrCreate(app) }
+        identityError = keys.exceptionOrNull()?.let { "${it.javaClass.simpleName}: ${it.message}" }
+        val store = NodeStore(app, "dropnet.sqlite", identity, identity = keys.getOrNull())
         val transport = BleTransport(app, store) { message ->
             main.post { listeners.toList().forEach { it(message) } }
         }

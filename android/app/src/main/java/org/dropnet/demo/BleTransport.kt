@@ -43,6 +43,8 @@ class BleTransport(private val context: Context, private val store: NodeStore,
     private val links = mutableMapOf<String, Link>()
     /** Shared by all links, so a reconnect with a new address does not reset it. */
     private val relayRate = RelayRateLimit()
+    /** v3 (sealed) is advertised only when an identity is available; never offered on v1/v2 links. */
+    private val versions = if (store.identity != null) WireVersion.WITH_SEALED else WireVersion.SUPPORTED
     private val cooldown = mutableMapOf<String, Long>()
     private var server: BluetoothGattServer? = null
     private var tx: BluetoothGattCharacteristic? = null
@@ -66,15 +68,16 @@ class BleTransport(private val context: Context, private val store: NodeStore,
         val assembler = Reassembler()
         val summaries = mutableListOf<(String) -> Boolean>()
         val budget = EncounterBudget()
-        var wire = LinkWire()
-        val setup = ClientSetup()
+        var wire = LinkWire(versions)
+        val setup = ClientSetup(versions)
         val end = EncounterEnd()
         var inSync = false
         var highPriority = false
         var snapshot = emptyList<Message>()
-        val candidates = ArrayDeque<Message>()
+        var sealedSnapshot = emptyList<SealedFrame>()
+        val candidates = ArrayDeque<Any>() // Message (v1/v2 DATA) or SealedFrame (v3 links only)
         var offered = false
-        var pending: Message? = null
+        var pending: Any? = null
         var transfer: BoundedTransfer? = null
         var wireBytes = 0L
         var receivedBytes = 0L
@@ -85,6 +88,7 @@ class BleTransport(private val context: Context, private val store: NodeStore,
             ready = true
             wire.lock() // No SELECT after subscription; v1 unless one was confirmed before.
             snapshot = store.queued()
+            sealedSnapshot = if (wire.isV3) store.queuedSealed() else emptyList()
             sendApp(byteArrayOf(HELLO.toByte()) + uuidBytes(store.nodeId))
             while (earlyFragments.isNotEmpty() && !closed) consume(earlyFragments.removeFirst())
             handler.postDelayed({ if (!closed && peerId == null) close("HELLO non ricevuto") }, 8000)
@@ -194,6 +198,7 @@ class BleTransport(private val context: Context, private val store: NodeStore,
                 }
                 DATA -> {
                     if (!budget.onData()) { close("Limite incontro: troppi messaggi"); return }
+                    if (SealedFrame.isSealed(body)) { receiveSealed(wire.decodeSealed(body)); return }
                     val message = wire.decodeData(body)
                     require(message.hops > 0)
                     // Per-link and node-wide relay quotas; copies for this node are always admitted.
@@ -216,8 +221,9 @@ class BleTransport(private val context: Context, private val store: NodeStore,
                     val status = body[16].toInt() and 255
                     require(status in 0..3)
                     val message = pending ?: return
-                    if (id != message.id) return
-                    require(status != 2 || peerId == message.destination)
+                    if (id != idOf(message)) return
+                    // Sealed recipients answer 1, never 2 (no recipient oracle for the previous hop).
+                    require(status != 2 || (message is Message && peerId == message.destination))
                     val currentTransfer = transfer ?: return
                     if (status == 0) currentTransfer.reject()
                     else currentTransfer.acknowledge(SystemClock.elapsedRealtime())
@@ -240,10 +246,29 @@ class BleTransport(private val context: Context, private val store: NodeStore,
             }
         }
 
+        /** Opaque relay under the same quotas; copies for our routing ID go through Sealed.open in the store. */
+        fun receiveSealed(frame: SealedFrame) {
+            require(frame.hops > 0)
+            val mine = store.identity?.public?.routingId?.contentEquals(frame.dst) == true
+            val clock = SystemClock.elapsedRealtime()
+            val result = if (!mine && (!budget.canStore || !relayRate.canStore(clock))) NodeStore.Acceptance.REJECTED
+                else try { store.acceptSealed(frame) } catch (_: android.database.SQLException) { NodeStore.Acceptance.REJECTED }
+            if (result == NodeStore.Acceptance.RELAY) { budget.onStored(); relayRate.onStored(clock) }
+            // DELIVERED is reported as 1 so the previous hop does not learn who the recipient is.
+            val status = if (result == NodeStore.Acceptance.DELIVERED) NodeStore.Acceptance.RELAY else result
+            sendApp(byteArrayOf(ACK.toByte()) + uuidBytes(frame.id) + byteArrayOf(status.wire.toByte()))
+            update(when (result) {
+                NodeStore.Acceptance.DELIVERED -> "Messaggio cifrato ricevuto da un contatto verificato"
+                NodeStore.Acceptance.RELAY -> "Messaggio cifrato salvato per inoltro (contenuto illeggibile ai relay)"
+                NodeStore.Acceptance.DUPLICATE -> "Copia cifrata già presente"
+                else -> if (mine) "Messaggio cifrato scartato: mittente non verificato o non valido" else "Copia cifrata rifiutata: memoria o scadenza"
+            })
+        }
+
         fun beginOffers() {
             if (offered || closed || peerId == null) return
             offered = true
-            if (!inSync) snapshot.filter { message -> !summaries.any { contains -> contains(message.id.toString()) } }
+            if (!inSync) (snapshot + sealedSnapshot).filter { item -> !summaries.any { contains -> contains(if (item is SealedFrame) item.relayKey() else idOf(item).toString()) } }
                 .forEach { candidates.add(it) }
             // inSync: the peer's inventory digest equals ours, so it already holds every queued copy.
             if (summaries.isEmpty() && !inSync) update("Riepilogo assente: inoltro normale, senza bloccare i dati")
@@ -254,12 +279,17 @@ class BleTransport(private val context: Context, private val store: NodeStore,
             if (closed || pending != null) return
             while (candidates.isNotEmpty()) {
                 val message = candidates.removeFirst()
-                val forwarded = runCatching { message.forwarded(System.currentTimeMillis()) }.getOrNull() ?: continue
+                val now = System.currentTimeMillis()
+                // Sealed copies are only in the candidates of v3 links; encodeSealed re-checks it.
+                val encoded = runCatching {
+                    if (message is SealedFrame) wire.encodeSealed(message.forwarded(now))
+                    else wire.encodeData((message as Message).forwarded(now))
+                }.getOrNull() ?: continue
                 pending = message
-                val data = byteArrayOf(DATA.toByte()) + wire.encodeData(forwarded)
+                val data = byteArrayOf(DATA.toByte()) + encoded
                 seq++
                 val pendingTransfer = BoundedTransfer(data, if (wire.isV2) seq and 0xFFFF else seq,
-                    wire.valueBytes, 2, 15000, 45000, wire.version)
+                    wire.valueBytes, 2, 15000, 45000, wire.fragmentVersion)
                 transfer = pendingTransfer
                 setPriority(true)
                 enqueue(pendingTransfer.start(SystemClock.elapsedRealtime()))
@@ -473,7 +503,7 @@ class BleTransport(private val context: Context, private val store: NodeStore,
             val valid = if (characteristic.uuid == CAPS) {
                 // SELECT is accepted once, before subscription; later attempts are rejected.
                 link != null && !link.ready && !link.wire.locked && !preparedWrite && offset == 0 &&
-                    runCatching { link.wire.selectVersion(GattCaps.decodeSelect(value)) }.isSuccess
+                    runCatching { link.wire.selectVersion(GattCaps.decodeSelect(value, versions)) }.isSuccess
             } else {
                 // v1 links: 13..20 bytes; negotiated v2 links: 6..min(MTU-3, 512).
                 val ok = characteristic.uuid == RX && !preparedWrite && offset == 0 &&
@@ -488,7 +518,7 @@ class BleTransport(private val context: Context, private val store: NodeStore,
         } }
         override fun onCharacteristicReadRequest(device: BluetoothDevice, requestId: Int, offset: Int,
             characteristic: BluetoothGattCharacteristic) { handler.post {
-            val caps = GattCaps.encodeCaps()
+            val caps = GattCaps.encodeCaps(versions)
             if (characteristic.uuid == CAPS && offset in 0..caps.size)
                 server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, caps.copyOfRange(offset, caps.size))
             else server?.sendResponse(device, requestId, BluetoothGatt.GATT_READ_NOT_PERMITTED, 0, null)
@@ -553,6 +583,7 @@ class BleTransport(private val context: Context, private val store: NodeStore,
             (decision.nextCheckAt - now).coerceAtLeast(1))
     }
 
+    private fun idOf(item: Any): UUID = if (item is SealedFrame) item.id else (item as Message).id
     private fun uuidBytes(id: UUID) = ByteBuffer.allocate(16).putLong(id.mostSignificantBits).putLong(id.leastSignificantBits).array()
     private fun readUuid(bytes: ByteArray): UUID { val buffer = ByteBuffer.wrap(bytes); return UUID(buffer.long, buffer.long) }
 }
