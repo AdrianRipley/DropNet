@@ -19,11 +19,17 @@ import java.util.zip.Inflater
 object WireVersion {
     const val V1 = 1
     const val V2 = 2
+    /** v3 = v2 framing plus sealed DATA ([SealedFrame]); see Sealed.kt. */
+    const val V3 = 3
+    /** Plaintext-only default set (unchanged); nodes with an identity pass [WITH_SEALED]. */
     val SUPPORTED: Set<Int> = setOf(V1, V2)
+    val WITH_SEALED: Set<Int> = setOf(V1, V2, V3)
+    /** Every version this code can speak; negotiation still needs both local and peer sets. */
+    val KNOWN: Set<Int> = WITH_SEALED
 
     /** Highest common version; a peer that advertised nothing is treated as v1-only. */
     fun negotiate(local: Set<Int>, peer: Set<Int>?): Int {
-        val common = local intersect (if (peer.isNullOrEmpty()) setOf(V1) else peer) intersect SUPPORTED
+        val common = local intersect (if (peer.isNullOrEmpty()) setOf(V1) else peer) intersect KNOWN
         require(common.isNotEmpty()) { "No common wire version" }
         return common.max()
     }

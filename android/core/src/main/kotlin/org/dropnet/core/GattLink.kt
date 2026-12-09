@@ -30,7 +30,7 @@ object GattCaps {
     }
 
     fun encodeSelect(version: Int): ByteArray {
-        require(version in WireVersion.SUPPORTED) { "Unsupported wire version" }
+        require(version in WireVersion.KNOWN) { "Unsupported wire version" }
         return byteArrayOf(SELECT_TAG.toByte(), version.toByte())
     }
 
@@ -38,7 +38,7 @@ object GattCaps {
     fun decodeSelect(value: ByteArray, local: Set<Int> = WireVersion.SUPPORTED): Int {
         require(value.size == 2 && (value[0].toInt() and 255) == SELECT_TAG) { "Invalid SELECT value" }
         val version = value[1].toInt() and 255
-        require(version in local && version in WireVersion.SUPPORTED) { "Unsupported selected version" }
+        require(version in local && version in WireVersion.KNOWN) { "Unsupported selected version" }
         return version
     }
 }
@@ -47,7 +47,7 @@ object GattCaps {
  * Per-link wire parameters. Fragment size follows the ATT MTU only on v2 links;
  * v1 links keep 20-byte v1 fragments whatever the MTU, because v1 servers reject larger writes.
  */
-class LinkWire {
+class LinkWire(private val local: Set<Int> = WireVersion.SUPPORTED) {
     var version: Int = WireVersion.V1
         private set
     var mtu: Int = 23
@@ -59,7 +59,7 @@ class LinkWire {
 
     /** May be called at most once per link, and only before [lock] (start of application frames). */
     fun selectVersion(selected: Int) {
-        require(selected in WireVersion.SUPPORTED) { "Unsupported wire version" }
+        require(selected in local && selected in WireVersion.KNOWN) { "Unsupported wire version" }
         require(!locked) { "Version already negotiated or traffic started" }
         version = selected
         locked = true
@@ -72,7 +72,12 @@ class LinkWire {
         if (newMtu >= 23) mtu = minOf(newMtu, 517)
     }
 
-    val isV2: Boolean get() = version == WireVersion.V2
+    /** v2 framing (fragments, summaries, digest, DONE); also true on v3 links. */
+    val isV2: Boolean get() = version >= WireVersion.V2
+    /** Sealed DATA may be offered or accepted only on links that negotiated v3; never downgraded. */
+    val isV3: Boolean get() = version == WireVersion.V3
+    /** Fragment format: v1 or v2 (v3 reuses v2 fragments). */
+    val fragmentVersion: Int get() = if (isV2) WireVersion.V2 else WireVersion.V1
 
     /** Outgoing ATT value size: 20 until a larger MTU is known, and always 20 for v1. */
     val valueBytes: Int get() = if (isV2) FragmentCodec.valueBytesForMtu(mtu) else GattCaps.V1_VALUE_BYTES
@@ -83,9 +88,20 @@ class LinkWire {
         else size in FragmentCodec.HEADER_BYTES + 1..GattCaps.V1_VALUE_BYTES
 
     fun fragment(frame: ByteArray, transferId: Int): List<ByteArray> =
-        FragmentCodec.fragment(frame, if (isV2) transferId and 0xFFFF else transferId, valueBytes, version)
+        FragmentCodec.fragment(frame, if (isV2) transferId and 0xFFFF else transferId, valueBytes, fragmentVersion)
 
-    fun encodeData(message: Message): ByteArray = DataWire.encode(message, version)
+    fun encodeData(message: Message): ByteArray = DataWire.encode(message, if (isV2) WireVersion.V2 else WireVersion.V1)
+
+    fun encodeSealed(frame: SealedFrame): ByteArray {
+        require(isV3) { "Sealed DATA requires a v3 link" }
+        return frame.encode()
+    }
+
+    /** Sealed frames are rejected on v1/v2 links. */
+    fun decodeSealed(frame: ByteArray): SealedFrame {
+        require(isV3) { "Sealed DATA on a non-v3 link" }
+        return SealedFrame.decode(frame)
+    }
 
     /** v1 links accept only v1 DATA; v2 links accept either (dispatch on the first byte). */
     fun decodeData(frame: ByteArray): Message = if (isV2) DataWire.decodeAny(frame) else DataCodec.decode(frame)
@@ -127,7 +143,7 @@ class ClientSetup(private val local: Set<Int> = WireVersion.SUPPORTED) {
 
     var state = State.IDLE
         private set
-    val wire = LinkWire()
+    val wire = LinkWire(local)
     private var selected = WireVersion.V1
 
     fun connected(): Step {
