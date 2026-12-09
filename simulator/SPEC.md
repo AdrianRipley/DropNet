@@ -194,3 +194,21 @@ in `BleTransport.kt`. **Not verified on physical phones.**
   sides are done and no output/ACK is pending the link closes immediately (v1 links keep the
   90-s contact limit). Digest collision is safe: the other side still sends summaries or
   offers, and duplicates are acknowledged as such.
+
+## v0.7 wire v3 sealed messages (2026-12-09)
+
+Unaudited, not verified on phones. Full construction and non-protections:
+`docs/SECURITY_DESIGN.md`; reference codec `dropnet/sealed.py` (optional `cryptography`
+>= 46 with HPKE; tested with 51.0.1); Kotlin `android/core/.../Sealed.kt`. The simulator
+campaign does not import it and its outputs are unchanged.
+
+- DATA v3: `0xD3 | H | src[16]=0 | hops u8 | enc32 || ct || tag16`,
+  `H = 0x03 | dst16 | id16 | created varint ms | ttl varint ms (1..7 d) | hopLimit u8 (<=16)`.
+- Inner `senderRoutingID16 | len u16be | UTF-8`, Ed25519 over
+  `"DropNet/sig/3" || H || recipientF || M`; padded to 128/256/464 bytes; text <= 382 bytes.
+- HPKE Base X25519/HKDF-SHA256/ChaCha20-Poly1305, `info = "DropNet/hpke/3" || H`.
+- Negotiated as CAPS bit 3; only on v3 links; relays: opaque, same quotas, dedup by id,
+  TTL/hop limits enforced as hard limits (header is authenticated, so never clamped).
+- Shared vectors `tests/fixtures/sealed_v3_vectors.txt` (identical Android copy): k2p is
+  sealed by Kotlin with a fixed test ephemeral key and opened by Python; p2k is sealed by
+  Python and opened by Kotlin. Regenerate with `scripts/gen_sealed_vectors.py`.

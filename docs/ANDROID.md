@@ -266,3 +266,23 @@ The platform API references used for this implementation are Android's
 [BLE data transfer guide](https://developer.android.com/develop/connectivity/bluetooth/ble/transfer-ble-data),
 [GATT server callbacks](https://developer.android.com/reference/android/bluetooth/BluetoothGattServerCallback),
 and [build configuration guide](https://developer.android.com/build).
+
+## End-to-end identities and sealed messages (v3, unverified on phones)
+
+See `docs/SECURITY_DESIGN.md`. Unaudited cryptography; not exercised on physical phones or an
+emulator. On first start the app creates an Ed25519 + X25519 identity, wrapped with an Android
+Keystore AES-256-GCM key in `noBackupFilesDir` (`allowBackup="false"` is set). "La mia identità"
+shows a QR (ZXing core encoder), the copyable `dropnet:1:` code and the safety number. "Aggiungi
+contatto" takes a local petname and a pasted code; tapping a contact shows its safety number and
+"Coincide: verifica". Only Verified contacts appear in the encrypted composer (max 382 UTF-8
+bytes, 24 h, 8 hops). Camera scanning is not implemented (next step: it needs a camera
+permission and a decoder without AndroidX).
+
+Sealed copies are offered only on links that negotiated v3 (CAPS bit 3) and are relayed
+opaquely under the v0.6 limits. Unverified/unknown senders, bad signatures, padding or
+decryption failures are dropped and counted ("Scartati" line). Legacy mode stays available for
+v1/v2 tests, labelled NON CIFRATO, and is blocked to and from contacts' routing IDs.
+`RelaySelfTest` adds a sealed path (opaque relay, verified delivery, replay, unknown sender,
+plaintext block, key change) through real SQLite; it has been built, not run.
+
+Release APK (unsigned, R8): 82,525 bytes before, 179,140 bytes after (Bouncy Castle + ZXing).
