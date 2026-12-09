@@ -204,6 +204,7 @@ verified on physical phones**.
 | Max hop limit | 16 (lowered); copies with hops > 16 refused | `AbuseLimits.clamp` | UI uses 8; bounds onward spread of one copy |
 | DATA frames per link | 64, then the link closes | `BleTransport` + `EncounterBudget` | bounds SQLite admissions per link independently of message size (small DATA frames would otherwise allow ~800 under the 64-KiB receive cap) |
 | New relay copies stored per link | 32, then ACK 0 (sender keeps its copy) | `BleTransport` + `EncounterBudget` | one encounter can fill at most 1/16 of the queue entries; copies for this node are exempt |
+| New relay copies stored node-wide | 128 per 10 min, all links together | `BleTransport` + `RelayRateLimit` | reconnecting with a rotated BLE address does not reset it; at most 1/4 of the queue per window |
 | Dedup / inbox | 256 / 100 | `NodeStore` | unchanged |
 | Link receive / send bytes | 65,536 / 65,536 | `BleTransport` | unchanged |
 | Outgoing fragment queue | 512 | `BleTransport` | unchanged |
@@ -215,17 +216,27 @@ verified on physical phones**.
 | DATA transfer | 2 attempts, 15 s ACK timeout, 45 s lifetime | `BoundedTransfer` | unchanged |
 | Text | 512 UTF-8 bytes; DEFLATE inflates at most expected+1 bytes | `Message`, `RawDeflate` | unchanged |
 
-Eviction (when the byte or entry cap would be exceeded) is rank-based, not FIFO:
-messages created on this node (source is this node **and** hops = 0; a network
-copy always has hops >= 1, so forging the source gains nothing) are never evicted;
-messages for this node go to the inbox and never compete for the queue. A relayed
-copy may only evict relayed copies that rank strictly lower (sooner expiry, then
-more hops, then ID); a local message may evict any relayed copy. Otherwise the new
-copy is rejected (ACK 0). Clamping changes only local residency and the onward hop
-budget of the stored copy; the message ID is unchanged. An attacker can still
-choose the best rank (maximum TTL, hops = 1) and displace honest relayed copies
-over several encounters, or use many identities/devices; the limits bound the
-damage per node and per encounter, they do not prevent it.
+Eviction (when the byte or entry cap would be exceeded) is not FIFO. A relayed
+copy is **rejected** when the queue is full; relayed copies never evict each other,
+because expiry, hops and ID are all chosen by the sender and a flooder would win any
+ranking (an earlier draft of this change ranked them; see
+research/20261209-abuse-limits/RESULTS.md). Only a message created on this node may
+displace relayed copies (soonest expiry, then most hops, then ID). Local origin is an
+explicit flag (`local_origin` table, written only by `NodeStore.acceptLocal` from the
+UI or self-test), never derived from wire fields; `NodeStore.accept` refuses copies
+with hops = 0. Local messages are never evicted. Messages for this node go to the
+inbox and never compete for the queue. Clamping changes only local residency and the
+onward hop budget of the stored copy; the message ID is unchanged. Trade-off: a flood
+that fills the queue blocks new relayed copies until its copies expire (at most
+7 days after admission); the per-link and node-wide quotas only slow the filling.
+
+The inbox (messages for this node) keeps the newest 100 entries, each at most
+586 encoded bytes (about 58.6 KB), in SQLite and across restarts and reconnects. A
+flood addressed to this node can push older inbox entries out; that is not fixed.
+
+All `EncounterBudget`/`RelayRateLimit` calls run on BleTransport's main-looper
+handler (every GATT/scan callback posts to it), so they are not synchronized.
+`RelayRateLimit` is in memory and resets when the app process restarts.
 
 Strict parsing (audited, unchanged): every count/length read from the wire is
 checked against the frame size or a constant before allocation. v1/v2 summary

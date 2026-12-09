@@ -60,7 +60,7 @@ class StoreLimits:
     max_messages: int | None = None      # queued relay+own messages
     max_ttl: float | None = None         # seconds; expiry clamped to now+max_ttl
     max_hop_limit: int | None = None     # peer hop_limit clamped to this
-    evict: bool = False                  # rank-based eviction of relayed copies
+    evict: bool = False                  # own messages may evict relayed copies
 
     def __post_init__(self):
         if self.max_messages is not None and (type(self.max_messages) is not int or self.max_messages < 1):
@@ -69,11 +69,6 @@ class StoreLimits:
             raise ValueError('invalid max_ttl')
         if self.max_hop_limit is not None and (type(self.max_hop_limit) is not int or self.max_hop_limit < 0):
             raise ValueError('invalid max_hop_limit')
-
-
-def eviction_rank(expires, hops, mid):
-    """Lower ranks are evicted first: soonest expiry, then most hops, then ID."""
-    return (expires, -hops, mid)
 
 
 class Store:
@@ -177,11 +172,11 @@ class Store:
     def _make_room(self, message):
         """IDs to evict so message fits, [] if it fits, None to reject it.
 
-        Own messages (source == node and hops == 0, i.e. created here; a network copy
-        always has hops >= 1, so a forged source gains nothing) are never evicted. A relayed message may only
-        evict relayed copies that rank strictly below it; own messages may evict any
-        relayed copy. Destination copies never enter the queue, so they are never
-        displaced. Not FIFO: arrival order gives a flooder no advantage.
+        When full, relayed copies are rejected: they never evict each other, since
+        expiry/hops/ID are sender-chosen and a flooder would win any ranking. Only a
+        message created here (generated with hops == 0; the simulator never delivers a
+        network copy with hops == 0) may displace relayed copies, soonest expiry, then
+        most hops, then ID. Own messages are never evicted. Not FIFO.
         """
         lim = self.limits
         count = self.db.execute('SELECT COUNT(*) FROM queue').fetchone()[0]
@@ -190,16 +185,13 @@ class Store:
             return u + message.size <= self.capacity and (lim.max_messages is None or c + 1 <= lim.max_messages)
         if fits(used, count):
             return []
-        if not lim.evict or message.size > self.capacity:
-            return None
         own = message.source == self.node and message.hops == 0
-        incoming = eviction_rank(message.expires, message.hops, message.id)
+        if not lim.evict or not own or message.size > self.capacity:
+            return None
         victims = []
         for mid, expires, hops, size in self.db.execute(
                 'SELECT id,expires,hops,size FROM queue WHERE NOT (source=? AND hops=0) '
                 'ORDER BY expires,hops DESC,id', (self.node,)):
-            if not own and eviction_rank(expires, hops, mid) >= incoming:
-                break
             victims.append(mid)
             used -= size
             count -= 1

@@ -22,12 +22,18 @@ object AbuseLimits {
     const val ENCOUNTER_MAX_DATA = 64
     /** New relay copies stored per link; further copies get ACK REJECTED (sender keeps them). */
     const val ENCOUNTER_MAX_STORED = 32
+    /** New relay copies stored node-wide per window, across all links (reconnects included). */
+    const val NODE_MAX_STORED_PER_WINDOW = 128
+    const val NODE_WINDOW_MILLIS = 10L * 60 * 1000
 
     /**
      * Returns the copy to store (expiry and hop limit clamped) or null to refuse it.
      * Clamping changes only local residency and onward hop budget, not the ID.
      */
     fun clamp(message: Message, now: Long): Message? {
+        // Message's constructor already enforces 0 <= hops <= hopLimit <= 255; recheck defensively.
+        if (message.hops < 0 || message.hopLimit < 0 || message.hops > message.hopLimit) return null
+        if (!message.isLive(now)) return null
         if (message.hops > MAX_HOP_LIMIT) return null
         val ceiling = if (now > Long.MAX_VALUE - MAX_TTL_MILLIS) Long.MAX_VALUE else now + MAX_TTL_MILLIS
         val expires = minOf(message.expires, ceiling)
@@ -37,14 +43,18 @@ object AbuseLimits {
     }
 }
 
-/** One queued copy as seen by [EvictionPolicy]. [own] = created here (source is self and hops == 0). */
+/**
+ * One queued copy as seen by [EvictionPolicy]. [own] must come from a local-origin
+ * flag recorded when this node created the message, never from wire fields.
+ */
 data class QueuedEntry(val id: String, val own: Boolean, val expires: Long, val hops: Int, val size: Int)
 
 /**
- * Admission with bounded bytes and count. Not FIFO: arrival order gives a flooder
- * nothing. Own copies are never evicted; destination copies never enter the queue.
- * A relayed copy may only evict relayed copies ranked strictly below it (sooner
- * expiry, then more hops, then ID); an own copy may evict any relayed copy.
+ * Admission with bounded bytes and count. When full, a relayed copy is rejected:
+ * relayed copies never evict each other, because every ranking field (expiry, hops,
+ * ID) is chosen by the sender and a flooder would always win it. Only a message
+ * created here may displace relayed copies (soonest expiry, then most hops, then ID);
+ * own copies are never evicted. Destination copies never enter the queue.
  */
 object EvictionPolicy {
     private val rank = compareBy<QueuedEntry>({ it.expires }, { -it.hops }, { it.id })
@@ -58,10 +68,9 @@ object EvictionPolicy {
         var count = queue.size
         fun fits() = used + incoming.size <= maxBytes && count + 1 <= maxMessages
         if (fits()) return emptyList()
-        if (incoming.size > maxBytes) return null
+        if (!incoming.own || incoming.size > maxBytes) return null
         val victims = mutableListOf<String>()
         for (entry in queue.filter { !it.own }.sortedWith(rank)) {
-            if (!incoming.own && rank.compare(entry, incoming) >= 0) break
             victims += entry.id
             used -= entry.size
             count--
@@ -69,6 +78,31 @@ object EvictionPolicy {
         }
         return null
     }
+}
+
+/**
+ * Node-wide cap on newly stored relay copies per fixed window, shared by all links,
+ * so reconnecting (e.g. with a rotated BLE address) does not reset the budget.
+ * Use a monotonic clock. Single-threaded use (BleTransport main-looper handler).
+ */
+class RelayRateLimit(
+    private val maxPerWindow: Int = AbuseLimits.NODE_MAX_STORED_PER_WINDOW,
+    private val windowMillis: Long = AbuseLimits.NODE_WINDOW_MILLIS,
+) {
+    private var windowStart = Long.MIN_VALUE
+    private var used = 0
+
+    init { require(maxPerWindow >= 1 && windowMillis >= 1) }
+
+    private fun roll(now: Long) {
+        if (windowStart == Long.MIN_VALUE || now < windowStart || now - windowStart >= windowMillis) {
+            windowStart = now; used = 0
+        }
+    }
+
+    fun canStore(now: Long): Boolean { roll(now); return used < maxPerWindow }
+
+    fun onStored(now: Long) { roll(now); used++ }
 }
 
 /** Per-link (per-encounter) receive budget; a fresh instance per link. */

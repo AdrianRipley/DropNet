@@ -21,6 +21,10 @@ class NodeStore(context: Context, name: String, val nodeId: UUID,
                 private val capacity: Int = AbuseLimits.STORE_MAX_BYTES, private val dedupCapacity: Int = 256,
                 private val maxMessages: Int = AbuseLimits.STORE_MAX_MESSAGES) :
     SQLiteOpenHelper(context, name, null, 1) {
+    private companion object {
+        /** IDs of queued messages created on this node; the only source of eviction protection. */
+        const val LOCAL_ORIGIN_DDL = "CREATE TABLE IF NOT EXISTS local_origin(id TEXT PRIMARY KEY)"
+    }
     enum class Acceptance(val wire: Int) { REJECTED(0), RELAY(1), DELIVERED(2), DUPLICATE(3) }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -28,6 +32,7 @@ class NodeStore(context: Context, name: String, val nodeId: UUID,
         db.execSQL("CREATE TABLE seen(seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE, expires INTEGER)")
         db.execSQL("CREATE TABLE inbox(seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT, received INTEGER, body BLOB)")
         db.execSQL("CREATE TABLE identity(id TEXT NOT NULL)")
+        db.execSQL(LOCAL_ORIGIN_DDL)
         db.execSQL("INSERT INTO identity VALUES(?)", arrayOf(nodeId.toString()))
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -35,6 +40,8 @@ class NodeStore(context: Context, name: String, val nodeId: UUID,
     }
     override fun onOpen(db: SQLiteDatabase) {
         super.onOpen(db)
+        // Added in v0.6 without a schema version bump: older databases gain it here.
+        if (!db.isReadOnly) db.execSQL(LOCAL_ORIGIN_DDL)
         db.rawQuery("SELECT id FROM identity", null).use {
             check(it.moveToFirst() && it.getString(0) == nodeId.toString()) { "Node identity changed" }
         }
@@ -42,11 +49,21 @@ class NodeStore(context: Context, name: String, val nodeId: UUID,
 
     private fun expire(db: SQLiteDatabase, now: Long) {
         db.delete("queue", "expires<=?", arrayOf(now.toString()))
+        db.execSQL("DELETE FROM local_origin WHERE id NOT IN (SELECT id FROM queue)")
         db.delete("seen", "expires<=?", arrayOf(now.toString()))
     }
 
-    @Synchronized fun accept(received: Message, now: Long = System.currentTimeMillis()): Acceptance {
-        if (!received.isLive(now)) return Acceptance.REJECTED
+    /** A message created on this node (hops 0, source = this node); protected from eviction. */
+    @Synchronized fun acceptLocal(created: Message, now: Long = System.currentTimeMillis()): Acceptance {
+        require(created.source == nodeId && created.hops == 0) { "Not a locally created message" }
+        return admit(created, now, local = true)
+    }
+
+    /** A network copy; it must have traversed a hop and is never treated as local. */
+    @Synchronized fun accept(received: Message, now: Long = System.currentTimeMillis()): Acceptance =
+        if (received.hops < 1) Acceptance.REJECTED else admit(received, now, local = false)
+
+    private fun admit(received: Message, now: Long, local: Boolean): Acceptance {
         val message = AbuseLimits.clamp(received, now) ?: return Acceptance.REJECTED
         val body = DataCodec.encode(message)
         val db = writableDatabase
@@ -60,9 +77,10 @@ class NodeStore(context: Context, name: String, val nodeId: UUID,
             else {
                 val destination = message.destination == nodeId
                 val victims = if (destination) emptyList() else EvictionPolicy.plan(entries(db),
-                    entry(message.id.toString(), message, body.size), capacity, maxMessages)
+                    QueuedEntry(message.id.toString(), local, message.expires, message.hops, body.size), capacity, maxMessages)
                 if (victims != null) {
                     victims.forEach { db.delete("queue", "id=?", arrayOf(it)) }
+                    if (local && !destination) db.execSQL("INSERT OR IGNORE INTO local_origin VALUES(?)", arrayOf(message.id.toString()))
                     val seen = ContentValues().apply { put("id", message.id.toString()); put("expires", message.expires) }
                     db.insertOrThrow("seen", null, seen)
                     db.execSQL("DELETE FROM seen WHERE seq IN (SELECT seq FROM seen ORDER BY seq DESC LIMIT -1 OFFSET ?)", arrayOf(dedupCapacity))
@@ -85,14 +103,13 @@ class NodeStore(context: Context, name: String, val nodeId: UUID,
         return result
     }
 
-    private fun entry(id: String, message: Message, size: Int) =
-        QueuedEntry(id, message.source == nodeId && message.hops == 0, message.expires, message.hops, size)
-
     /** Decodes every queued row (<= maxMessages, <= capacity bytes) on each relay admission. */
     private fun entries(db: SQLiteDatabase): List<QueuedEntry> =
-        db.rawQuery("SELECT id, body, size FROM queue", null).use { cursor ->
-            buildList { while (cursor.moveToNext())
-                add(entry(cursor.getString(0), DataCodec.decode(cursor.getBlob(1)), cursor.getInt(2))) }
+        db.rawQuery("SELECT q.id, q.body, q.size, l.id IS NOT NULL FROM queue q LEFT JOIN local_origin l ON l.id = q.id", null).use { cursor ->
+            buildList { while (cursor.moveToNext()) {
+                val message = DataCodec.decode(cursor.getBlob(1))
+                add(QueuedEntry(cursor.getString(0), cursor.getInt(3) != 0, message.expires, message.hops, cursor.getInt(2)))
+            } }
         }
 
     @Synchronized fun queued(now: Long = System.currentTimeMillis()): List<Message> {

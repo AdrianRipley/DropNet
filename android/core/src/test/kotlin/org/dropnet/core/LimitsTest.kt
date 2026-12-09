@@ -24,7 +24,28 @@ class LimitsTest {
     @Test fun hopLimitClampedAndExcessHopsRefused() {
         assertEquals(AbuseLimits.MAX_HOP_LIMIT, AbuseLimits.clamp(message(hopLimit = 255), 0)!!.hopLimit)
         assertNull(AbuseLimits.clamp(message(hops = AbuseLimits.MAX_HOP_LIMIT + 1, hopLimit = 255), 0))
+        // Negative or inconsistent hop fields cannot even be constructed.
+        assertThrows(IllegalArgumentException::class.java) { message(hops = -1) }
+        assertThrows(IllegalArgumentException::class.java) { message(hops = Int.MIN_VALUE) }
+        assertThrows(IllegalArgumentException::class.java) { message(hops = 0, hopLimit = -1) }
+        assertThrows(IllegalArgumentException::class.java) { message(hops = 9, hopLimit = 8) }
         assertNotNull(AbuseLimits.clamp(message(hops = AbuseLimits.MAX_HOP_LIMIT, hopLimit = 255), 0))
+    }
+
+    @Test fun expiredOrNotYetCreatedCopiesAreRefused() {
+        assertNull(AbuseLimits.clamp(message(expires = 1000), 1000))
+        assertNull(AbuseLimits.clamp(message(expires = 1000), 5000))
+        assertNull(AbuseLimits.clamp(Message(UUID(9, 9), a, b, 50, 1000, "x", 1), 10))
+    }
+
+    @Test fun nodeWideRelayRateIsSharedAndWindowed() {
+        val rate = RelayRateLimit(maxPerWindow = 2, windowMillis = 1000)
+        assertTrue(rate.canStore(0)); rate.onStored(0)
+        assertTrue(rate.canStore(10)); rate.onStored(10)
+        assertFalse(rate.canStore(999)) // e.g. a new link after an address rotation
+        assertTrue(rate.canStore(1000))
+        assertEquals(128, AbuseLimits.NODE_MAX_STORED_PER_WINDOW)
+        assertEquals(600000L, AbuseLimits.NODE_WINDOW_MILLIS)
     }
 
     @Test fun fitsWithoutEviction() {
@@ -33,20 +54,21 @@ class LimitsTest {
 
     @Test fun countCapEvictsSoonestExpiryThenMostHops() {
         val queue = listOf(e("late-few", 90, 1), e("early", 20), e("late-many", 90, 5))
-        assertEquals(listOf("early"), EvictionPolicy.plan(queue, e("n", 95), 100000, 3))
+        assertEquals(listOf("early"), EvictionPolicy.plan(queue, e("n", 95, own = true), 100000, 3))
         val queue2 = listOf(e("late-few", 90, 1), e("late-many", 90, 5), e("n", 95))
-        assertEquals(listOf("late-many"), EvictionPolicy.plan(queue2, e("n2", 95), 100000, 3))
+        assertEquals(listOf("late-many"), EvictionPolicy.plan(queue2, e("n2", 95, own = true), 100000, 3))
     }
 
     @Test fun byteCapEvictsAsManyAsNeeded() {
         val queue = listOf(e("a", 10, size = 300), e("b", 20, size = 300), e("c", 30, size = 300))
-        assertEquals(listOf("a", "b"), EvictionPolicy.plan(queue, e("n", 99, size = 500), 1000, 100))
+        assertEquals(listOf("a", "b"), EvictionPolicy.plan(queue, e("n", 99, size = 500, own = true), 1000, 100))
     }
 
-    @Test fun lowerRankedRelayCannotEvict() {
+    @Test fun relayedCopyNeverEvictsRelayedCopies() {
+        // Ranking fields are sender-chosen, so even a "better" relayed copy is rejected when full.
         assertNull(EvictionPolicy.plan(listOf(e("keep", 90)), e("weak", 50), 100000, 1))
-        // Equal rank is not enough either: no churn between equivalent copies.
-        assertNull(EvictionPolicy.plan(listOf(e("b", 90)), e("b", 90), 100000, 1))
+        assertNull(EvictionPolicy.plan(listOf(e("old", 10, hops = 9)), e("max-ttl", Long.MAX_VALUE, hops = 1), 100000, 1))
+        assertNull(EvictionPolicy.plan(listOf(e("a", 10, size = 900)), e("b", 99, size = 200), 1000, 10))
     }
 
     @Test fun ownCopiesAreNeverEvicted() {
