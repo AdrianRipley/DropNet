@@ -44,6 +44,7 @@ class NodeStore(context: Context, name: String, val nodeId: UUID,
             "CREATE TABLE IF NOT EXISTS sealed_inbox(seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, " +
                 "sender BLOB NOT NULL, created INTEGER NOT NULL, received INTEGER NOT NULL, text TEXT NOT NULL)",
             "CREATE TABLE IF NOT EXISTS diag(name TEXT PRIMARY KEY, count INTEGER NOT NULL)")
+        const val SEALED_COPIES_PER_ID = 2
         fun uuidOf(bytes: ByteArray): UUID = ByteBuffer.wrap(bytes).let { UUID(it.long, it.long) }
     }
     enum class Acceptance(val wire: Int) { REJECTED(0), RELAY(1), DELIVERED(2), DUPLICATE(3) }
@@ -90,7 +91,7 @@ class NodeStore(context: Context, name: String, val nodeId: UUID,
         db.rawQuery("SELECT rid, new_ed, new_x FROM contacts", null).use { c ->
             buildSet { while (c.moveToNext()) {
                 add(uuidOf(c.getBlob(0)))
-                if (!c.isNull(1)) add(PublicIdentity(c.getBlob(1), c.getBlob(2)).routingUuid)
+                if (!c.isNull(1)) runCatching { add(PublicIdentity(c.getBlob(1), c.getBlob(2)).routingUuid) }
             } }
         }
 
@@ -130,19 +131,27 @@ class NodeStore(context: Context, name: String, val nodeId: UUID,
      * No clamping is needed: TTL <= 7 days and hopLimit <= 16 are enforced by [SealedFrame] itself,
      * because the header is authenticated and must not be rewritten by relays.
      */
-    @Synchronized fun acceptSealed(frame: SealedFrame, now: Long = System.currentTimeMillis(), local: Boolean = false): Acceptance {
+    @Synchronized fun acceptSealed(frame: SealedFrame, wallNow: Long = System.currentTimeMillis(), local: Boolean = false): Acceptance {
+        // Clock rollback must not reopen the replay window: use the persisted high-water mark.
+        val now = advanceClock(wallNow)
         if (local != (frame.hops == 0) || !frame.isLive(now)) return Acceptance.REJECTED
         val me = identity
-        val destination = me != null && frame.dst.contentEquals(me.public.routingId)
+        val destination = me != null && frame.isFor(me.public.routingId)
         if (local && destination) return Acceptance.REJECTED
-        // For our own copies the generic ID dedup is skipped: a relay that learned the clear ID must not be
-        // able to pre-empt delivery with a forged copy. Replay is (sender, id), recorded after verification.
-        return store(frame.id, destination, local, frame.created, frame.expires, frame.hops, frame.encode(), now,
+        // Relays dedup by content (clear id + hash of H and body), capped per clear id, so junk reusing a
+        // learned id cannot pre-empt the genuine copy. Recipients skip that and dedup by verified (sender, id).
+        val key = frame.relayKey()
+        if (!destination && perIdCopies(frame.id) >= SEALED_COPIES_PER_ID) return Acceptance.REJECTED
+        return store(key, destination, local, frame.created, frame.expires, frame.hops, frame.encode(), now,
             checkSeen = !destination) { db ->
             val opened = try {
                 Sealed.open(frame, me!!, now) { rid -> verifiedKey(db, rid) }
             } catch (rejected: Sealed.Rejected) {
                 bump(db, "sealed_" + rejected.reason.name.lowercase())
+                return@store Acceptance.REJECTED
+            } catch (_: RuntimeException) {
+                // Defensive: no library or data error may crash the receive path.
+                bump(db, "sealed_error")
                 return@store Acceptance.REJECTED
             }
             val already = db.rawQuery("SELECT 1 FROM sealed_seen WHERE sender=? AND id=?",
@@ -161,6 +170,21 @@ class NodeStore(context: Context, name: String, val nodeId: UUID,
         }
     }
 
+    private fun perIdCopies(id: UUID): Int = readableDatabase.rawQuery(
+        "SELECT COUNT(*) FROM queue WHERE id LIKE ?", arrayOf("s:$id:%")).use { it.moveToFirst(); it.getInt(0) }
+
+    /** max(wall clock, highest value seen so far), persisted. */
+    private fun advanceClock(wallNow: Long): Long {
+        val db = writableDatabase
+        val mark = db.rawQuery("SELECT count FROM diag WHERE name='clock_high_water'", null).use {
+            if (it.moveToFirst()) it.getLong(0) else Long.MIN_VALUE }
+        if (wallNow > mark) {
+            db.execSQL("INSERT OR REPLACE INTO diag VALUES('clock_high_water', ?)", arrayOf(wallNow))
+            return wallNow
+        }
+        return mark
+    }
+
     // Stored as text so the composite primary key compares reliably.
     private fun hexOf(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
 
@@ -168,7 +192,7 @@ class NodeStore(context: Context, name: String, val nodeId: UUID,
      * Shared queue/dedup admission. For copies addressed to this node [deliver] runs inside the
      * transaction and decides the result; they never enter the relay queue.
      */
-    private fun store(id: UUID, destination: Boolean, local: Boolean, created: Long, expires: Long, hops: Int,
+    private fun store(id: Any, destination: Boolean, local: Boolean, created: Long, expires: Long, hops: Int,
                       body: ByteArray, now: Long, checkSeen: Boolean, deliver: (SQLiteDatabase) -> Acceptance): Acceptance {
         val db = writableDatabase
         var result = Acceptance.REJECTED
@@ -201,7 +225,7 @@ class NodeStore(context: Context, name: String, val nodeId: UUID,
         return result
     }
 
-    private fun recordSeen(db: SQLiteDatabase, id: UUID, expires: Long) {
+    private fun recordSeen(db: SQLiteDatabase, id: Any, expires: Long) {
         db.insertWithOnConflict("seen", null, ContentValues().apply { put("id", id.toString()); put("expires", expires) },
             SQLiteDatabase.CONFLICT_IGNORE)
         db.execSQL("DELETE FROM seen WHERE seq IN (SELECT seq FROM seen ORDER BY seq DESC LIMIT -1 OFFSET ?)", arrayOf(dedupCapacity))
@@ -273,13 +297,13 @@ class NodeStore(context: Context, name: String, val nodeId: UUID,
         // Bound String parameters are TEXT, so the BLOB column is compared through its hex form.
         db.rawQuery("SELECT ed, x FROM contacts WHERE lower(hex(rid))=? AND state=?",
             arrayOf(hexOf(rid), ContactState.VERIFIED.ordinal.toString())).use {
-            if (it.moveToFirst()) PublicIdentity(it.getBlob(0), it.getBlob(1)) else null
+            if (it.moveToFirst()) runCatching { PublicIdentity(it.getBlob(0), it.getBlob(1)) }.getOrNull() else null
         }
 
     @Synchronized fun contacts(): List<Contact> = readableDatabase.rawQuery(
         "SELECT petname, ed, x, state, new_ed, new_x FROM contacts ORDER BY petname COLLATE NOCASE", null).use { c ->
-        buildList { while (c.moveToNext()) add(Contact(c.getString(0), PublicIdentity(c.getBlob(1), c.getBlob(2)),
-            ContactState.entries[c.getInt(3)], if (c.isNull(4)) null else PublicIdentity(c.getBlob(4), c.getBlob(5)))) }
+        buildList { while (c.moveToNext()) runCatching { Contact(c.getString(0), PublicIdentity(c.getBlob(1), c.getBlob(2)),
+            ContactState.entries[c.getInt(3)], if (c.isNull(4)) null else PublicIdentity(c.getBlob(4), c.getBlob(5))) }.onSuccess { add(it) } }
     }
 
     @Synchronized fun contactByRoute(rid: ByteArray): Contact? = contacts().firstOrNull { it.key.routingId.contentEquals(rid) }

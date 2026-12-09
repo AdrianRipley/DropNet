@@ -33,7 +33,7 @@ class SealedTest {
         javaClass.classLoader.getResource("sealed_v3_vectors.txt")!!.readText().lines()
             .filter { it.isNotEmpty() && !it.startsWith("#") }.associate { it.substringBefore('=') to it.substringAfter('=') }
 
-    private fun k2pFrame() = Sealed.seal(alice, bob.public, k2pId, now, 3_600_000, 8, k2pText, ikm)
+    private fun k2pFrame() = Sealed.sealWith(alice, bob.public, k2pId, now, 3_600_000, 8, k2pText, ikm)
 
     @Test fun sharedVectorsBothDirections() {
         System.getenv("DROPNET_SEALED_K2P_OUT")?.let { out ->

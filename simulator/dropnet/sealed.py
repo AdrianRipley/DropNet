@@ -88,7 +88,16 @@ class PublicIdentity:
         if len(payload) != 86 or len(raw) != 64 or \
                 base64.urlsafe_b64encode(raw).rstrip(b'=').decode('ascii') != payload:
             raise ValueError('invalid contact code')
-        return cls(raw[:32], raw[32:])
+        x = raw[32:]
+        # Same X25519 rule as Kotlin: canonical u < p and not small order (all-zero shared secret).
+        # The Ed25519 full subgroup check is done only on the Kotlin side (no public API here).
+        if int.from_bytes(x, 'little') >= 2**255 - 19:
+            raise ValueError('invalid X25519 public key')
+        try:
+            X25519PrivateKey.from_private_bytes(bytes([0x55]) * 32).exchange(X25519PublicKey.from_public_bytes(x))
+        except ValueError as exc:
+            raise ValueError('invalid X25519 public key') from exc
+        return cls(raw[:32], x)
 
 
 class LocalIdentity:
