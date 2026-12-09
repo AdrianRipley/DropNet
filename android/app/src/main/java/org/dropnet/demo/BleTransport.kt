@@ -268,7 +268,7 @@ class BleTransport(private val context: Context, private val store: NodeStore,
         fun beginOffers() {
             if (offered || closed || peerId == null) return
             offered = true
-            if (!inSync) (snapshot + sealedSnapshot).filter { item -> !summaries.any { contains -> contains(idOf(item).toString()) } }
+            if (!inSync) (snapshot + sealedSnapshot).filter { item -> !summaries.any { contains -> contains(if (item is SealedFrame) item.relayKey() else idOf(item).toString()) } }
                 .forEach { candidates.add(it) }
             // inSync: the peer's inventory digest equals ours, so it already holds every queued copy.
             if (summaries.isEmpty() && !inSync) update("Riepilogo assente: inoltro normale, senza bloccare i dati")

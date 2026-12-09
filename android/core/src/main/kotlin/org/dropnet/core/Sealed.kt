@@ -53,12 +53,16 @@ object Sealed {
 
     fun bodySizes(): List<Int> = BUCKETS.map { ENC_BYTES + it + TAG_BYTES }
 
-    /**
-     * Seals [text] from [sender] to [recipient]. [ephemeralIkm] is a TEST-ONLY hook: when set, the
-     * HPKE ephemeral key is DeriveKeyPair(ikm) so vectors are reproducible. Never set it in the app.
-     */
+    /** Seals [text] from [sender] to [recipient] with a fresh HPKE encapsulation. */
     fun seal(sender: LocalIdentity, recipient: PublicIdentity, id: UUID, created: Long, ttl: Long,
-             hopLimit: Int, text: String, ephemeralIkm: ByteArray? = null): SealedFrame {
+             hopLimit: Int, text: String): SealedFrame = sealWith(sender, recipient, id, created, ttl, hopLimit, text, null)
+
+    /**
+     * TEST-ONLY (module-internal): with [ephemeralIkm] the HPKE ephemeral key is DeriveKeyPair(ikm)
+     * so shared vectors are reproducible. Not reachable from the app module.
+     */
+    internal fun sealWith(sender: LocalIdentity, recipient: PublicIdentity, id: UUID, created: Long, ttl: Long,
+                          hopLimit: Int, text: String, ephemeralIkm: ByteArray?): SealedFrame {
         val utf = utf8(text)
         require(utf.size <= MAX_TEXT_BYTES) { "Text exceeds $MAX_TEXT_BYTES UTF-8 bytes" }
         val frame = SealedFrame(recipient.routingId, id, created, ttl, hopLimit, 0, ByteArray(ENC_BYTES + BUCKETS[0] + TAG_BYTES))
@@ -84,7 +88,10 @@ object Sealed {
 
     enum class Reason { NOT_FOR_ME, EXPIRED, FUTURE, DECRYPT, MALFORMED, PADDING, UNKNOWN_SENDER, BAD_SIGNATURE }
     class Rejected(val reason: Reason) : Exception(reason.name)
-    class Opened(val senderRoutingId: ByteArray, val text: String)
+    class Opened(senderRoutingId: ByteArray, val text: String) {
+        private val sender = senderRoutingId.copyOf()
+        val senderRoutingId: ByteArray get() = sender.copyOf()
+    }
 
     /**
      * Full receive check in the specified order; [pinned] must return only the pinned key of a
@@ -92,14 +99,15 @@ object Sealed {
      */
     fun open(frame: SealedFrame, me: LocalIdentity, now: Long, pinned: (ByteArray) -> PublicIdentity?): Opened {
         fun fail(r: Reason): Nothing = throw Rejected(r)
-        if (!frame.dst.contentEquals(me.public.routingId)) fail(Reason.NOT_FOR_ME)
+        if (!frame.isFor(me.public.routingId)) fail(Reason.NOT_FOR_ME)
         if (now >= frame.expires) fail(Reason.EXPIRED)
         if (frame.created > now + FUTURE_SKEW_MILLIS) fail(Reason.FUTURE)
         val header = frame.header()
         val hpke = hpke()
+        val body = frame.body
         val plain = try {
-            val ctx = hpke.setupBaseR(frame.body.copyOfRange(0, ENC_BYTES), me.hpkeKeyPair(hpke), HPKE_LABEL + header)
-            ctx.open(ByteArray(0), frame.body.copyOfRange(ENC_BYTES, frame.body.size))
+            val ctx = hpke.setupBaseR(body.copyOfRange(0, ENC_BYTES), me.hpkeKeyPair(hpke), HPKE_LABEL + header)
+            ctx.open(ByteArray(0), body.copyOfRange(ENC_BYTES, body.size))
         } catch (_: InvalidCipherTextException) { fail(Reason.DECRYPT) }
         catch (_: RuntimeException) { fail(Reason.DECRYPT) }
         if (plain.size !in BUCKETS) fail(Reason.MALFORMED)
@@ -115,27 +123,39 @@ object Sealed {
         val sender = inner.copyOfRange(0, 16)
         val contact = pinned(sender) ?: fail(Reason.UNKNOWN_SENDER)
         if (!contact.routingId.contentEquals(sender)) fail(Reason.UNKNOWN_SENDER)
-        val verifier = Ed25519Signer().apply {
-            init(false, Ed25519PublicKeyParameters(contact.ed, 0))
-            val signed = signedBytes(header, me.public.fingerprint, inner)
-            update(signed, 0, signed.size)
-        }
-        if (!verifier.verifySignature(plain.copyOfRange(innerEnd, sigEnd))) fail(Reason.BAD_SIGNATURE)
+        // A bad stored key must never crash receive: any library failure is a signature failure.
+        val valid = try {
+            Ed25519Signer().run {
+                init(false, Ed25519PublicKeyParameters(contact.ed, 0))
+                val signed = signedBytes(header, me.public.fingerprint, inner)
+                update(signed, 0, signed.size)
+                verifySignature(plain.copyOfRange(innerEnd, sigEnd))
+            }
+        } catch (_: RuntimeException) { false }
+        if (!valid) fail(Reason.BAD_SIGNATURE)
         return Opened(sender, text)
     }
 }
 
 /** Raw 32-byte Ed25519 (signing) and X25519 (HPKE receive) public keys of one installation. */
 class PublicIdentity(ed: ByteArray, x: ByteArray) {
-    val ed: ByteArray = ed.copyOf()
-    val x: ByteArray = x.copyOf()
-    init { require(ed.size == 32 && x.size == 32) { "Public keys must be 32 bytes" } }
+    private val edKey: ByteArray = ed.copyOf()
+    private val xKey: ByteArray = x.copyOf()
+    init {
+        require(edKey.size == 32 && xKey.size == 32) { "Public keys must be 32 bytes" }
+        require(validEd25519(edKey)) { "Invalid Ed25519 public key" }
+        require(validX25519(xKey)) { "Invalid X25519 public key" }
+    }
+    // All getters return copies: callers can never mutate a pinned key.
+    val ed: ByteArray get() = edKey.copyOf()
+    val x: ByteArray get() = xKey.copyOf()
 
+    private val f: ByteArray = Sealed.sha256(Sealed.CONTACT_LABEL, edKey, xKey)
     /** F = SHA-256("DropNet/contact/1" || EdPub || XPub). */
-    val fingerprint: ByteArray = Sealed.sha256(Sealed.CONTACT_LABEL, this.ed, this.x)
+    val fingerprint: ByteArray get() = f.copyOf()
     /** Routing ID = F[0:16]; used as sealed dst and inner sender ID. */
-    val routingId: ByteArray = fingerprint.copyOf(16)
-    val routingUuid: UUID get() = ByteBuffer.wrap(routingId).let { UUID(it.long, it.long) }
+    val routingId: ByteArray get() = f.copyOf(16)
+    val routingUuid: UUID get() = ByteBuffer.wrap(f, 0, 16).let { UUID(it.long, it.long) }
 
     /** QR / copy-paste text: "dropnet:1:" + base64url-nopad(EdPub || XPub). */
     fun contactCode(): String = PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(ed + x)
@@ -143,11 +163,36 @@ class PublicIdentity(ed: ByteArray, x: ByteArray) {
     /** Safety number: F as unpadded RFC 4648 Base32 (52 chars) in groups of 4. */
     fun safetyNumber(): String = Base32.encode(fingerprint).chunked(4).joinToString(" ")
 
-    override fun equals(other: Any?) = other is PublicIdentity && ed.contentEquals(other.ed) && x.contentEquals(other.x)
-    override fun hashCode() = fingerprint.contentHashCode()
+    override fun equals(other: Any?) = other is PublicIdentity && edKey.contentEquals(other.edKey) && xKey.contentEquals(other.xKey)
+    override fun hashCode() = f.contentHashCode()
 
     companion object {
         const val PREFIX = "dropnet:1:"
+        /** p = 2^255 - 19, little-endian. */
+        private val P = ByteArray(32) { -1 }.also { it[0] = 0xED.toByte(); it[31] = 0x7F }
+
+        /** Full point decoding with small-order / subgroup checks (RFC 8032 + cofactor). */
+        fun validEd25519(key: ByteArray): Boolean =
+            key.size == 32 && runCatching { org.bouncycastle.math.ec.rfc8032.Ed25519.validatePublicKeyFull(key, 0) }.getOrDefault(false)
+
+        /**
+         * Canonical u < p, top bit clear, and not of small order: a clamped scalar (a multiple
+         * of the cofactor 8) times a small-order point is the all-zero output, which BC reports as false.
+         */
+        fun validX25519(key: ByteArray): Boolean {
+            if (key.size != 32 || key[31].toInt() and 0x80 != 0) return false
+            var less = false
+            for (i in 31 downTo 0) {
+                val a = key[i].toInt() and 255; val b = P[i].toInt() and 255
+                if (a != b) { less = a < b; break }
+            }
+            if (!less) return false
+            val scalar = ByteArray(32) { 0x55 }
+            return runCatching {
+                org.bouncycastle.math.ec.rfc7748.X25519.calculateAgreement(scalar, 0, key, 0, ByteArray(32), 0)
+            }.getOrDefault(false)
+        }
+
         fun parse(code: String): PublicIdentity {
             val text = code.trim()
             require(text.startsWith(PREFIX)) { "Not a DropNet contact code" }
@@ -159,6 +204,7 @@ class PublicIdentity(ed: ByteArray, x: ByteArray) {
             require(raw.size == 64) { "Invalid contact code" }
             // Reject non-canonical trailing bits: re-encoding must reproduce the input.
             require(Base64.getUrlEncoder().withoutPadding().encodeToString(raw) == payload) { "Invalid contact code" }
+            // Key validation errors surface as IllegalArgumentException from the constructor.
             return PublicIdentity(raw.copyOfRange(0, 32), raw.copyOfRange(32, 64))
         }
     }
@@ -202,13 +248,31 @@ class LocalIdentity(edSeed: ByteArray, xPrivate: ByteArray) {
  * H = 0x03 | dst[16] | id[16] | created varint (ms) | ttl varint (ms, 1..7 days) | hopLimit u8 (<=16).
  * Body size must be 32 + bucket + 16 for one of [Sealed.BUCKETS].
  */
-data class SealedFrame(val dst: ByteArray, val id: UUID, val created: Long, val ttl: Long, val hopLimit: Int,
-                       val hops: Int, val body: ByteArray) {
+class SealedFrame(dst: ByteArray, val id: UUID, val created: Long, val ttl: Long, val hopLimit: Int,
+                  val hops: Int, body: ByteArray) {
+    private val dstBytes = dst.copyOf()
+    private val bodyBytes = body.copyOf()
+    /** Copies: the frame is immutable. */
+    val dst: ByteArray get() = dstBytes.copyOf()
+    val body: ByteArray get() = bodyBytes.copyOf()
+
+    fun copy(dst: ByteArray = dstBytes, id: UUID = this.id, created: Long = this.created, ttl: Long = this.ttl,
+             hopLimit: Int = this.hopLimit, hops: Int = this.hops, body: ByteArray = bodyBytes) =
+        SealedFrame(dst, id, created, ttl, hopLimit, hops, body)
+
+    fun isFor(routingId: ByteArray) = dstBytes.contentEquals(routingId)
+
+    /**
+     * Relay store key: clear id plus SHA-256(H || body) (hops excluded), so an off-path node that
+     * learned the clear id cannot pre-empt the genuine copy with junk under the same id.
+     */
+    fun relayKey(): String = "s:$id:" + Sealed.sha256(header(), bodyBytes).copyOf(16).joinToString("") { "%02x".format(it) }
+
     init {
-        require(dst.size == 16) { "dst must be 16 bytes" }
+        require(dstBytes.size == 16) { "dst must be 16 bytes" }
         require(created >= 0 && ttl in 1..Sealed.MAX_TTL_MILLIS && created <= Long.MAX_VALUE - ttl) { "Invalid lifetime" }
         require(hopLimit in 0..Sealed.MAX_HOP_LIMIT && hops in 0..hopLimit) { "Invalid hop bounds" }
-        require(body.size in Sealed.bodySizes()) { "Invalid sealed body size" }
+        require(bodyBytes.size in Sealed.bodySizes()) { "Invalid sealed body size" }
     }
     val expires: Long get() = created + ttl
 
@@ -223,7 +287,7 @@ data class SealedFrame(val dst: ByteArray, val id: UUID, val created: Long, val 
 
     fun header(): ByteArray = ByteArrayOutputStream(52).apply {
         write(Sealed.HEADER_VERSION)
-        write(dst)
+        write(dstBytes)
         write(ByteBuffer.allocate(16).putLong(id.mostSignificantBits).putLong(id.leastSignificantBits).array())
         write(Varint.encode(created))
         write(Varint.encode(ttl))
@@ -235,7 +299,7 @@ data class SealedFrame(val dst: ByteArray, val id: UUID, val created: Long, val 
         write(header())
         write(ByteArray(16))
         write(hops)
-        write(body)
+        write(bodyBytes)
     }.toByteArray()
 
     override fun equals(other: Any?) = other is SealedFrame && encode().contentEquals(other.encode())

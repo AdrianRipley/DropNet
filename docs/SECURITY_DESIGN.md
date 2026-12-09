@@ -67,3 +67,26 @@ and the contact was verified correctly.
   only the safety-number comparison protects against it.
 - **Delivery:** relays can drop or delay; no receipts. Post-quantum attacks, groups and
   plaintext mode are out of scope.
+
+## Review hardening (2026-12-09)
+
+- **Key validation at import:** Ed25519 keys must pass Bouncy Castle `validatePublicKeyFull`
+  (canonical encoding, on curve, not small order, prime-order subgroup). X25519 keys must be
+  canonical (u < p, top bit clear) and not of small order. Invalid codes are refused with an
+  error; stored rows that fail validation are skipped, and any library error during `open` maps
+  to `BAD_SIGNATURE` or a counted `sealed_error`, never a crash. The Python reference checks only
+  the X25519 rule.
+- **Test-only ephemeral hook** is `internal` (`Sealed.sealWith`); the public `seal` always uses a
+  fresh encapsulation.
+- **Relay dedup by content:** relays key sealed copies by `s:<id>:<SHA-256(H || body)[0:16]>`
+  (hops excluded), with at most 2 stored copies per clear id, so junk reusing a learned id cannot
+  pre-empt the genuine copy. Recipients still dedup by verified `(sender, id)`.
+- **Clock rollback:** sealed admission uses max(wall clock, persisted high-water mark) for
+  expiry/future checks and replay-record pruning. A clock that jumped far ahead makes later
+  messages look expired until real time catches up (a deliberate fail-closed trade-off).
+- **Immutability:** keys, fingerprints, routing IDs, frame `dst`/`body` and the opened sender ID
+  are returned as copies.
+- **No plaintext fallback:** malformed sealed bytes and stripped capabilities (v2 or v1 links)
+  make sealed frames fail; no path re-encodes them as v1/v2 (tested in `SealedHardeningTest`).
+- **Not done:** an RFC 9180 appendix test vector for the BC suite was not added, because the exact
+  vector bytes were not available offline. Interop is checked only against OpenSSL through Python.

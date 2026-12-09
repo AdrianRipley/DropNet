@@ -135,6 +135,7 @@ class MainActivity : Activity() {
                 }
             } catch (_: IllegalArgumentException) { show("Testo oltre ${Sealed.MAX_TEXT_BYTES} byte UTF-8") }
             catch (_: android.database.SQLException) { show("Salvataggio non riuscito; nessuna conferma di presa in carico") }
+            catch (failure: RuntimeException) { show("Cifratura non riuscita: ${failure.javaClass.simpleName}") }
         }
         // ---------------------------------------------------------------- legacy plaintext (v1/v2 tests)
         label("Modalità legacy NON CIFRATA (solo test v1/v2)", 18f, true).setTextColor(Color.rgb(160, 30, 30))
