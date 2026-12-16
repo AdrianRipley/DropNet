@@ -20,7 +20,7 @@ import java.util.UUID
 class NodeStore(context: Context, name: String, val nodeId: UUID,
                 private val capacity: Int = AbuseLimits.STORE_MAX_BYTES, private val dedupCapacity: Int = 256,
                 private val maxMessages: Int = AbuseLimits.STORE_MAX_MESSAGES) :
-    SQLiteOpenHelper(context, name, null, 1) {
+    SQLiteOpenHelper(context, name, null, 2) {
     private companion object {
         /** IDs of queued messages created on this node; the only source of eviction protection. */
         const val LOCAL_ORIGIN_DDL = "CREATE TABLE IF NOT EXISTS local_origin(id TEXT PRIMARY KEY)"
@@ -36,12 +36,25 @@ class NodeStore(context: Context, name: String, val nodeId: UUID,
         db.execSQL("INSERT INTO identity VALUES(?)", arrayOf(nodeId.toString()))
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        error("No migration is defined; preserve the existing database")
+        check(oldVersion == 1 && newVersion == 2)
+        verifyIdentity(db)
+        // v1 also includes installs that acquired an empty marker table on open.
+        // Recover only local zero-hop rows. Never infer ownership on new admissions.
+        db.execSQL(LOCAL_ORIGIN_DDL)
+        db.rawQuery("SELECT id, body FROM queue", null).use { rows ->
+            while (rows.moveToNext()) {
+                val message = decodeQueued(rows.getBlob(1)) ?: continue
+                if (message.source == nodeId && message.hops == 0) {
+                    db.execSQL("INSERT OR IGNORE INTO local_origin VALUES(?)", arrayOf(rows.getString(0)))
+                }
+            }
+        }
     }
     override fun onOpen(db: SQLiteDatabase) {
         super.onOpen(db)
-        // Added in v0.6 without a schema version bump: older databases gain it here.
-        if (!db.isReadOnly) db.execSQL(LOCAL_ORIGIN_DDL)
+        verifyIdentity(db)
+    }
+    private fun verifyIdentity(db: SQLiteDatabase) {
         db.rawQuery("SELECT id FROM identity", null).use {
             check(it.moveToFirst() && it.getString(0) == nodeId.toString()) { "Node identity changed" }
         }
@@ -103,12 +116,18 @@ class NodeStore(context: Context, name: String, val nodeId: UUID,
         return result
     }
 
+    // A malformed legacy body remains on disk until normal expiry. Never offer it
+    // or infer its origin, but reserve both its row and its stored byte quota.
+    private fun decodeQueued(body: ByteArray?): Message? =
+        try { body?.let(DataCodec::decode) } catch (_: IllegalArgumentException) { null }
+
     /** Decodes every queued row (<= maxMessages, <= capacity bytes) on each relay admission. */
     private fun entries(db: SQLiteDatabase): List<QueuedEntry> =
         db.rawQuery("SELECT q.id, q.body, q.size, l.id IS NOT NULL FROM queue q LEFT JOIN local_origin l ON l.id = q.id", null).use { cursor ->
             buildList { while (cursor.moveToNext()) {
-                val message = DataCodec.decode(cursor.getBlob(1))
-                add(QueuedEntry(cursor.getString(0), cursor.getInt(3) != 0, message.expires, message.hops, cursor.getInt(2)))
+                val message = decodeQueued(cursor.getBlob(1))
+                add(QueuedEntry(cursor.getString(0), cursor.getInt(3) != 0,
+                    message?.expires ?: 0L, message?.hops ?: 0, cursor.getInt(2), readable = message != null))
             } }
         }
 
@@ -116,7 +135,7 @@ class NodeStore(context: Context, name: String, val nodeId: UUID,
         val db = writableDatabase
         expire(db, now)
         return db.rawQuery("SELECT body FROM queue ORDER BY created,id", null).use { cursor ->
-            buildList { while (cursor.moveToNext()) add(DataCodec.decode(cursor.getBlob(0))) }
+            buildList { while (cursor.moveToNext()) decodeQueued(cursor.getBlob(0))?.let { add(it) } }
         }
     }
 

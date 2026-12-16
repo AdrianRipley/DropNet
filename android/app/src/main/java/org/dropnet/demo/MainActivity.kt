@@ -50,10 +50,10 @@ class MainActivity : Activity() {
             setPadding(0, dp(8), 0, dp(8))
             column.addView(this)
         }
-        fun button(text: String, action: () -> Unit): Button = Button(this).apply {
+        fun button(text: String, action: (() -> Unit)? = null): Button = Button(this).apply {
             this.text = text; isAllCaps = false; setTextColor(teal)
             column.addView(this, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(6) })
-            setOnClickListener { action() }
+            if (action != null) setOnClickListener { action() }
         }
         label("DROPNET / DEMO 0.4", 13f, true).setTextColor(teal)
         label("Un messaggio,\nun passaggio alla volta.", 28f, true)
@@ -86,19 +86,31 @@ class MainActivity : Activity() {
             column.addView(this, LinearLayout.LayoutParams(-1, -2))
         }
         intent?.getStringExtra(ShareActivity.EXTRA_SHARED_TEXT)?.let { messageText.setText(it) }
-        button("Salva per l'inoltro") {
+        val save = button("Salva per l'inoltro")
+        save.setOnClickListener {
             try {
                 val target = UUID.fromString(destination.text.toString().trim())
                 val now = System.currentTimeMillis()
                 val message = Message(UUID.randomUUID(), identity, target, now, now + 86400000,
                     messageText.text.toString(), 0, 8)
-                when (store.acceptLocal(message, now)) {
-                    NodeStore.Acceptance.RELAY -> { messageText.text.clear(); show("Salvato: scade tra 24 ore, massimo 8 passaggi") }
-                    NodeStore.Acceptance.DELIVERED -> { messageText.text.clear(); show("Destinatario locale: ricevuto su questo nodo") }
-                    else -> show("Non salvato: quota locale esaurita")
+                save.isEnabled = false
+                Participation.submit({ store.acceptLocal(message) }) { result ->
+                    if (closing || isDestroyed) return@submit
+                    save.isEnabled = true
+                    val accepted = result.getOrElse {
+                        show("Salvataggio non riuscito; nessuna conferma di presa in carico")
+                        return@submit
+                    }
+                    if (accepted == NodeStore.Acceptance.RELAY || accepted == NodeStore.Acceptance.DELIVERED) {
+                        if (messageText.text.toString() == message.text) messageText.text.clear()
+                    }
+                    show(when (accepted) {
+                        NodeStore.Acceptance.RELAY -> "Salvato: scade tra 24 ore, massimo 8 passaggi"
+                        NodeStore.Acceptance.DELIVERED -> "Destinatario locale: ricevuto su questo nodo"
+                        else -> "Non salvato: quota locale esaurita"
+                    })
                 }
             } catch (_: IllegalArgumentException) { show("Controlla l'UUID e il limite di 512 byte UTF-8") }
-            catch (_: android.database.SQLException) { show("Salvataggio non riuscito; nessuna conferma di presa in carico") }
         }
         label("Test sul dispositivo", 18f, true)
         label("Verifica tre nodi sintetici, riapertura del relay, codec e deduplicazione. Non accende la radio.", 14f)
@@ -179,16 +191,27 @@ class MainActivity : Activity() {
         refresh()
     }
 
+    private var refreshing = false
+    private var refreshAgain = false
+
     private fun refresh() {
         if (::participation.isInitialized) participation.text = if (transport.running) "Metti in pausa" else "Avvia partecipazione Bluetooth"
         if (::background.isInitialized) background.text = if (Participation.serviceActive) "Ferma background" else "Avvia in background (schermo spento)"
-        if (::contents.isInitialized) {
+        if (!::contents.isInitialized || closing) return
+        if (refreshing) { refreshAgain = true; return }
+        refreshing = true
+        Participation.submit({
             val queued = store.queued()
             val received = store.inbox()
-            contents.text = "${queued.size} copie in attesa · ${store.usedBytes()} / 65536 byte\n${received.size} messaggi ricevuti (ultimi 100)" +
+            "${queued.size} copie in attesa · ${store.usedBytes()} / 65536 byte\n${received.size} messaggi ricevuti (ultimi 100)" +
                 received.take(5).joinToString("", prefix = if (received.isEmpty()) "" else "\n\n") {
                     "Da ${it.source.toString().take(8)}: ${it.text}\n\n"
                 }
+        }) { result ->
+            if (closing || isDestroyed) return@submit
+            refreshing = false
+            contents.text = result.getOrDefault("Archivio locale non disponibile")
+            if (refreshAgain) { refreshAgain = false; refresh() }
         }
     }
 
