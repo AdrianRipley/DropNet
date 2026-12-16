@@ -57,10 +57,10 @@ class MainActivity : Activity() {
             setPadding(0, dp(8), 0, dp(8))
             column.addView(this)
         }
-        fun button(text: String, action: () -> Unit): Button = Button(this).apply {
+        fun button(text: String, action: (() -> Unit)? = null): Button = Button(this).apply {
             this.text = text; isAllCaps = false; setTextColor(teal)
             column.addView(this, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(6) })
-            setOnClickListener { action() }
+            if (action != null) setOnClickListener { action() }
         }
         label("DROPNET / DEMO 0.4", 13f, true).setTextColor(teal)
         label("Un messaggio,\nun passaggio alla volta.", 28f, true)
@@ -105,17 +105,24 @@ class MainActivity : Activity() {
             if (keys == null) { show("Identità non disponibile"); return@button }
             val key = runCatching { PublicIdentity.parse(contactCode.text.toString()) }.getOrNull()
             if (key == null) { show("Codice contatto non valido"); return@button }
-            val result = runCatching { store.addContact(petname.text.toString(), key) }
-            show(when (result.getOrNull()) {
-                AddResult.ADDED -> "Contatto aggiunto: In attesa. Confronta il numero di sicurezza e poi verifica."
-                AddResult.UNCHANGED -> "Contatto già presente con la stessa chiave"
-                AddResult.REPLACED -> "Contatto non ancora verificato: chiave sostituita. Confronta il nuovo numero di sicurezza."
-                AddResult.KEY_CHANGED -> "ATTENZIONE: chiave cambiata. Invio e ricezione bloccati finché non riverifichi."
-                AddResult.DUPLICATE_KEY -> "Questa chiave appartiene già a un altro contatto"
-                AddResult.SELF -> "Questo è il tuo codice"
-                null -> result.exceptionOrNull()?.message ?: "Contatto non salvato"
-            })
-            if (result.getOrNull() in setOf(AddResult.ADDED, AddResult.REPLACED, AddResult.KEY_CHANGED)) { contactCode.text.clear(); petname.text.clear() }
+            val name = petname.text.toString()
+            val code = contactCode.text.toString()
+            Participation.submit({ store.addContact(name, key) }, active = { !closing }) { result ->
+                show(when (result.getOrNull()) {
+                    AddResult.ADDED -> "Contatto aggiunto: In attesa. Confronta il numero di sicurezza e poi verifica."
+                    AddResult.UNCHANGED -> "Contatto già presente con la stessa chiave"
+                    AddResult.REPLACED -> "Contatto non ancora verificato: chiave sostituita. Confronta il nuovo numero di sicurezza."
+                    AddResult.KEY_CHANGED -> "ATTENZIONE: chiave cambiata. Invio e ricezione bloccati finché non riverifichi."
+                    AddResult.DUPLICATE_KEY -> "Questa chiave appartiene già a un altro contatto"
+                    AddResult.SELF -> "Questo è il tuo codice"
+                    null -> result.exceptionOrNull()?.message ?: "Contatto non salvato"
+                })
+                if (result.getOrNull() in setOf(AddResult.ADDED, AddResult.REPLACED, AddResult.KEY_CHANGED)
+                    && name == petname.text.toString() && code == contactCode.text.toString()) {
+                    contactCode.text.clear()
+                    petname.text.clear()
+                }
+            }
         }
         label("Messaggio cifrato", 18f, true)
         recipients = Spinner(this).apply { column.addView(this, LinearLayout.LayoutParams(-1, -2)) }
@@ -126,20 +133,34 @@ class MainActivity : Activity() {
             column.addView(this, LinearLayout.LayoutParams(-1, -2))
         }
         intent?.getStringExtra(ShareActivity.EXTRA_SHARED_TEXT)?.let { sealedText.setText(it) }
-        button("Cifra e salva per l'inoltro") {
+        val encrypt = button("Cifra e salva per l'inoltro")
+        encrypt.setOnClickListener {
             val name = recipients.selectedItem as? String
-            val contact = store.contacts().firstOrNull { it.petname == name && it.state == ContactState.VERIFIED }
-            if (keys == null || contact == null) { show("Scegli un contatto Verificato"); return@button }
-            try {
+            if (keys == null || name == null) { show("Scegli un contatto Verificato"); return@setOnClickListener }
+            val text = sealedText.text.toString()
+            encrypt.isEnabled = false
+            Participation.submit({
+                val contact = store.contacts().firstOrNull { it.petname == name && it.state == ContactState.VERIFIED }
+                    ?: return@submit null
                 val now = System.currentTimeMillis()
-                val frame = Sealed.seal(keys, contact.key, UUID.randomUUID(), now, 86_400_000, 8, sealedText.text.toString())
-                when (store.acceptSealed(frame, now, local = true)) {
-                    NodeStore.Acceptance.RELAY -> { sealedText.text.clear(); show("Cifrato per ${contact.petname} e salvato: scade tra 24 ore, viaggia solo su collegamenti v3") }
+                val frame = Sealed.seal(keys, contact.key, UUID.randomUUID(), now, 86_400_000, 8, text)
+                store.acceptSealed(frame, now, local = true)
+            }, active = { !closing }) { result ->
+                encrypt.isEnabled = true
+                val status = result.getOrElse {
+                    show(if (it is IllegalArgumentException) "Controlla il limite di ${Sealed.MAX_TEXT_BYTES} byte UTF-8"
+                        else "Cifratura o salvataggio non riusciti")
+                    return@submit
+                }
+                when (status) {
+                    null -> show("Scegli un contatto Verificato")
+                    NodeStore.Acceptance.RELAY -> {
+                        if (sealedText.text.toString() == text) sealedText.text.clear()
+                        show("Cifrato per $name e salvato: scade tra 24 ore, viaggia solo su collegamenti v3")
+                    }
                     else -> show("Non salvato: quota locale esaurita")
                 }
-            } catch (_: IllegalArgumentException) { show("Testo oltre ${Sealed.MAX_TEXT_BYTES} byte UTF-8") }
-            catch (_: android.database.SQLException) { show("Salvataggio non riuscito; nessuna conferma di presa in carico") }
-            catch (failure: RuntimeException) { show("Cifratura non riuscita: ${failure.javaClass.simpleName}") }
+            }
         }
         // ---------------------------------------------------------------- legacy plaintext (v1/v2 tests)
         label("Modalità legacy NON CIFRATA (solo test v1/v2)", 18f, true).setTextColor(Color.rgb(160, 30, 30))
@@ -162,20 +183,31 @@ class MainActivity : Activity() {
             gravity = Gravity.TOP
             column.addView(this, LinearLayout.LayoutParams(-1, -2))
         }
-        button("Salva NON CIFRATO per l'inoltro") {
+        val save = button("Salva NON CIFRATO per l'inoltro")
+        save.setOnClickListener {
             try {
                 val target = UUID.fromString(destination.text.toString().trim())
                 val now = System.currentTimeMillis()
                 val message = Message(UUID.randomUUID(), identity, target, now, now + 86400000,
                     messageText.text.toString(), 0, 8)
-                when (store.acceptLocal(message, now)) {
-                    NodeStore.Acceptance.RELAY -> { messageText.text.clear(); show("Salvato: scade tra 24 ore, massimo 8 passaggi") }
-                    NodeStore.Acceptance.DELIVERED -> { messageText.text.clear(); show("Destinatario locale: ricevuto su questo nodo") }
-                    NodeStore.Acceptance.REJECTED -> show("Non salvato: quota esaurita, oppure il destinatario è un tuo contatto (solo cifrato)")
-                    else -> show("Non salvato")
+                save.isEnabled = false
+                Participation.submit({ store.acceptLocal(message) }) { result ->
+                    if (closing || isDestroyed) return@submit
+                    save.isEnabled = true
+                    val accepted = result.getOrElse {
+                        show("Salvataggio non riuscito; nessuna conferma di presa in carico")
+                        return@submit
+                    }
+                    if (accepted == NodeStore.Acceptance.RELAY || accepted == NodeStore.Acceptance.DELIVERED) {
+                        if (messageText.text.toString() == message.text) messageText.text.clear()
+                    }
+                    show(when (accepted) {
+                        NodeStore.Acceptance.RELAY -> "Salvato: scade tra 24 ore, massimo 8 passaggi"
+                        NodeStore.Acceptance.DELIVERED -> "Destinatario locale: ricevuto su questo nodo"
+                        else -> "Non salvato: quota esaurita, oppure il destinatario è un tuo contatto (solo cifrato)"
+                    })
                 }
             } catch (_: IllegalArgumentException) { show("Controlla l'UUID e il limite di 512 byte UTF-8") }
-            catch (_: android.database.SQLException) { show("Salvataggio non riuscito; nessuna conferma di presa in carico") }
         }
         label("Test sul dispositivo", 18f, true)
         label("Verifica tre nodi sintetici, riapertura del relay, codec e deduplicazione. Non accende la radio.", 14f)
@@ -258,19 +290,24 @@ class MainActivity : Activity() {
         refresh()
     }
 
+    private var refreshing = false
+    private var refreshAgain = false
+
     private fun refresh() {
         if (::participation.isInitialized) participation.text = if (transport.running) "Metti in pausa" else "Avvia partecipazione Bluetooth"
         if (::background.isInitialized) background.text = if (Participation.serviceActive) "Ferma background" else "Avvia in background (schermo spento)"
-        val contacts = store.contacts()
-        if (::contactList.isInitialized) refreshContacts(contacts)
-        if (::contents.isInitialized) {
+        if (!::contents.isInitialized || closing) return
+        if (refreshing) { refreshAgain = true; return }
+        refreshing = true
+        Participation.submit({
+            val contacts = store.contacts()
             val queued = store.queued().size + store.queuedSealed().size
             val sealed = store.sealedInbox()
             val received = store.inbox()
             val names = contacts.associateBy({ it.key.routingUuid }, { it.petname })
             val diag = store.diagnostics()
             val blocked = store.blockedOwn()
-            contents.text = "$queued copie in attesa · ${store.usedBytes()} / 65536 byte\n" +
+            contacts to ( "$queued copie in attesa · ${store.usedBytes()} / 65536 byte\n" +
                 "${sealed.size} messaggi cifrati verificati · ${received.size} NON CIFRATI (ultimi 100)" +
                 (if (diag.isEmpty()) "" else "\nScartati: " + diag.entries.joinToString(", ") { "${it.key}=${it.value}" }) +
                 blocked.take(5).joinToString("") {
@@ -281,7 +318,15 @@ class MainActivity : Activity() {
                 } +
                 received.take(5).joinToString("", prefix = if (received.isEmpty()) "" else "\n\n") {
                     "NON CIFRATO, mittente non verificabile ${it.source.toString().take(8)}: ${it.text}\n\n"
-                }
+                })
+        }) { result ->
+            if (closing || isDestroyed) return@submit
+            refreshing = false
+            result.onSuccess { (contacts, description) ->
+                refreshContacts(contacts)
+                contents.text = description
+            }.onFailure { contents.text = "Archivio locale non disponibile" }
+            if (refreshAgain) { refreshAgain = false; refresh() }
         }
     }
 
@@ -317,11 +362,21 @@ class MainActivity : Activity() {
             "La chiave di ${contact.petname} è cambiata. Potrebbe essere un nuovo telefono o un attacco. Verifica di persona prima di accettarla.\n\n" else "") +
             "Confronta questo numero di sicurezza con quello mostrato da ${contact.petname} nella sua schermata \"La mia identità\", " +
             "di persona o su un canale già fidato:\n\n${key.safetyNumber()}"
+        fun edit(verify: Boolean) {
+            Participation.submit({
+                val current = store.contacts().single { it.petname == contact.petname }
+                check(current.key == contact.key && current.pendingKey == contact.pendingKey && current.state == contact.state)
+                if (verify) store.markVerified(contact.petname) else store.removeContact(contact.petname)
+            }, active = { !closing }) { result ->
+                if (result.isFailure) show("Operazione non riuscita. Ricontrolla il contatto.")
+                else if (verify) show("${contact.petname} verificato") else refresh()
+            }
+        }
         val builder = AlertDialog.Builder(this).setTitle(contact.petname).setMessage(message)
             .setNegativeButton("Chiudi", null)
-            .setNeutralButton("Rimuovi") { _, _ -> store.removeContact(contact.petname); refresh() }
+            .setNeutralButton("Rimuovi") { _, _ -> edit(false) }
         if (contact.state != ContactState.VERIFIED)
-            builder.setPositiveButton("Coincide: verifica") { _, _ -> store.markVerified(contact.petname); show("${contact.petname} verificato") }
+            builder.setPositiveButton("Coincide: verifica") { _, _ -> edit(true) }
         builder.show()
     }
 

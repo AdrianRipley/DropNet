@@ -56,7 +56,8 @@ object AbuseLimits {
  * One queued copy as seen by [EvictionPolicy]. [own] must come from a local-origin
  * flag recorded when this node created the message, never from wire fields.
  */
-data class QueuedEntry(val id: String, val own: Boolean, val expires: Long, val hops: Int, val size: Int)
+data class QueuedEntry(val id: String, val own: Boolean, val expires: Long, val hops: Int, val size: Int,
+                       val readable: Boolean = true)
 
 /**
  * Admission with bounded bytes and count. When full, a relayed copy is rejected:
@@ -79,7 +80,7 @@ object EvictionPolicy {
         if (fits()) return emptyList()
         if (!incoming.own || incoming.size > maxBytes) return null
         val victims = mutableListOf<String>()
-        for (entry in queue.filter { !it.own }.sortedWith(rank)) {
+        for (entry in queue.filter { it.readable && !it.own }.sortedWith(rank)) {
             victims += entry.id
             used -= entry.size
             count--
@@ -92,7 +93,7 @@ object EvictionPolicy {
 /**
  * Node-wide cap on newly stored relay copies per fixed window, shared by all links,
  * so reconnecting (e.g. with a rotated BLE address) does not reset the budget.
- * Use a monotonic clock. Single-threaded use (BleTransport main-looper handler).
+ * Use a monotonic clock. Single-threaded use (BleTransport database worker).
  */
 class RelayRateLimit(
     private val maxPerWindow: Int = AbuseLimits.NODE_MAX_STORED_PER_WINDOW,
