@@ -170,9 +170,11 @@ of the chat into a plaintext, unauthenticated relay network.
 - A HELLO exchanges node UUIDs. Compact summaries use the shared Kotlin/Python
   codec and a 128-byte raw summary quota per direction. A missing summary after
   a two-second phase causes ordinary forwarding, not a failed whole contact.
-- After summary filtering, messages addressed to the connected peer go first.
+- After summary filtering, legacy messages addressed to the HELLO UUID go first.
   Within each group, creation time and ID determine order. This also applies
-  when summaries are missing. A busy peer may still run out of time for relays.
+  when summaries are missing. The HELLO UUID does not identify a sealed recipient.
+  Sealed frames retain their separate v3-only offer order and content-based keys.
+  A busy peer may still run out of time for relays.
 - A single database worker serializes the shared node's SQLite operations.
   The main looper handles UI and Bluetooth state transitions.
 - The application envelope distinguishes HELLO, SUMMARY, DATA and ACK; shared
@@ -284,3 +286,36 @@ The platform API references used for this implementation are Android's
 [BLE data transfer guide](https://developer.android.com/develop/connectivity/bluetooth/ble/transfer-ble-data),
 [GATT server callbacks](https://developer.android.com/reference/android/bluetooth/BluetoothGattServerCallback),
 and [build configuration guide](https://developer.android.com/build).
+
+## End-to-end identities and sealed messages (v3, unreleased, after v0.5.0-demo, unverified on phones)
+
+See `docs/SECURITY_DESIGN.md`. Unaudited cryptography; not exercised on physical phones or an
+emulator. On first start the app creates an Ed25519 + X25519 identity, wrapped with an Android
+Keystore AES-256-GCM key in `noBackupFilesDir` (`allowBackup="false"` is set). "La mia identità"
+shows a QR (ZXing core encoder), the copyable `dropnet:1:` code and the safety number. "Aggiungi
+contatto" takes a local petname and a pasted code; tapping a contact shows its safety number and
+"Coincide: verifica". Only Verified contacts appear in the encrypted composer (max 382 UTF-8
+bytes, 24 h, 8 hops). Camera scanning is not implemented (next step: it needs a camera
+permission and a decoder without AndroidX).
+
+Sealed copies are offered only on links that negotiated v3 (CAPS bit 3) and are relayed
+opaquely under the v0.6 limits. Unverified/unknown senders, bad signatures, padding or
+decryption failures are dropped and counted ("Scartati" line). Legacy mode stays available for
+v1/v2 tests, labelled NON CIFRATO, and is blocked to and from contacts' routing IDs.
+Own plaintext still queued for a routing ID that later became a contact is never sent and is
+listed as "NON INVIATO: contatto ora cifrato". Sealed copies addressed to this node are
+decrypted at most 16 per link and 64 per 10 minutes node-wide; further copies get ACK 0 before
+any decryption (the sender keeps them). Adding a different key under the petname of a contact
+that was never verified replaces it (still "In attesa"); only a Verified contact becomes
+"CHIAVE CAMBIATA". The "Scartati" line lists discard counters only (plus `clock_reset`);
+the clock high-water mark is stored separately.
+
+Run the instrumentation command above to exercise the sealed path through SQLite.
+It covers opaque relay, verified delivery, replay, unknown sender, plaintext block
+and key change. A mixed schema migration test also checks that a blocked legacy
+message stays blocked while the sealed copy retains its local ownership flag.
+
+Release APK size, measured with `ls -l app/build/outputs/apk/release/app-release-unsigned.apk`
+after `sh gradlew :app:assembleRelease` (release build type, unsigned, R8 minify enabled):
+82,525 bytes before v3, 179,140 bytes with Bouncy Castle + ZXing (2026-12-09), 182,060 bytes
+after the 2026-12-16 review fixes. Debug APK sizes are not comparable.

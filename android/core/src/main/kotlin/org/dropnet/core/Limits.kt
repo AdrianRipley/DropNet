@@ -25,6 +25,15 @@ object AbuseLimits {
     /** New relay copies stored node-wide per window, across all links (reconnects included). */
     const val NODE_MAX_STORED_PER_WINDOW = 128
     const val NODE_WINDOW_MILLIS = 10L * 60 * 1000
+    /** Stored sealed relay copies per clear id (content-keyed, so junk cannot pre-empt the genuine copy). */
+    const val SEALED_COPIES_PER_ID = 2
+    /**
+     * Sealed copies addressed to this node that may be decrypted per link / node-wide per
+     * [NODE_WINDOW_MILLIS]. Each costs an X25519 + HPKE open before the sender is known, so
+     * copies over budget are refused (ACK 0, sender keeps them) before any decryption.
+     */
+    const val ENCOUNTER_MAX_SEALED_OPENS = 16
+    const val NODE_MAX_SEALED_OPENS_PER_WINDOW = 64
 
     /**
      * Returns the copy to store (expiry and hop limit clamped) or null to refuse it.
@@ -110,13 +119,17 @@ class RelayRateLimit(
 class EncounterBudget(
     private val maxData: Int = AbuseLimits.ENCOUNTER_MAX_DATA,
     private val maxStored: Int = AbuseLimits.ENCOUNTER_MAX_STORED,
+    private val maxOpens: Int = AbuseLimits.ENCOUNTER_MAX_SEALED_OPENS,
 ) {
     var dataFrames = 0
         private set
     var stored = 0
         private set
 
-    init { require(maxData >= 1 && maxStored in 0..maxData) }
+    var opens = 0
+        private set
+
+    init { require(maxData >= 1 && maxStored in 0..maxData && maxOpens >= 0) }
 
     /** False when this DATA frame exceeds the per-link frame budget: close the link. */
     fun onData(): Boolean = ++dataFrames <= maxData
@@ -125,4 +138,23 @@ class EncounterBudget(
     val canStore: Boolean get() = stored < maxStored
 
     fun onStored() { stored++ }
+
+    /** Whether another sealed copy addressed to this node may be decrypted on this link. */
+    val canOpen: Boolean get() = opens < maxOpens
+
+    fun onOpen() { opens++ }
+}
+
+/**
+ * Pre-decryption gate for sealed copies addressed to this node: per-link [EncounterBudget] and a
+ * node-wide [RelayRateLimit] window, both charged on every attempt (valid or not), before HPKE.
+ */
+class SealedOpenGate(private val node: RelayRateLimit =
+                         RelayRateLimit(AbuseLimits.NODE_MAX_SEALED_OPENS_PER_WINDOW, AbuseLimits.NODE_WINDOW_MILLIS)) {
+    /** True and charged if decryption may proceed; false (nothing charged) if over budget. */
+    fun tryOpen(link: EncounterBudget, now: Long): Boolean {
+        if (!link.canOpen || !node.canStore(now)) return false
+        link.onOpen(); node.onStored(now)
+        return true
+    }
 }
