@@ -22,3 +22,11 @@ DATA quotas; see docs/ANDROID.md, "Local abuse limits") bound what one peer or o
 encounter can consume. They are not authentication and do not stop an attacker
 with many identities or devices (Sybil). A way to exceed a documented bound is a
 useful finding; the absence of Sybil resistance is a known limitation.
+
+## End-to-end encryption (v3, 2026-12-09)
+
+The Android demo now seals messages to Verified contacts (HPKE + Ed25519, see
+`docs/SECURITY_DESIGN.md`). This is **unaudited** and **not verified on phones**. It hides
+content and authenticates senders only; destination routing ID, timing, size bucket and BLE
+presence remain visible, there is no forward secrecy, and legacy mode is still plaintext.
+Reports about the construction or its implementation are welcome through the channel above.
