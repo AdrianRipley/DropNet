@@ -28,7 +28,7 @@ The APK is a debug demonstration, not a security-reviewed production release.
 Its corresponding project source and build instructions are published here.
 Do not strip notices when redistributing third-party files.
 
-## Android runtime libraries (v0.7)
+## Android runtime libraries (wire v3, unreleased, after v0.5.0-demo)
 
 - Bouncy Castle `org.bouncycastle:bcprov-jdk18on:1.87` (MIT-style Bouncy Castle licence,
   `android/app/src/main/assets/BouncyCastle-LICENSE.txt`), lightweight API.
