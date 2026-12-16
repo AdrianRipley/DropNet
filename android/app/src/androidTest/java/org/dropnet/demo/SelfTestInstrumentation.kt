@@ -5,6 +5,8 @@ import android.app.Activity
 import android.app.Instrumentation
 import android.os.Bundle
 import android.os.Looper
+import org.dropnet.core.LocalIdentity
+import org.dropnet.core.Sealed
 import org.dropnet.core.Message
 import org.dropnet.core.planOffers
 import java.util.UUID
@@ -20,6 +22,7 @@ class SelfTestInstrumentation : Instrumentation() {
             verifyWorker()
             verifyDisconnectDuringCommit()
             verifyMalformedMigration()
+            verifyMixedMigration()
             for (markers in listOf("absent", "empty", "existing")) verifyMigration(markers)
             verifyOffers()
             result.putString("stream", RelaySelfTest.run(targetContext) + "\n")
@@ -85,6 +88,33 @@ class SelfTestInstrumentation : Instrumentation() {
             release.countDown()
             targetContext.deleteDatabase(name)
         }
+    }
+
+    private fun verifyMixedMigration() {
+        val node = UUID.randomUUID()
+        val name = "mixed-$node.sqlite"
+        val sender = LocalIdentity.generate()
+        val peer = LocalIdentity.generate().public
+        val now = System.currentTimeMillis()
+        val plain = Message(UUID.randomUUID(), node, peer.routingUuid, now, now + 60000, "legacy")
+        val sealed = Sealed.seal(sender, peer, UUID.randomUUID(), now, 60000, 8, "sealed")
+        fun open() = NodeStore(targetContext, name, node, maxMessages = 2, identity = sender)
+        try {
+            open().use { store ->
+                check(store.acceptLocal(plain, now) == NodeStore.Acceptance.RELAY)
+                store.addContact("Peer", peer)
+                store.markVerified("Peer")
+                check(store.acceptSealed(sealed, now, local = true) == NodeStore.Acceptance.RELAY)
+                store.writableDatabase.execSQL("DELETE FROM local_origin WHERE id=?", arrayOf(plain.id.toString()))
+                store.writableDatabase.version = 1
+            }
+            open().use { store ->
+                check(store.queued(now).isEmpty() && store.blockedOwn(now).single() == plain)
+                check(store.queuedSealed(now).single() == sealed)
+                check(store.acceptLocal(plain.copy(id = UUID.randomUUID(), destination = UUID.randomUUID()), now)
+                    == NodeStore.Acceptance.REJECTED)
+            }
+        } finally { targetContext.deleteDatabase(name) }
     }
 
     private fun verifyMalformedMigration() {
