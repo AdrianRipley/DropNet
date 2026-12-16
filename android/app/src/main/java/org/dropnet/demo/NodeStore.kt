@@ -6,6 +6,15 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import org.dropnet.core.AbuseLimits
+import org.dropnet.core.AddResult
+import org.dropnet.core.Contact
+import org.dropnet.core.ContactRules
+import org.dropnet.core.ContactState
+import org.dropnet.core.PlaintextPolicy
+import org.dropnet.core.SealedClock
+import org.dropnet.core.SealedReceive
+import org.dropnet.core.SealedRelayPolicy
+import org.dropnet.core.SealedReplayLog
 import org.dropnet.core.DataCodec
 import org.dropnet.core.EvictionPolicy
 import org.dropnet.core.LocalIdentity
@@ -43,16 +52,17 @@ class NodeStore(context: Context, name: String, val nodeId: UUID,
                 "PRIMARY KEY(sender, id))",
             "CREATE TABLE IF NOT EXISTS sealed_inbox(seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, " +
                 "sender BLOB NOT NULL, created INTEGER NOT NULL, received INTEGER NOT NULL, text TEXT NOT NULL)",
-            "CREATE TABLE IF NOT EXISTS diag(name TEXT PRIMARY KEY, count INTEGER NOT NULL)")
-        const val SEALED_COPIES_PER_ID = 2
+            "CREATE TABLE IF NOT EXISTS diag(name TEXT PRIMARY KEY, count INTEGER NOT NULL)",
+            // Clock high-water mark (see SealedClock); kept out of diag so it is never shown as a discard count.
+            "CREATE TABLE IF NOT EXISTS sealed_clock(name TEXT PRIMARY KEY, value INTEGER NOT NULL)")
+        /** Earlier builds of this branch kept the mark in diag; move it once. */
+        private val CLOCK_MIGRATION = listOf(
+            "INSERT OR IGNORE INTO sealed_clock SELECT 'high_water', count FROM diag WHERE name='clock_high_water'",
+            "DELETE FROM diag WHERE name='clock_high_water'")
         fun uuidOf(bytes: ByteArray): UUID = ByteBuffer.wrap(bytes).let { UUID(it.long, it.long) }
     }
     enum class Acceptance(val wire: Int) { REJECTED(0), RELAY(1), DELIVERED(2), DUPLICATE(3) }
-    enum class ContactState { PENDING, VERIFIED, KEY_CHANGED }
-    /** [pendingKey] is the new, not yet verified key of a KEY_CHANGED contact. */
-    class Contact(val petname: String, val key: PublicIdentity, val state: ContactState, val pendingKey: PublicIdentity?)
     class SealedReceived(val id: UUID, val sender: ByteArray, val created: Long, val received: Long, val text: String)
-    enum class AddResult { ADDED, UNCHANGED, KEY_CHANGED, DUPLICATE_KEY, SELF }
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE queue(id TEXT PRIMARY KEY, created INTEGER, expires INTEGER, body BLOB, size INTEGER)")
@@ -68,7 +78,7 @@ class NodeStore(context: Context, name: String, val nodeId: UUID,
     override fun onOpen(db: SQLiteDatabase) {
         super.onOpen(db)
         // Added in v0.6/v0.7 without a schema version bump: older databases gain them here.
-        if (!db.isReadOnly) { db.execSQL(LOCAL_ORIGIN_DDL); SEALED_DDL.forEach(db::execSQL) }
+        if (!db.isReadOnly) { db.execSQL(LOCAL_ORIGIN_DDL); SEALED_DDL.forEach(db::execSQL); CLOCK_MIGRATION.forEach(db::execSQL) }
         db.rawQuery("SELECT id FROM identity", null).use {
             check(it.moveToFirst() && it.getString(0) == nodeId.toString()) { "Node identity changed" }
         }
@@ -78,7 +88,8 @@ class NodeStore(context: Context, name: String, val nodeId: UUID,
         db.delete("queue", "expires<=?", arrayOf(now.toString()))
         db.execSQL("DELETE FROM local_origin WHERE id NOT IN (SELECT id FROM queue)")
         db.delete("seen", "expires<=?", arrayOf(now.toString()))
-        db.delete("sealed_seen", "until<=?", arrayOf(now.toString()))
+        // Kept MAX_LEAD after expiry, so a bounded forward clock jump cannot erase replay records early.
+        db.delete("sealed_seen", "until<=?", arrayOf(SealedClock.pruneBefore(now).toString()))
     }
 
     private fun bump(db: SQLiteDatabase, name: String) {
@@ -99,7 +110,7 @@ class NodeStore(context: Context, name: String, val nodeId: UUID,
     @Synchronized fun acceptLocal(created: Message, now: Long = System.currentTimeMillis()): Acceptance {
         require(created.source == nodeId && created.hops == 0) { "Not a locally created message" }
         // Once a key is known for a routing ID, this node never sends plaintext to it.
-        if (created.destination in contactRoutes(writableDatabase)) return Acceptance.REJECTED
+        if (!PlaintextPolicy.mayQueueLocal(created.destination, contactRoutes(writableDatabase))) return Acceptance.REJECTED
         return admit(created, now, local = true)
     }
 
@@ -112,7 +123,7 @@ class NodeStore(context: Context, name: String, val nodeId: UUID,
         val body = DataCodec.encode(message)
         return store(message.id, message.destination == nodeId, local, message.created, message.expires,
             message.hops, body, now, checkSeen = true) { db ->
-            if (message.source in contactRoutes(db)) {
+            if (!PlaintextPolicy.mayDeliver(message.source, contactRoutes(db))) {
                 // Plaintext claiming a contact's routing ID never enters the conversation.
                 bump(db, "plain_claiming_contact")
                 Acceptance.REJECTED
@@ -132,57 +143,56 @@ class NodeStore(context: Context, name: String, val nodeId: UUID,
      * because the header is authenticated and must not be rewritten by relays.
      */
     @Synchronized fun acceptSealed(frame: SealedFrame, wallNow: Long = System.currentTimeMillis(), local: Boolean = false): Acceptance {
-        // Clock rollback must not reopen the replay window: use the persisted high-water mark.
-        val now = advanceClock(wallNow)
+        // Clock rollback must not reopen the replay window: use the guarded high-water mark.
+        val now = guardedNow(wallNow)
         if (local != (frame.hops == 0) || !frame.isLive(now)) return Acceptance.REJECTED
         val me = identity
         val destination = me != null && frame.isFor(me.public.routingId)
         if (local && destination) return Acceptance.REJECTED
         // Relays dedup by content (clear id + hash of H and body), capped per clear id, so junk reusing a
         // learned id cannot pre-empt the genuine copy. Recipients skip that and dedup by verified (sender, id).
-        val key = frame.relayKey()
-        if (!destination && perIdCopies(frame.id) >= SEALED_COPIES_PER_ID) return Acceptance.REJECTED
-        return store(key, destination, local, frame.created, frame.expires, frame.hops, frame.encode(), now,
+        if (!destination && !SealedRelayPolicy.mayStore(frame, queuedKeys(frame.id))) return Acceptance.REJECTED
+        return store(frame.relayKey(), destination, local, frame.created, frame.expires, frame.hops, frame.encode(), now,
             checkSeen = !destination) { db ->
-            val opened = try {
-                Sealed.open(frame, me!!, now) { rid -> verifiedKey(db, rid) }
-            } catch (rejected: Sealed.Rejected) {
-                bump(db, "sealed_" + rejected.reason.name.lowercase())
-                return@store Acceptance.REJECTED
-            } catch (_: RuntimeException) {
-                // Defensive: no library or data error may crash the receive path.
-                bump(db, "sealed_error")
-                return@store Acceptance.REJECTED
+            when (val outcome = SealedReceive.receive(frame, me!!, now, { rid -> verifiedKey(db, rid) }, replayLog(db))) {
+                is SealedReceive.Outcome.Rejected -> {
+                    bump(db, "sealed_" + (outcome.reason?.name?.lowercase() ?: "error")); Acceptance.REJECTED
+                }
+                SealedReceive.Outcome.Duplicate -> { bump(db, "sealed_duplicate_or_replay"); Acceptance.DUPLICATE }
+                is SealedReceive.Outcome.Delivered -> {
+                    db.insertOrThrow("sealed_inbox", null, ContentValues().apply {
+                        put("id", frame.id.toString()); put("sender", outcome.opened.senderRoutingId); put("created", frame.created)
+                        put("received", now); put("text", outcome.opened.text)
+                    })
+                    db.execSQL("DELETE FROM sealed_inbox WHERE seq IN (SELECT seq FROM sealed_inbox ORDER BY seq DESC LIMIT -1 OFFSET 200)")
+                    Acceptance.DELIVERED
+                }
             }
-            val already = db.rawQuery("SELECT 1 FROM sealed_seen WHERE sender=? AND id=?",
-                arrayOf(hexOf(opened.senderRoutingId), frame.id.toString())).use { it.moveToFirst() }
-            if (already) { bump(db, "sealed_duplicate_or_replay"); return@store Acceptance.DUPLICATE }
-            db.insertOrThrow("sealed_seen", null, ContentValues().apply {
-                put("sender", hexOf(opened.senderRoutingId)); put("id", frame.id.toString())
-                put("until", frame.expires + Sealed.REPLAY_GRACE_MILLIS)
-            })
-            db.insertOrThrow("sealed_inbox", null, ContentValues().apply {
-                put("id", frame.id.toString()); put("sender", opened.senderRoutingId); put("created", frame.created)
-                put("received", now); put("text", opened.text)
-            })
-            db.execSQL("DELETE FROM sealed_inbox WHERE seq IN (SELECT seq FROM sealed_inbox ORDER BY seq DESC LIMIT -1 OFFSET 200)")
-            Acceptance.DELIVERED
         }
     }
 
-    private fun perIdCopies(id: UUID): Int = readableDatabase.rawQuery(
-        "SELECT COUNT(*) FROM queue WHERE id LIKE ?", arrayOf("s:$id:%")).use { it.moveToFirst(); it.getInt(0) }
-
-    /** max(wall clock, highest value seen so far), persisted. */
-    private fun advanceClock(wallNow: Long): Long {
-        val db = writableDatabase
-        val mark = db.rawQuery("SELECT count FROM diag WHERE name='clock_high_water'", null).use {
-            if (it.moveToFirst()) it.getLong(0) else Long.MIN_VALUE }
-        if (wallNow > mark) {
-            db.execSQL("INSERT OR REPLACE INTO diag VALUES('clock_high_water', ?)", arrayOf(wallNow))
-            return wallNow
+    private fun replayLog(db: SQLiteDatabase) = object : SealedReplayLog {
+        override fun contains(sender: ByteArray, id: UUID) = db.rawQuery("SELECT 1 FROM sealed_seen WHERE sender=? AND id=?",
+            arrayOf(hexOf(sender), id.toString())).use { it.moveToFirst() }
+        override fun record(sender: ByteArray, id: UUID, until: Long) {
+            db.insertOrThrow("sealed_seen", null, ContentValues().apply {
+                put("sender", hexOf(sender)); put("id", id.toString()); put("until", until)
+            })
         }
-        return mark
+    }
+
+    private fun queuedKeys(id: UUID): List<String> = readableDatabase.rawQuery(
+        "SELECT id FROM queue WHERE id LIKE ?", arrayOf("s:$id:%")).use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+
+    /** Wall clock guarded by the persisted high-water mark, see [SealedClock]; a reset is counted as clock_reset. */
+    private fun guardedNow(wallNow: Long): Long {
+        val db = writableDatabase
+        val stored = db.rawQuery("SELECT value FROM sealed_clock WHERE name='high_water'", null).use {
+            if (it.moveToFirst()) it.getLong(0) else null }
+        val reading = SealedClock.read(stored, wallNow)
+        if (reading.glitch) bump(db, "clock_reset")
+        if (reading.mark != stored) db.execSQL("INSERT OR REPLACE INTO sealed_clock VALUES('high_water', ?)", arrayOf(reading.mark))
+        return reading.now
     }
 
     // Stored as text so the composite primary key compares reliably.
@@ -258,7 +268,16 @@ class NodeStore(context: Context, name: String, val nodeId: UUID,
         val routes = contactRoutes(writableDatabase)
         return queuedBodies(now).filter { !SealedFrame.isSealed(it.first) }
             .map { DataCodec.decode(it.first) to it.second }
-            .filter { (message, own) -> !(own && message.destination in routes) }
+            .filter { (message, own) -> !PlaintextPolicy.ownBlocked(own, message.destination, routes) }
+            .map { it.first }
+    }
+
+    /** Own plaintext still queued for a routing ID that became a contact: never sent, shown to the user. */
+    @Synchronized fun blockedOwn(now: Long = System.currentTimeMillis()): List<Message> {
+        val routes = contactRoutes(writableDatabase)
+        return queuedBodies(now).filter { !SealedFrame.isSealed(it.first) }
+            .map { DataCodec.decode(it.first) to it.second }
+            .filter { (message, own) -> PlaintextPolicy.ownBlocked(own, message.destination, routes) }
             .map { it.first }
     }
 
@@ -310,43 +329,29 @@ class NodeStore(context: Context, name: String, val nodeId: UUID,
 
     /** Petnames are local labels only; the contact's own name is never taken from the network. */
     @Synchronized fun addContact(petname: String, key: PublicIdentity): AddResult {
-        val name = petname.trim()
-        require(name.isNotEmpty() && name.length <= 40) { "Nome locale: 1..40 caratteri" }
-        if (identity != null && key == identity.public) return AddResult.SELF
         val db = writableDatabase
         db.beginTransaction()
         try {
-            val all = contacts()
-            val existing = all.firstOrNull { it.petname == name }
-            val result = when {
-                all.any { it.petname != name && (it.key == key || it.pendingKey == key) } -> AddResult.DUPLICATE_KEY
-                existing == null -> {
-                    db.insertOrThrow("contacts", null, ContentValues().apply {
-                        put("petname", name); put("ed", key.ed); put("x", key.x); put("rid", key.routingId)
-                        put("state", ContactState.PENDING.ordinal)
-                    }); AddResult.ADDED
-                }
-                existing.key == key -> AddResult.UNCHANGED
-                else -> {
-                    // Key change: the old pin stays until the user explicitly re-verifies; sending and receiving stop.
-                    db.update("contacts", ContentValues().apply {
-                        put("state", ContactState.KEY_CHANGED.ordinal); put("new_ed", key.ed); put("new_x", key.x)
-                    }, "petname=?", arrayOf(name)); AddResult.KEY_CHANGED
-                }
-            }
+            val outcome = ContactRules.add(contacts(), petname, key, identity?.public)
+            outcome.write?.let { writeContact(db, it) }
             db.setTransactionSuccessful()
-            return result
+            return outcome.result
         } finally { db.endTransaction() }
+    }
+
+    private fun writeContact(db: SQLiteDatabase, contact: Contact) {
+        db.insertWithOnConflict("contacts", null, ContentValues().apply {
+            put("petname", contact.petname); put("ed", contact.key.ed); put("x", contact.key.x); put("rid", contact.key.routingId)
+            put("state", contact.state.ordinal)
+            val pending = contact.pendingKey
+            if (pending == null) { putNull("new_ed"); putNull("new_x") } else { put("new_ed", pending.ed); put("new_x", pending.x) }
+        }, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
     /** User confirmed the safety number (in person or over an authenticated channel). */
     @Synchronized fun markVerified(petname: String) {
         val contact = contacts().firstOrNull { it.petname == petname } ?: return
-        val key = contact.pendingKey ?: contact.key
-        writableDatabase.update("contacts", ContentValues().apply {
-            put("ed", key.ed); put("x", key.x); put("rid", key.routingId); put("state", ContactState.VERIFIED.ordinal)
-            putNull("new_ed"); putNull("new_x")
-        }, "petname=?", arrayOf(petname))
+        writeContact(writableDatabase, ContactRules.verify(contact))
     }
 
     @Synchronized fun removeContact(petname: String) { writableDatabase.delete("contacts", "petname=?", arrayOf(petname)) }
