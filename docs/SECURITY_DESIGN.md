@@ -1,6 +1,6 @@
 # Security design: identities and sealed messages (wire v3)
 
-Status (2026-12-09): **unaudited, not verified on physical phones.** Interoperability is
+Status (2026-12-16; unreleased, after v0.5.0-demo; app version unchanged): **unaudited, not verified on physical phones.** Interoperability is
 tested only between the Kotlin core (JVM) and the Python reference (`simulator/dropnet/sealed.py`).
 Do not rely on it for anything sensitive.
 
@@ -26,7 +26,10 @@ Do not rely on it for anything sensitive.
 - **Receive order.** Reject malformed, expired, or `created > now + 5 min`; decrypt; require the
   smallest bucket and zero padding; verify the signature against the **pinned key of a Verified
   contact** whose routing ID equals the inner sender; only then insert into the inbox and record
-  `(sender, id)` until expiry + 5 min, in one SQLite transaction. Failures are counted in a
+  `(sender, id)` until expiry + 5 min, in one SQLite transaction (policy: core `SealedReceive`).
+  Before any decryption, copies addressed to this node pass `SealedOpenGate`: at most 16 per
+  link and 64 per 10 minutes node-wide (monotonic clock), charged per attempt; over budget they
+  get ACK 0 and are not decrypted. Failures are counted in a
   diagnostics table and never reserve inbox rows.
 - **Relays** see the frame as opaque bytes, apply the existing queue/per-link/node-wide quotas and
   dedup by `id`, and change only `hops`. Because `H` is authenticated, TTL and hop limits are
@@ -35,11 +38,15 @@ Do not rely on it for anything sensitive.
   it (nodes without an identity advertise v1/v2 only). Sealed frames are offered and accepted only
   on v3 links and are never converted to v1/v2. Recipients ACK delivered sealed copies with status
   1 (not 2) so the previous hop does not learn who the recipient is.
-- **Contacts.** Pending / Verified / Key changed; only Verified enables send and receive. Pairing
+- **Contacts.** Pending / Verified / Key changed; only Verified enables send and receive.
+  A different key under the petname of a never-verified Pending contact replaces it (still
+  Pending: nothing was pinned); only a Verified contact moves to Key changed, keeping the old pin
+  until the user re-verifies the new safety number (core `ContactRules`). Pairing
   by QR or pasted text `dropnet:1:` + base64url-nopad(EdPub || XPub); safety number = `F` as
   unpadded Base32 in groups of four. Petnames are local only.
 - **Plaintext rule.** Legacy v1/v2 mode stays, labelled NON CIFRATO. The app refuses plaintext to
-  any contact's routing ID, suppresses own queued plaintext to it, and drops incoming plaintext
+  any contact's routing ID, suppresses own queued plaintext to it (listed in the UI as "NON INVIATO: contatto ora
+  cifrato", never sent), and drops incoming plaintext
   whose source claims a contact's routing ID.
 - **Storage.** The 64-byte private key blob is wrapped with an Android Keystore AES-256-GCM key
   (not user-authentication bound, so background receive works), fresh IV per write, stored in
@@ -62,7 +69,9 @@ and the contact was verified correctly.
   and messages; the attacker can impersonate the user.
 - **No deniability:** the recipient holds a transferable Ed25519 signature.
 - **Sybil / spam:** relays cannot read content; sealed spam and fake identities are limited only
-  by existing quotas. Recipients drop unknown senders, after an HPKE decryption each.
+  by existing quotas. Recipients drop unknown senders, after an HPKE decryption each; that cost
+  is bounded by the open budget, which a flooder can also exhaust to delay genuine messages
+  (they stay queued at the sender and are retried on later links).
 - **QR substitution / wrong pairing:** pasting or scanning the wrong code pins the wrong key;
   only the safety-number comparison protects against it.
 - **Delivery:** relays can drop or delay; no receipts. Post-quantum attacks, groups and
@@ -74,16 +83,28 @@ and the contact was verified correctly.
   (canonical encoding, on curve, not small order, prime-order subgroup). X25519 keys must be
   canonical (u < p, top bit clear) and not of small order. Invalid codes are refused with an
   error; stored rows that fail validation are skipped, and any library error during `open` maps
-  to `BAD_SIGNATURE` or a counted `sealed_error`, never a crash. The Python reference checks only
-  the X25519 rule.
+  to `BAD_SIGNATURE` or a counted `sealed_error`, never a crash. Since 2026-12-16 the Python
+  reference applies the same Ed25519 rule with a small pure-Python check
+  (`simulator/dropnet/ed25519_check.py`: RFC 8032 decoding, reject the neutral point, require
+  [L]P = neutral); both suites reject the shared list `invalid_public_keys.txt`.
 - **Test-only ephemeral hook** is `internal` (`Sealed.sealWith`); the public `seal` always uses a
   fresh encapsulation.
 - **Relay dedup by content:** relays key sealed copies by `s:<id>:<SHA-256(H || body)[0:16]>`
   (hops excluded), with at most 2 stored copies per clear id, so junk reusing a learned id cannot
   pre-empt the genuine copy. Recipients still dedup by verified `(sender, id)`.
-- **Clock rollback:** sealed admission uses max(wall clock, persisted high-water mark) for
-  expiry/future checks and replay-record pruning. A clock that jumped far ahead makes later
-  messages look expired until real time catches up (a deliberate fail-closed trade-off).
+- **Clock rollback (revised 2026-12-16):** sealed admission uses max(wall clock, persisted
+  high-water mark) for expiry/future checks and relay-queue expiry (core `SealedClock`). The mark
+  is stored in its own table, never in the discard counters. It may lead the wall clock by at
+  most 24 h: if it leads by more, the jump is treated as a glitch, the mark is reset to the wall
+  clock and `clock_reset` is counted, so one bad forward jump cannot block reception
+  permanently. Replay records are kept until 24 h after `expiry + 5 min`, so a jump within the
+  bound neither blocks reception for longer than the jump nor erases records early.
+  **Trade-off:** after a forward jump of more than 24 h that is later corrected, replay records
+  pruned while the clock was ahead are gone, so a captured copy that is live again by the
+  corrected clock could be delivered once more. A rollback of more than 24 h below the mark is
+  likewise accepted as the new time. We prefer bounded recovery over fail-closed blocking;
+  `SystemClock.elapsedRealtime` was not used because it resets at reboot and would not survive
+  a restart.
 - **Immutability:** keys, fingerprints, routing IDs, frame `dst`/`body` and the opened sender ID
   are returned as copies.
 - **No plaintext fallback:** malformed sealed bytes and stripped capabilities (v2 or v1 links)

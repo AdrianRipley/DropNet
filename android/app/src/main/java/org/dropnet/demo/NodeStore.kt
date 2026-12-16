@@ -77,7 +77,7 @@ class NodeStore(context: Context, name: String, val nodeId: UUID,
     }
     override fun onOpen(db: SQLiteDatabase) {
         super.onOpen(db)
-        // Added in v0.6/v0.7 without a schema version bump: older databases gain them here.
+        // Added in v0.6 / wire v3 without a schema version bump: older databases gain them here.
         if (!db.isReadOnly) { db.execSQL(LOCAL_ORIGIN_DDL); SEALED_DDL.forEach(db::execSQL); CLOCK_MIGRATION.forEach(db::execSQL) }
         db.rawQuery("SELECT id FROM identity", null).use {
             check(it.moveToFirst() && it.getString(0) == nodeId.toString()) { "Node identity changed" }
