@@ -56,7 +56,11 @@ adb shell am instrument -w -r org.dropnet.demo.test/org.dropnet.demo.SelfTestIns
 Raw output (`-r`) exposes `dropnet_status=passed` and a `PASS:` explanation;
 without `-r`, Android may display only the formatted stream and hide the status field.
 This runner is deliberately independent of AndroidX and tests the native SQLite
-and codec path. It does not drive or emulate BLE. A test failure reports
+and codec path. It also checks schema upgrades with missing, empty and populated
+origin tables, direct delivery priority in a 65-message queue and ordered
+worker callbacks across a failed operation. It exercises an unreadable legacy
+row and a simulated disconnect during a real SQLite commit. It does not drive
+or emulate BLE. A test failure reports
 `dropnet_status=failed` and an error; do not infer success merely from process exit.
 
 ## Foreground phone experiment
@@ -166,6 +170,13 @@ of the chat into a plaintext, unauthenticated relay network.
 - A HELLO exchanges node UUIDs. Compact summaries use the shared Kotlin/Python
   codec and a 128-byte raw summary quota per direction. A missing summary after
   a two-second phase causes ordinary forwarding, not a failed whole contact.
+- After summary filtering, legacy messages addressed to the HELLO UUID go first.
+  Within each group, creation time and ID determine order. This also applies
+  when summaries are missing. The HELLO UUID does not identify a sealed recipient.
+  Sealed frames retain their separate v3-only offer order and content-based keys.
+  A busy peer may still run out of time for relays.
+- A single database worker serializes the shared node's SQLite operations.
+  The main looper handles UI and Bluetooth state transitions.
 - The application envelope distinguishes HELLO, SUMMARY, DATA and ACK; shared
   fragments bound reassembly. DATA uses the actual native binary format, not the
   simulator's assumed 96-byte metadata. GATT, fragmentation, HELLO and ACK costs
@@ -209,6 +220,8 @@ verified on physical phones**.
 | Link receive / send bytes | 65,536 / 65,536 | `BleTransport` | unchanged |
 | Outgoing fragment queue | 512 | `BleTransport` | unchanged |
 | Fragments before subscription | 64 | `BleTransport` | unchanged |
+| Reconnection cooldown | 128 addresses | `PeerCooldown` | expire after 10–13 s, drop oldest at capacity and clear on stop |
+| Fragments awaiting SQLite after subscription | 256 | `BleTransport` | the 65,536-byte link receive limit still applies |
 | Contact lifetime | 90 s (v2 may close earlier on DONE) | `BleTransport` | unchanged |
 | HELLO wait | 8 s | `BleTransport` | unchanged |
 | Summaries kept per link | 2 | `BleTransport` | unchanged; each <= 1,024-byte frame, so <= 126 v1 / 253 v2 tokens |
@@ -222,9 +235,15 @@ because expiry, hops and ID are all chosen by the sender and a flooder would win
 ranking (an earlier draft of this change ranked them; see
 research/20261209-abuse-limits/RESULTS.md). Only a message created on this node may
 displace relayed copies (soonest expiry, then most hops, then ID). Local origin is an
-explicit flag (`local_origin` table, written only by `NodeStore.acceptLocal` from the
-UI or self-test), never derived from wire fields; `NodeStore.accept` refuses copies
-with hops = 0. Local messages are never evicted. Messages for this node go to the
+explicit flag in `local_origin`. For new admissions only `NodeStore.acceptLocal`
+sets it. The network path rejects zero-hop copies. On the one-time schema
+upgrade from 1 to 2, the store verifies its identity and restores missing flags
+for queued zero-hop messages whose source matches this node. Existing flags
+survive, including on installations that already have the table. The SQLite
+schema version is independent of the negotiated BLE wire version.
+A queued body that cannot be decoded stays on disk until expiry and counts
+toward both quotas. It is skipped for forwarding and ownership recovery.
+Local messages are never evicted. Messages for this node go to the
 inbox and never compete for the queue. Clamping changes only local residency and the
 onward hop budget of the stored copy; the message ID is unchanged. Trade-off: a flood
 that fills the queue blocks new relayed copies until its copies expire (at most
@@ -234,8 +253,9 @@ The inbox (messages for this node) keeps the newest 100 entries, each at most
 586 encoded bytes (about 58.6 KB), in SQLite and across restarts and reconnects. A
 flood addressed to this node can push older inbox entries out; that is not fixed.
 
-All `EncounterBudget`/`RelayRateLimit` calls run on BleTransport's main-looper
-handler (every GATT/scan callback posts to it), so they are not synchronized.
+Per-link `EncounterBudget` calls run on BleTransport's main-looper
+handler. The serial database worker checks and updates `RelayRateLimit` around
+a relay admission, even if the link closes before the commit returns.
 `RelayRateLimit` is in memory and resets when the app process restarts.
 
 Strict parsing (audited, unchanged): every count/length read from the wire is
@@ -290,11 +310,10 @@ that was never verified replaces it (still "In attesa"); only a Verified contact
 "CHIAVE CAMBIATA". The "Scartati" line lists discard counters only (plus `clock_reset`);
 the clock high-water mark is stored separately.
 
-What was executed: the Kotlin JVM tests (`sh gradlew :core:test`, including `SealedTest`,
-`SealedHardeningTest`, `SealedPolicyTest`) and the Python suite. What was only built:
-`:app:assembleDebugAndroidTest`. `RelaySelfTest` adds a sealed path (opaque relay, verified
-delivery, replay, unknown sender, plaintext block, key change) through real SQLite; it has been
-**built, never run**.
+Run the instrumentation command above to exercise the sealed path through SQLite.
+It covers opaque relay, verified delivery, replay, unknown sender, plaintext block
+and key change. A mixed schema migration test also checks that a blocked legacy
+message stays blocked while the sealed copy retains its local ownership flag.
 
 Release APK size, measured with `ls -l app/build/outputs/apk/release/app-release-unsigned.apk`
 after `sh gradlew :app:assembleRelease` (release build type, unsigned, R8 minify enabled):
