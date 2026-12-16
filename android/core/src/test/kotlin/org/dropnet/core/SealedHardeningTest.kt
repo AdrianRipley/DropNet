@@ -35,6 +35,18 @@ class SealedHardeningTest {
         assertEquals(alice.public, PublicIdentity.parse(code(goodEd, goodX)))
     }
 
+    /** Shared list (identical copy in simulator/tests/fixtures), also rejected by the Python reference. */
+    @Test fun sharedInvalidKeyVectorsRejected() {
+        val rows = javaClass.classLoader.getResource("invalid_public_keys.txt")!!.readText().lines()
+            .filter { it.isNotBlank() && !it.startsWith("#") }.map { it.split(" ", limit = 3) }
+        assertTrue(rows.size >= 20)
+        for ((kind, hex, why) in rows) {
+            val bad = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+            val code = if (kind == "ed25519") code(bad, alice.public.x) else code(alice.public.ed, bad)
+            assertThrows("$kind $why", IllegalArgumentException::class.java) { PublicIdentity.parse(code) }
+        }
+    }
+
     @Test fun gettersReturnCopies() {
         val pub = alice.public
         pub.ed[0] = (pub.ed[0] + 1).toByte(); pub.x[0] = 0; pub.fingerprint[0] = 0; pub.routingId[0] = 0

@@ -24,6 +24,7 @@ from cryptography.hazmat.primitives import hpke, serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 
+from .ed25519_check import valid_public_key as valid_ed25519
 from .wire import encode_varint, decode_varint
 
 TAG = 0xD3
@@ -37,6 +38,7 @@ MAX_TEXT_BYTES = BUCKETS[-1] - INNER_HEADER - SIG_BYTES  # 382
 MAX_TTL_MILLIS = 7 * 24 * 3600 * 1000
 MAX_HOP_LIMIT = 16
 FUTURE_SKEW_MILLIS = 5 * 60 * 1000
+REPLAY_GRACE_MILLIS = 5 * 60 * 1000
 MAX_FRAME_BYTES = 1 + 52 + 16 + 1 + ENC_BYTES + BUCKETS[-1] + TAG_BYTES
 BODY_SIZES = tuple(ENC_BYTES + b + TAG_BYTES for b in BUCKETS)
 SIG_LABEL = b'DropNet/sig/3'
@@ -88,16 +90,21 @@ class PublicIdentity:
         if len(payload) != 86 or len(raw) != 64 or \
                 base64.urlsafe_b64encode(raw).rstrip(b'=').decode('ascii') != payload:
             raise ValueError('invalid contact code')
-        x = raw[32:]
-        # Same X25519 rule as Kotlin: canonical u < p and not small order (all-zero shared secret).
-        # The Ed25519 full subgroup check is done only on the Kotlin side (no public API here).
+        ed, x = raw[:32], raw[32:]
+        # Same Ed25519 rule as Kotlin (BC validatePublicKeyFull): canonical, on curve, prime order.
+        if not valid_ed25519(ed):
+            raise ValueError('invalid Ed25519 public key')
+        # Same X25519 rule as Kotlin: canonical u < p, top bit clear, not small order
+        # (all-zero shared secret).
+        if x[31] & 0x80:
+            raise ValueError('invalid X25519 public key')
         if int.from_bytes(x, 'little') >= 2**255 - 19:
             raise ValueError('invalid X25519 public key')
         try:
             X25519PrivateKey.from_private_bytes(bytes([0x55]) * 32).exchange(X25519PublicKey.from_public_bytes(x))
         except ValueError as exc:
             raise ValueError('invalid X25519 public key') from exc
-        return cls(raw[:32], x)
+        return cls(ed, x)
 
 
 class LocalIdentity:
@@ -214,3 +221,14 @@ def open_frame(frame, me, now, pinned):
     except InvalidSignature as exc:
         raise Rejected('BAD_SIGNATURE') from exc
     return sender, text
+
+
+def receive(frame, me, now, pinned, seen):
+    """Recipient decision, mirroring Kotlin SealedReceive: open, then dedup by verified
+    (sender, id). `seen` maps (sender, id) -> until (expiry + grace). Returns
+    ('DELIVERED', text), ('DUPLICATE', None) or raises Rejected; rejections never record."""
+    sender, text = open_frame(frame, me, now, pinned)
+    if (sender, frame.id) in seen:
+        return 'DUPLICATE', None
+    seen[(sender, frame.id)] = frame.expires + REPLAY_GRACE_MILLIS
+    return 'DELIVERED', text
