@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import java.util.UUID
+import java.util.concurrent.Executors
 
 /**
  * Process-wide node: one SQLite store and one BLE transport shared by MainActivity
@@ -13,6 +14,16 @@ import java.util.UUID
  */
 object Participation {
     private val main = Handler(Looper.getMainLooper())
+    private val database = Executors.newSingleThreadExecutor()
+
+    /** All process-wide SQLite calls are FIFO. Results return to the BLE/UI looper. */
+    fun <T> submit(work: () -> T, active: () -> Boolean = { true }, done: (Result<T>) -> Unit) {
+        database.execute {
+            val result = runCatching(work)
+            main.post { if (active()) done(result) }
+        }
+    }
+
     private val listeners = mutableSetOf<(String) -> Unit>()
     private var node: Pair<NodeStore, BleTransport>? = null
     /** True while the user-started foreground service keeps participation alive. */
