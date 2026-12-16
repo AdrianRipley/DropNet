@@ -20,7 +20,7 @@ class ShareActivity : Activity() {
             text.toByteArray(Charsets.UTF_8).size > MAX_TEXT_BYTES ->
                 toast("Testo troppo lungo: massimo $MAX_TEXT_BYTES byte UTF-8. Non importato.")
             else -> {
-                toast("DropNet è una demo in chiaro: non condividere testi privati. Inserisci il destinatario e salva.")
+                toast("Scegli un contatto Verificato per cifrare (max 382 byte); la modalità legacy è NON CIFRATA.")
                 startActivity(Intent(this, MainActivity::class.java).putExtra(EXTRA_SHARED_TEXT, text))
             }
         }
