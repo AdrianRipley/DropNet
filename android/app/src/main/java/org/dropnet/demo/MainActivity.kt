@@ -14,6 +14,9 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.widget.*
+import org.dropnet.core.AddResult
+import org.dropnet.core.Contact
+import org.dropnet.core.ContactState
 import org.dropnet.core.Message
 import org.dropnet.core.PublicIdentity
 import org.dropnet.core.Sealed
@@ -104,14 +107,15 @@ class MainActivity : Activity() {
             if (key == null) { show("Codice contatto non valido"); return@button }
             val result = runCatching { store.addContact(petname.text.toString(), key) }
             show(when (result.getOrNull()) {
-                NodeStore.AddResult.ADDED -> "Contatto aggiunto: In attesa. Confronta il numero di sicurezza e poi verifica."
-                NodeStore.AddResult.UNCHANGED -> "Contatto già presente con la stessa chiave"
-                NodeStore.AddResult.KEY_CHANGED -> "ATTENZIONE: chiave cambiata. Invio e ricezione bloccati finché non riverifichi."
-                NodeStore.AddResult.DUPLICATE_KEY -> "Questa chiave appartiene già a un altro contatto"
-                NodeStore.AddResult.SELF -> "Questo è il tuo codice"
+                AddResult.ADDED -> "Contatto aggiunto: In attesa. Confronta il numero di sicurezza e poi verifica."
+                AddResult.UNCHANGED -> "Contatto già presente con la stessa chiave"
+                AddResult.REPLACED -> "Contatto non ancora verificato: chiave sostituita. Confronta il nuovo numero di sicurezza."
+                AddResult.KEY_CHANGED -> "ATTENZIONE: chiave cambiata. Invio e ricezione bloccati finché non riverifichi."
+                AddResult.DUPLICATE_KEY -> "Questa chiave appartiene già a un altro contatto"
+                AddResult.SELF -> "Questo è il tuo codice"
                 null -> result.exceptionOrNull()?.message ?: "Contatto non salvato"
             })
-            if (result.getOrNull() in setOf(NodeStore.AddResult.ADDED, NodeStore.AddResult.KEY_CHANGED)) { contactCode.text.clear(); petname.text.clear() }
+            if (result.getOrNull() in setOf(AddResult.ADDED, AddResult.REPLACED, AddResult.KEY_CHANGED)) { contactCode.text.clear(); petname.text.clear() }
         }
         label("Messaggio cifrato", 18f, true)
         recipients = Spinner(this).apply { column.addView(this, LinearLayout.LayoutParams(-1, -2)) }
@@ -124,7 +128,7 @@ class MainActivity : Activity() {
         intent?.getStringExtra(ShareActivity.EXTRA_SHARED_TEXT)?.let { sealedText.setText(it) }
         button("Cifra e salva per l'inoltro") {
             val name = recipients.selectedItem as? String
-            val contact = store.contacts().firstOrNull { it.petname == name && it.state == NodeStore.ContactState.VERIFIED }
+            val contact = store.contacts().firstOrNull { it.petname == name && it.state == ContactState.VERIFIED }
             if (keys == null || contact == null) { show("Scegli un contatto Verificato"); return@button }
             try {
                 val now = System.currentTimeMillis()
@@ -265,9 +269,13 @@ class MainActivity : Activity() {
             val received = store.inbox()
             val names = contacts.associateBy({ it.key.routingUuid }, { it.petname })
             val diag = store.diagnostics()
+            val blocked = store.blockedOwn()
             contents.text = "$queued copie in attesa · ${store.usedBytes()} / 65536 byte\n" +
                 "${sealed.size} messaggi cifrati verificati · ${received.size} NON CIFRATI (ultimi 100)" +
                 (if (diag.isEmpty()) "" else "\nScartati: " + diag.entries.joinToString(", ") { "${it.key}=${it.value}" }) +
+                blocked.take(5).joinToString("") {
+                    "\nNON INVIATO: contatto ora cifrato (${names[it.destination] ?: it.destination.toString().take(8)}): ${it.text}"
+                } +
                 sealed.take(5).joinToString("", prefix = if (sealed.isEmpty()) "" else "\n\n") {
                     "Cifrato, da ${names[NodeStore.uuidOf(it.sender)] ?: "contatto rimosso"}: ${it.text}\n\n"
                 } +
@@ -277,42 +285,42 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun refreshContacts(contacts: List<NodeStore.Contact>) {
+    private fun refreshContacts(contacts: List<Contact>) {
         contactList.removeAllViews()
         if (contacts.isEmpty()) contactList.addView(TextView(this).apply { text = "Nessun contatto"; textSize = 13f })
         for (contact in contacts) {
             val state = when (contact.state) {
-                NodeStore.ContactState.VERIFIED -> "Verificato"
-                NodeStore.ContactState.PENDING -> "In attesa di verifica"
-                NodeStore.ContactState.KEY_CHANGED -> "CHIAVE CAMBIATA: bloccato"
+                ContactState.VERIFIED -> "Verificato"
+                ContactState.PENDING -> "In attesa di verifica"
+                ContactState.KEY_CHANGED -> "CHIAVE CAMBIATA: bloccato"
             }
             contactList.addView(TextView(this).apply {
                 text = "${contact.petname} · $state"; textSize = 15f; setTextColor(when (contact.state) {
-                    NodeStore.ContactState.VERIFIED -> teal
-                    NodeStore.ContactState.PENDING -> Color.rgb(140, 90, 0)
-                    NodeStore.ContactState.KEY_CHANGED -> Color.rgb(160, 30, 30)
+                    ContactState.VERIFIED -> teal
+                    ContactState.PENDING -> Color.rgb(140, 90, 0)
+                    ContactState.KEY_CHANGED -> Color.rgb(160, 30, 30)
                 })
                 setPadding(0, dp(8), 0, 0)
                 setOnClickListener { contactDialog(contact) }
             })
         }
-        val verified = contacts.filter { it.state == NodeStore.ContactState.VERIFIED }.map { it.petname }
+        val verified = contacts.filter { it.state == ContactState.VERIFIED }.map { it.petname }
         val previous = recipients.selectedItem as? String
         recipients.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
             verified.ifEmpty { listOf("(nessun contatto verificato)") })
         verified.indexOf(previous).takeIf { it >= 0 }?.let { recipients.setSelection(it) }
     }
 
-    private fun contactDialog(contact: NodeStore.Contact) {
+    private fun contactDialog(contact: Contact) {
         val key = contact.pendingKey ?: contact.key
-        val message = (if (contact.state == NodeStore.ContactState.KEY_CHANGED)
+        val message = (if (contact.state == ContactState.KEY_CHANGED)
             "La chiave di ${contact.petname} è cambiata. Potrebbe essere un nuovo telefono o un attacco. Verifica di persona prima di accettarla.\n\n" else "") +
             "Confronta questo numero di sicurezza con quello mostrato da ${contact.petname} nella sua schermata \"La mia identità\", " +
             "di persona o su un canale già fidato:\n\n${key.safetyNumber()}"
         val builder = AlertDialog.Builder(this).setTitle(contact.petname).setMessage(message)
             .setNegativeButton("Chiudi", null)
             .setNeutralButton("Rimuovi") { _, _ -> store.removeContact(contact.petname); refresh() }
-        if (contact.state != NodeStore.ContactState.VERIFIED)
+        if (contact.state != ContactState.VERIFIED)
             builder.setPositiveButton("Coincide: verifica") { _, _ -> store.markVerified(contact.petname); show("${contact.petname} verificato") }
         builder.show()
     }

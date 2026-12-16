@@ -2,6 +2,7 @@
 package org.dropnet.demo
 
 import android.content.Context
+import org.dropnet.core.AddResult
 import org.dropnet.core.CompactCodec
 import org.dropnet.core.DataCodec
 import org.dropnet.core.FragmentCodec
@@ -66,8 +67,8 @@ object RelaySelfTest {
         val relay = NodeStore(context, names[1], UUID.randomUUID())
         val b = NodeStore(context, names[2], UUID.randomUUID(), identity = bob)
         try {
-            check(a.addContact("Bob", bob.public) == NodeStore.AddResult.ADDED)
-            check(b.addContact("Alice", alice.public) == NodeStore.AddResult.ADDED)
+            check(a.addContact("Bob", bob.public) == AddResult.ADDED)
+            check(b.addContact("Alice", alice.public) == AddResult.ADDED)
             val frame = Sealed.seal(alice, bob.public, UUID.randomUUID(), now, 60000, 8, "ciao cifrato")
             check(a.acceptSealed(frame, now, local = true) == NodeStore.Acceptance.RELAY)
             val hop1 = SealedFrame.decode(a.queuedSealed(now).single().forwarded(now).encode())
@@ -89,7 +90,7 @@ object RelaySelfTest {
             check(a.acceptLocal(Message(UUID.randomUUID(), a.nodeId, bob.public.routingUuid, now, now + 60000, "x"), now) ==
                 NodeStore.Acceptance.REJECTED)
             // Key change blocks the contact until re-verified.
-            check(b.addContact("Alice", mallory.public) == NodeStore.AddResult.KEY_CHANGED)
+            check(b.addContact("Alice", mallory.public) == AddResult.KEY_CHANGED)
             val again = Sealed.seal(alice, bob.public, UUID.randomUUID(), now, 60000, 8, "dopo").forwarded(now)
             check(b.acceptSealed(again, now) == NodeStore.Acceptance.REJECTED)
         } finally {

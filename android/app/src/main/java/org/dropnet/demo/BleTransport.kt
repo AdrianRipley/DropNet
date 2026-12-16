@@ -43,6 +43,8 @@ class BleTransport(private val context: Context, private val store: NodeStore,
     private val links = mutableMapOf<String, Link>()
     /** Shared by all links, so a reconnect with a new address does not reset it. */
     private val relayRate = RelayRateLimit()
+    /** Node-wide pre-decryption budget for sealed copies addressed to this node (per-link part in Link.budget). */
+    private val openGate = SealedOpenGate()
     /** v3 (sealed) is advertised only when an identity is available; never offered on v1/v2 links. */
     private val versions = if (store.identity != null) WireVersion.WITH_SEALED else WireVersion.SUPPORTED
     private val cooldown = mutableMapOf<String, Long>()
@@ -251,7 +253,9 @@ class BleTransport(private val context: Context, private val store: NodeStore,
             require(frame.hops > 0)
             val mine = store.identity?.public?.routingId?.contentEquals(frame.dst) == true
             val clock = SystemClock.elapsedRealtime()
+            // Copies for this node cost a full HPKE open before the sender is known: budget them first.
             val result = if (!mine && (!budget.canStore || !relayRate.canStore(clock))) NodeStore.Acceptance.REJECTED
+                else if (mine && !openGate.tryOpen(budget, clock)) NodeStore.Acceptance.REJECTED
                 else try { store.acceptSealed(frame) } catch (_: android.database.SQLException) { NodeStore.Acceptance.REJECTED }
             if (result == NodeStore.Acceptance.RELAY) { budget.onStored(); relayRate.onStored(clock) }
             // DELIVERED is reported as 1 so the previous hop does not learn who the recipient is.
