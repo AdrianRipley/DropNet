@@ -11,7 +11,7 @@ addressed to Z, a node with no contacts, so honest relays can only carry them.
 Limits on: `StoreLimits(max_messages=64, max_ttl=7200, max_hop_limit=16, evict=True)`,
 65,536-byte queue, `encounter_max_messages=16`; `shuffle` adds a seeded random offer order.
 
-### Run 1: ranked eviction (commit 355a6e5, superseded)
+### Run 1: ranked eviction (commit b2e39be, superseded)
 
 | flood | limits | honest delivered per seed (/20) | max honest peak bytes | max honest queue entries at end | flood copies held at end (all honest nodes) |
 |---|---|---|---|---|---|

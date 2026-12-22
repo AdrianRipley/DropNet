@@ -1,7 +1,7 @@
 # Compact wire v2: measurements (2026-12-07)
 
 Source: `simulator/scripts/measure_wire.py --sim --json research/20261207-compact-wire/measurements.json`
-(base commit ab33347 plus this change). Every byte count below is an exact serialized length from
+(base commit 641681a plus this change). Every byte count below is an exact serialized length from
 `simulator/dropnet/wire.py`, which is byte-identical to `android/core` (shared vectors in
 `simulator/tests/fixtures/wire_v2_vectors.txt`, also copied to `android/core/src/test/resources/`).
 Fragment counts are computed for fixed ATT value sizes. **Nothing here was measured on BLE hardware;
