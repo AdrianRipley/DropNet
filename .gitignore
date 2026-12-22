@@ -20,3 +20,7 @@ local.properties
 *.aab
 *.hprof
 verification/
+
+# Machine-local AI tool caches and worktrees
+.aider*
+.claude/
