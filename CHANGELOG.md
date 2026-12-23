@@ -3,6 +3,39 @@
 All releases are experimental pre-releases for synthetic messages only.
 "Unverified" means not yet tested on physical phones.
 
+## Unreleased (0.6.0-dev)
+
+Not on any phone yet: checked with JVM tests, on emulators without radio, and on simulated radio
+links with a local bench that is not in this repository.
+
+### Added
+- **Sealed messages (wire v3):** identities, verified contacts, content encrypted for the
+  recipient and signed. The cryptography has had **no external review**.
+- **A usable main screen:** contact picker, received messages, own messages with the number of
+  neighbours that took them and a Cancel button, network status, drafts that survive rotation.
+- **Self-sustaining node:** optional start after a phone restart, participation that resumes by itself
+  when Bluetooth returns, notification for a new sealed message (without its text).
+- **Lost identity:** if the keys can no longer be read, the app says so and never replaces them
+  silently.
+- App icon.
+
+### Changed
+- **Storage that keeps moving:** 512 copies; relayed copies stay at most 48 h, and a full phone makes room
+  by replacing copies from the neighbour that occupies most, or that already had two hours.
+- **Complete inventories** on v2/v3 links, offers in random order, known copies answered before
+  any quota: no message can be kept out for ever by the others.
+- **Growing pauses** between encounters with the same neighbour when there is nothing new.
+- Own messages last 3 days with hop limit 11 (were 24 hours and 8).
+- **Less to observe:** random ID on every link, random first hop count, recipients answer like
+  relays, sealed message ID derived from its content.
+- Plaintext messages can be written only in test builds. Plaintext of released versions is still relayed.
+- CI also builds the release, runs lint, and opens the app on Android 10 and 15 emulators.
+
+### Still missing
+- Any test on physical phones: radio, range, battery, Doze and manufacturer battery savers.
+- External review of the cryptography.
+- Delivery receipts from the recipient, camera scanning of contact codes, other platforms.
+
 ## v0.5.0-demo
 
 ### Added

@@ -3,8 +3,9 @@
 
 Start with [v0.5.0-demo](https://github.com/AdrianRipley/DropNet/releases/tag/v0.5.0-demo),
 which provides a debug Android APK, source, checksums and validation reports.
-Use synthetic messages only: there is no encryption or authentication. The app
-participates only while its screen remains open. It is not an emergency messenger.
+Use synthetic messages only: that release has no encryption or authentication. The app
+participates while its screen is open, or with its optional background service. It is not an
+emergency messenger.
 
 ## Three-phone relay experiment
 
@@ -53,8 +54,8 @@ non-public vulnerability reports.
 Android/BLE developers can investigate reproducible discovery, transfer and
 persistence failures. UX contributors can check whether pause and delivery states
 are understandable. Security contributors can review [the threat model](docs/THREAT_MODEL.md)
-and propose offline contact verification and end-to-end protection using maintained
-components. A proposed design or AI review is not a security certification.
+and the [sealed-message design](docs/SECURITY_DESIGN.md) of the development version, which nobody
+outside the project has reviewed. A proposed design or AI review is not a security certification.
 
 Watch the repository for updates or follow [AdrianRipley](https://github.com/AdrianRipley).
 No purchase, donation, star or follow is required to contribute.

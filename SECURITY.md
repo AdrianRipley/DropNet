@@ -1,8 +1,9 @@
 # Security and responsible reporting
 
-DropNet is an experimental demo, not a secure messenger. The current wire format
-has no encryption or authentication. Use synthetic messages only. Do not rely
-on it for emergencies or sensitive communication. See docs/THREAT_MODEL.md.
+DropNet is an experimental demo, not a secure messenger. The released versions have no
+encryption or authentication; the unreleased development version seals messages to verified
+contacts with cryptography that nobody outside the project has reviewed. Use synthetic messages
+only. Do not rely on it for emergencies or sensitive communication. See docs/THREAT_MODEL.md.
 
 For non-public vulnerability reports, email the project owner at
 **adrian.ripley@proton.me**. Include the affected revision, a minimal reproduction

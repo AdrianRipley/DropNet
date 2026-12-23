@@ -1,10 +1,12 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# Threat model for the v0.4 demonstration
+# Threat model
 
-The v0.4 app is a foreground engineering demonstration using **synthetic
-plaintext messages**. No security audit or real-device radio validation is
-claimed. Do not use it for private communications, sensitive locations,
-verified public alerts or emergency dependence.
+The released versions (v0.4.0-demo, v0.5.0-demo) carry **plaintext only**. The unreleased
+development version adds sealed messages (wire v3): content is encrypted to a verified
+contact and authenticated, see [SECURITY_DESIGN.md](SECURITY_DESIGN.md). That cryptography has
+had **no external review**, and no radio behaviour has been validated on real devices. Do not
+use DropNet for private communications, sensitive locations, verified public alerts or
+emergency dependence.
 
 ## Assets and boundaries
 
@@ -40,23 +42,31 @@ garbage or force the device to do bounded work many times.
 
 ## Explicitly absent protections
 
-**Confidentiality:** DATA text is plaintext. Relays and observers with access to
-the traffic or app database may read it. No end-to-end encryption is implemented.
+**Confidentiality:** sealed (v3) text is readable only by the verified contact it was written
+for. Plaintext (v1/v2) DATA is readable by every relay and observer; release builds no longer
+offer to write it, but still relay the plaintext copies of released versions.
 
-**Authentication and integrity:** UUIDs are labels, not public keys. There are no
-message signatures, authenticated peer identities or authenticated ACKs. A peer
-can forge a source/destination, message ID, control summary or receipt, alter text
-or suppress forwarding by claiming to possess a message. The protocol does not
-prevent malicious rewriting of expiry or hop fields.
+**Authentication and integrity:** sealed messages are signed; expiry and hop limit are covered by
+that signature, the hop count is not. Everything else is unauthenticated: plaintext messages,
+HELLO, summaries and ACKs. A peer can forge plaintext, claim to possess a message to suppress its
+forwarding, or acknowledge a copy and then drop it. "Taken by a neighbour" is therefore never a
+receipt, and is not proof that anybody will carry the message.
 
-**Privacy and unlinkability:** source/destination UUIDs, message sizes, timing and
-contact metadata can expose relationships. Salted 64-bit inventory fingerprints
-are comparison tokens, not encryption; a public salt does not prevent testing
-guessed IDs. Advertising/connection behavior may be observable. Rotating a salt
-does not provide anonymity.
+**Privacy and unlinkability:** a sealed copy shows its destination routing ID, which is stable:
+an observer can tell that two messages are for the same person, and recognise that person after
+learning their contact code. Creation time, lifetime, hop count and size class are visible too.
+HELLO carries a new random ID on every link (test builds show their permanent plaintext ID to
+v1/v2 peers). Own messages start from a random hop count and leave mixed with relayed copies, and
+a recipient answers like any relay; these measures make a single encounter less telling, and do
+not provide anonymity. A neighbour that follows a phone through several encounters can still
+notice which messages first appeared there, or that it never offers the messages addressed to it.
+Salted inventory fingerprints are comparison tokens, not encryption: whoever knows a message ID
+can test whether a phone has seen it. Advertising reveals that DropNet is running nearby.
 
 **Sybil and flood resistance:** no admission authority, anti-Sybil mechanism or
-per-human fairness rule exists. Local quotas do not prevent many cooperating or
+per-human fairness rule exists. Storage is shared fairly among neighbour *addresses*: one address
+cannot fill a phone or use up the admission budget for the others, but a device that keeps
+changing address counts as many neighbours. Local quotas do not prevent many cooperating or
 spoofed peers from using radio time, storage or battery.
 
 **Exactly-once delivery forever:** deduplication is bounded by retention and

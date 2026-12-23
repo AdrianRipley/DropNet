@@ -24,7 +24,7 @@ python3 scripts/validate_campaign.py scripts/outputs/my-run
 ```
 
 Optional: the wire v3 sealed-message reference (`simulator/dropnet/sealed.py`) and its
-Kotlin interop tests in `tests/test_sealed.py` need the `cryptography` package (>= 46, with
+Kotlin interop tests in `tests/test_sealed.py` need the `cryptography` package (>= 47, with
 HPKE; tested with 51.0.1), e.g. `python3 -m pip install cryptography`. Without it those tests
 are skipped; the simulator, campaign and the pure-Python key check do not need it.
 
@@ -57,7 +57,7 @@ from the Android binary format: see [protocol specification](docs/PROTOCOL.md).
 
 ## Validation and limits
 
-The public Python package was checked with 66 tests, a complete 2,160-run campaign,
+The development version passes 111 Python tests, the complete 2,160-run campaign,
 12 independently accounted traces and exact regression against 1,620 previous runs.
 In one synthetic case (20 nodes, 40 messages, 240 encounters, 64 KiB/node, no loss),
 compact summaries delivered 83.67% compared with 64.67% for full inventories and
@@ -65,9 +65,9 @@ compact summaries delivered 83.67% compared with 64.67% for full inventories and
 The compact policy does not dominate every condition; the reports include failures
 and total control/data traffic.
 
-The Android APK and its instrumentation APK compile locally; all 19 Kotlin core
-tests pass (v0.5.0-demo; the unreleased wire v3 work has 89 JVM core tests). The automated Android workflow separately checks native SQLite
-persistence on an emulator. Consult the workflow result for that run; emulator
+Its 103 Kotlin core tests pass and the debug, test and release APKs compile. The automated
+Android workflow also opens the app on Android 10 and 15 emulators and checks its identity in
+the Keystore and its messages in SQLite. Consult the workflow result for that run; emulator
 success does not validate Bluetooth radio behavior.
 
 Reproducibility here means checked source, explicit build instructions and
@@ -77,8 +77,8 @@ differ between machines; byte-identical APK reproduction is not claimed.
 This is an early research and development release. The released v0.5.0-demo has no
 end-to-end encryption. Unreleased work after v0.5.0-demo adds experimental identities and
 sealed (end-to-end encrypted) messages, wire v3: see [docs/SECURITY_DESIGN.md](docs/SECURITY_DESIGN.md).
-That cryptography is **unaudited and not verified on phones**; the app version is unchanged
-(0.5.0-demo). It provides no anonymity guarantee, radio-range measurement or energy measurement.
+That cryptography is **unaudited and not verified on phones**; the development version is
+0.6.0-dev. It provides no anonymity guarantee, radio-range measurement or energy measurement.
 It is not ready for sensitive messages or emergency use. Retained deduplication
 state is bounded; do not infer unlimited exactly-once delivery.
 
