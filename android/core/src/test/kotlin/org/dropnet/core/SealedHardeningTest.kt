@@ -5,7 +5,6 @@ import org.junit.Assert.*
 import org.junit.Test
 import java.security.MessageDigest
 import java.util.Base64
-import java.util.UUID
 
 /** Review follow-ups: key validation, immutability, relay keys, no plaintext fallback. */
 class SealedHardeningTest {
@@ -52,7 +51,7 @@ class SealedHardeningTest {
         pub.ed[0] = (pub.ed[0] + 1).toByte(); pub.x[0] = 0; pub.fingerprint[0] = 0; pub.routingId[0] = 0
         assertEquals(alice.public, pub)
         assertArrayEquals(alice.public.fingerprint, pub.fingerprint)
-        val frame = Sealed.seal(alice, bob.public, UUID.randomUUID(), now, 60_000, 8, "x")
+        val frame = Sealed.seal(alice, bob.public, now, 60_000, 8, "x")
         val before = frame.encode()
         frame.dst[0] = 0; frame.body[0] = 0
         assertArrayEquals(before, frame.encode())
@@ -62,15 +61,21 @@ class SealedHardeningTest {
     }
 
     @Test fun relayKeyBindsContentNotHops() {
-        val frame = Sealed.seal(alice, bob.public, UUID.randomUUID(), now, 60_000, 8, "x")
+        val frame = Sealed.seal(alice, bob.public, now, 60_000, 8, "x")
         assertEquals(frame.relayKey(), frame.forwarded(now).relayKey())
+        fun flipFirst(bytes: ByteArray) = bytes.apply { this[0] = (this[0].toInt() xor 1).toByte() }
+        for (changed in listOf(frame.copy(dst = flipFirst(frame.dst)), frame.copy(created = now xor 1L),
+                frame.copy(ttl = frame.ttl xor 1L), frame.copy(hopLimit = frame.hopLimit xor 1),
+                frame.copy(body = flipFirst(frame.body)))) {
+            assertNotEquals(frame.id, changed.id)
+        }
         val junk = frame.copy(body = ByteArray(frame.body.size))
         assertNotEquals(frame.relayKey(), junk.relayKey())
-        assertTrue(junk.relayKey().startsWith("s:${frame.id}:"))
+        assertEquals("s:${junk.id}", junk.relayKey())
     }
 
     @Test fun noPlaintextFallbackForSealedFrames() {
-        val sealed = Sealed.seal(alice, bob.public, UUID.randomUUID(), now, 60_000, 8, "x").forwarded(now).encode()
+        val sealed = Sealed.seal(alice, bob.public, now, 60_000, 8, "x").forwarded(now).encode()
         // Malformed sealed bytes on a v3 link: error, never decoded as v1/v2 plaintext.
         val v3 = LinkWire(WireVersion.WITH_SEALED).apply { selectVersion(WireVersion.V3) }
         val broken = sealed.copyOf(sealed.size - 1)
@@ -95,7 +100,7 @@ class SealedHardeningTest {
     }
 
     @Test fun badPinnedKeyCannotCrashOpen() {
-        val frame = Sealed.seal(alice, bob.public, UUID.randomUUID(), now, 60_000, 8, "x")
+        val frame = Sealed.seal(alice, bob.public, now, 60_000, 8, "x")
         // A pin whose routing ID matches is required; a different valid key yields UNKNOWN_SENDER, never an exception.
         val r = assertThrows(Sealed.Rejected::class.java) { Sealed.open(frame, bob, now) { LocalIdentity.generate().public } }
         assertEquals(Sealed.Reason.UNKNOWN_SENDER, (r as Sealed.Rejected).reason)

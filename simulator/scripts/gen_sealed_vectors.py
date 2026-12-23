@@ -11,7 +11,6 @@ Existing vectors must not be regenerated casually: both test suites pin them.
 from pathlib import Path
 import hashlib
 import sys
-import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -26,7 +25,7 @@ def main(k2p_path):
     alice = sealed.LocalIdentity(key('alice ed'), key('alice x'))
     bob = sealed.LocalIdentity(key('bob ed'), key('bob x'))
     text = 'Ciao Alice, qui Bob: città, 5 €.'
-    frame = sealed.seal(bob, alice.public, uuid.UUID('00112233-4455-6677-8899-aabbccddeeff'),
+    frame = sealed.seal(bob, alice.public,
                         1_765_300_000_000, 86_400_000, 8, text)
     lines = ['# Wire v3 sealed vectors (test-only keys). See scripts/gen_sealed_vectors.py.',
              f'alice_ed_seed={key("alice ed").hex()}', f'alice_x_priv={key("alice x").hex()}',

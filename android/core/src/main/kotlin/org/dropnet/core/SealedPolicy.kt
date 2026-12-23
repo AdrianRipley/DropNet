@@ -63,20 +63,6 @@ object SealedReceive {
     }
 }
 
-/** Relay-side sealed admission: content-keyed copies, at most [AbuseLimits.SEALED_COPIES_PER_ID] per clear id. */
-object SealedRelayPolicy {
-    /**
-     * [storedKeys]: relay keys currently queued. False if another [AbuseLimits.SEALED_COPIES_PER_ID]
-     * different copies with the same clear id are already stored. An identical copy (same key) is
-     * not refused here: the caller's dedup reports it as a duplicate.
-     */
-    fun mayStore(frame: SealedFrame, storedKeys: Collection<String>): Boolean {
-        val key = frame.relayKey()
-        val prefix = "s:${frame.id}:"
-        return storedKeys.count { it.startsWith(prefix) && it != key } < AbuseLimits.SEALED_COPIES_PER_ID
-    }
-}
-
 /** Plaintext (v1/v2) rule: once a key is known for a routing ID, no plaintext to or from it. */
 object PlaintextPolicy {
     fun mayQueueLocal(destination: UUID, contactRoutes: Set<UUID>) = destination !in contactRoutes

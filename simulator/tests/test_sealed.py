@@ -9,7 +9,6 @@ import base64
 from pathlib import Path
 import hashlib
 import unittest
-import uuid
 
 try:
     from dropnet import sealed
@@ -80,7 +79,7 @@ class SealedTests(unittest.TestCase):
     def seal(self, text='ciao', **kw):
         args = dict(created=NOW, ttl=3_600_000, hop_limit=8)
         args.update(kw)
-        return sealed.seal(self.alice, self.bob.public, uuid.uuid4(), args['created'], args['ttl'],
+        return sealed.seal(self.alice, self.bob.public, args['created'], args['ttl'],
                            args['hop_limit'], text)
 
     def test_round_trip_buckets(self):
@@ -95,7 +94,7 @@ class SealedTests(unittest.TestCase):
     def test_tamper_and_checks(self):
         frame = self.seal()
         for changed in (replace(frame, created=NOW - 1), replace(frame, ttl=frame.ttl + 1),
-                        replace(frame, hop_limit=9), replace(frame, id=uuid.uuid4())):
+                        replace(frame, hop_limit=9)):
             self.assertEqual(self.reason(lambda: sealed.open_frame(changed, self.bob, NOW, self.pins(self.alice))),
                              'DECRYPT')
         body = bytearray(frame.body)
@@ -113,9 +112,9 @@ class SealedTests(unittest.TestCase):
 
     def test_frame_codec_strict(self):
         raw = self.seal().encode()
-        bad_src = bytearray(raw)
-        bad_src[len(raw) - 176 - 17] = 1
-        for bad in (bytes(bad_src), raw[:-1], raw + b'\0'):
+        hops = len(raw) - 177
+        legacy = raw[:18] + bytes(16) + raw[18:hops] + bytes(16) + raw[hops:]
+        for bad in (legacy, raw[:-1], raw + b'\0'):
             with self.assertRaises(ValueError):
                 sealed.decode_frame(bad)
         with self.assertRaises(ValueError):
@@ -148,10 +147,32 @@ class SealedTests(unittest.TestCase):
         self.assertEqual(sealed.receive(replace(frame, hops=2), self.bob, NOW + 2, self.pins(self.alice), seen),
                          ('DUPLICATE', None))
         # Rejected copies never reserve a replay entry.
-        spam = sealed.seal(self.mallory, self.bob.public, uuid.uuid4(), NOW, 60_000, 8, 'spam')
+        spam = sealed.seal(self.mallory, self.bob.public, NOW, 60_000, 8, 'spam')
         self.assertEqual(self.reason(lambda: sealed.receive(spam, self.bob, NOW, self.pins(self.alice), seen)),
                          'UNKNOWN_SENDER')
         self.assertEqual(len(seen), 1)
+
+    def test_codec_extremes_and_noncanonical_varints(self):
+        frame = self.seal()
+        for created, ttl, text in ((0, 1, ''), (2**63 - 1 - sealed.MAX_TTL_MILLIS,
+                                                 sealed.MAX_TTL_MILLIS, 'x' * 382)):
+            bounded = self.seal(text, created=created, ttl=ttl)
+            self.assertEqual(sealed.decode_frame(bounded.encode()), bounded)
+        self.assertEqual(len(bounded.encode()), sealed.MAX_FRAME_BYTES)
+        raw = replace(frame, created=0, ttl=1).encode()
+        for offset in (18, 19):
+            extended = raw[:offset] + bytes([raw[offset] | 128, 0]) + raw[offset + 1:]
+            with self.assertRaises(ValueError):
+                sealed.decode_frame(extended)
+
+    def test_content_id(self):
+        frame = self.seal()
+        for changed in (replace(frame, dst=bytes([frame.dst[0] ^ 1]) + frame.dst[1:]),
+                        replace(frame, created=frame.created ^ 1), replace(frame, ttl=frame.ttl ^ 1),
+                        replace(frame, hop_limit=frame.hop_limit ^ 1),
+                        replace(frame, body=bytes([frame.body[0] ^ 1]) + frame.body[1:])):
+            self.assertNotEqual(frame.id, changed.id)
+        self.assertEqual(frame.id, replace(frame, hops=1).id)
 
     def test_no_downgrade_to_plaintext(self):
         from dropnet import wire

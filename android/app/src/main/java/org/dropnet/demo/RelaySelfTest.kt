@@ -69,7 +69,7 @@ object RelaySelfTest {
         try {
             check(a.addContact("Bob", bob.public) == AddResult.ADDED)
             check(b.addContact("Alice", alice.public) == AddResult.ADDED)
-            val frame = Sealed.seal(alice, bob.public, UUID.randomUUID(), now, 60000, 8, "ciao cifrato")
+            val frame = Sealed.seal(alice, bob.public, now, 60000, 8, "ciao cifrato")
             check(a.acceptSealed(frame, now, local = true) == NodeStore.Acceptance.RELAY)
             val hop1 = SealedFrame.decode(a.queuedSealed(now).single().forwarded(now).encode())
             check(relay.acceptSealed(hop1, now) == NodeStore.Acceptance.RELAY) // opaque relay, no identity
@@ -77,12 +77,16 @@ object RelaySelfTest {
             // Pending (unverified) sender: dropped, counted, no inbox row.
             check(b.acceptSealed(hop2, now) == NodeStore.Acceptance.REJECTED)
             check(b.sealedInbox().isEmpty() && b.diagnostics()["sealed_unknown_sender"] == 1L)
+            // Not decrypted again while nothing changes, and offered again once the contact is verified.
+            check(b.knows(hop2.relayKey()) && hop2.relayKey() in b.inventory(now))
             b.markVerified("Alice")
+            check(!b.knows(hop2.relayKey()))
             check(b.acceptSealed(hop2, now) == NodeStore.Acceptance.DELIVERED)
             check(b.sealedInbox().single().text == "ciao cifrato")
+            check(b.knows(hop2.relayKey()) && !b.knows("s:${UUID.randomUUID()}"))
             check(b.acceptSealed(hop2, now) == NodeStore.Acceptance.DUPLICATE) // replay of (sender, id)
             // Mallory is not a contact: dropped.
-            val spam = Sealed.seal(mallory, bob.public, UUID.randomUUID(), now, 60000, 8, "spam").forwarded(now)
+            val spam = Sealed.seal(mallory, bob.public, now, 60000, 8, "spam").forwarded(now)
             check(b.acceptSealed(spam, now) == NodeStore.Acceptance.REJECTED && b.sealedInbox().size == 1)
             // Plaintext claiming Alice's routing ID never reaches the conversation; no plaintext to Bob.
             val forged = Message(UUID.randomUUID(), alice.public.routingUuid, b.nodeId, now - 1, now + 60000, "falso", 1, 8)
@@ -91,8 +95,28 @@ object RelaySelfTest {
                 NodeStore.Acceptance.REJECTED)
             // Key change blocks the contact until re-verified.
             check(b.addContact("Alice", mallory.public) == AddResult.KEY_CHANGED)
-            val again = Sealed.seal(alice, bob.public, UUID.randomUUID(), now, 60000, 8, "dopo").forwarded(now)
+            val again = Sealed.seal(alice, bob.public, now, 60000, 8, "dopo").forwarded(now)
             check(b.acceptSealed(again, now) == NodeStore.Acceptance.REJECTED)
+            // The user's own list: saved once, counted per neighbour that took it, cancellable; relayed copies are not listed.
+            check(a.sendSealed("Bob", "non verificato", now) == NodeStore.SendResult.NO_VERIFIED_CONTACT)
+            a.markVerified("Bob")
+            check(a.sendSealed("Bob", "x".repeat(Sealed.MAX_TEXT_BYTES + 1), now) == NodeStore.SendResult.TOO_LONG)
+            check(relay.sendSealed("Bob", "x", now) == NodeStore.SendResult.NO_IDENTITY)
+            check(a.sendSealed("Bob", "dalla schermata", now) == NodeStore.SendResult.SAVED)
+            val own = a.ownMessages(now).single()
+            check(own.text == "dalla schermata" && own.petname == "Bob" && own.waiting && own.handedTo == 0)
+            val offered = a.offers(includeSealed = true, now = now).single { it.key == own.key }
+            check(offered.own && a.stillOffered(offered))
+            a.ownHandedOver(own.key)
+            check(a.ownMessages(now).single().handedTo == 1)
+            check(!a.ownMessages(own.expires).single().waiting)
+            val before = a.networkSummary(now)
+            a.cancelOwn(own.key)
+            check(!a.stillOffered(offered))
+            check(a.ownMessages(now).isEmpty() && a.networkSummary(now).ownWaiting == before.ownWaiting - 1)
+            check(relay.networkSummary(now).let { it.carriedForOthers == 1 && it.ownWaiting == 0 && it.usedBytes > 0 })
+            b.deleteSealedReceived(b.sealedInbox().single().seq)
+            check(b.sealedInbox().isEmpty())
         } finally {
             listOf(a, relay, b).forEach { runCatching { it.close() } }
             names.forEach { context.deleteDatabase(it) }

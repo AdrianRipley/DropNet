@@ -19,13 +19,12 @@ class SealedTest {
     private val now = 1_765_300_000_000L
     private val ikm = key("ephemeral 1")
     private val k2pText = "Ciao Bob, qui Alice: ✓ niente compressione."
-    private val k2pId = UUID.fromString("ffeeddcc-bbaa-9988-7766-554433221100")
 
     private fun pins(vararg ids: LocalIdentity): (ByteArray) -> PublicIdentity? = { rid ->
         ids.map { it.public }.firstOrNull { it.routingId.contentEquals(rid) }
     }
     private fun aliceToBob(text: String = "ciao", created: Long = now, ttl: Long = 3_600_000) =
-        Sealed.seal(alice, bob.public, UUID.randomUUID(), created, ttl, 8, text)
+        Sealed.seal(alice, bob.public, created, ttl, 8, text)
     private fun reason(block: () -> Unit): Sealed.Reason =
         (assertThrows(Sealed.Rejected::class.java) { block() } as Sealed.Rejected).reason
 
@@ -33,11 +32,11 @@ class SealedTest {
         javaClass.classLoader.getResource("sealed_v3_vectors.txt")!!.readText().lines()
             .filter { it.isNotEmpty() && !it.startsWith("#") }.associate { it.substringBefore('=') to it.substringAfter('=') }
 
-    private fun k2pFrame() = Sealed.sealWith(alice, bob.public, k2pId, now, 3_600_000, 8, k2pText, ikm)
+    private fun k2pFrame() = Sealed.sealWith(alice, bob.public, now, 3_600_000, 8, k2pText, ikm)
 
     @Test fun sharedVectorsBothDirections() {
         System.getenv("DROPNET_SEALED_K2P_OUT")?.let { out ->
-            File(out).writeText("k2p_ephemeral_ikm=${ikm.hex()}\nk2p_id=$k2pId\nk2p_created=$now\nk2p_ttl=3600000\n" +
+            File(out).writeText("k2p_ephemeral_ikm=${ikm.hex()}\nk2p_id=${k2pFrame().id}\nk2p_created=$now\nk2p_ttl=3600000\n" +
                 "k2p_hop_limit=8\nk2p_text=${k2pText.toByteArray().hex()}\nk2p_frame=${k2pFrame().encode().hex()}\n")
         }
         val v = vectors()
@@ -68,9 +67,8 @@ class SealedTest {
         }
         assertThrows(IllegalArgumentException::class.java) { aliceToBob("a".repeat(383)) }
         // Fresh encapsulation per message: same input, different ciphertext.
-        val id = UUID.randomUUID()
-        assertFalse(Sealed.seal(alice, bob.public, id, now, 1000, 8, "x").body
-            .contentEquals(Sealed.seal(alice, bob.public, id, now, 1000, 8, "x").body))
+        assertFalse(Sealed.seal(alice, bob.public, now, 1000, 8, "x").body
+            .contentEquals(Sealed.seal(alice, bob.public, now, 1000, 8, "x").body))
     }
 
     @Test fun hopsAreMutableButHeaderIsBound() {
@@ -79,7 +77,7 @@ class SealedTest {
         assertEquals(Sealed.Reason.DECRYPT, reason { Sealed.open(frame.copy(created = now - 1), bob, now, pins(alice)) })
         assertEquals(Sealed.Reason.DECRYPT, reason { Sealed.open(frame.copy(ttl = frame.ttl + 1), bob, now, pins(alice)) })
         assertEquals(Sealed.Reason.DECRYPT, reason { Sealed.open(frame.copy(hopLimit = 9), bob, now, pins(alice)) })
-        assertEquals(Sealed.Reason.DECRYPT, reason { Sealed.open(frame.copy(id = UUID.randomUUID()), bob, now, pins(alice)) })
+        assertEquals(Sealed.Reason.DECRYPT, reason { Sealed.open(frame.copy(created = frame.created + 1), bob, now, pins(alice)) })
     }
 
     @Test fun ciphertextTamperRejected() {
@@ -91,8 +89,8 @@ class SealedTest {
     }
 
     /** Seals an arbitrary plaintext for Bob with a correct header binding, to test inner checks. */
-    private fun sealRaw(plain: ByteArray, id: UUID = UUID.randomUUID()): SealedFrame {
-        val template = SealedFrame(bob.public.routingId, id, now, 3_600_000, 8, 0, ByteArray(32 + 128 + 16))
+    private fun sealRaw(plain: ByteArray, created: Long = now): SealedFrame {
+        val template = SealedFrame(bob.public.routingId, created, 3_600_000, 8, 0, ByteArray(32 + 128 + 16))
         val hpke = Sealed.hpke()
         val ctx = hpke.setupBaseS(hpke.deserializePublicKey(bob.public.x), Sealed.HPKE_LABEL + template.header())
         return template.copy(body = ctx.encapsulation + ctx.seal(ByteArray(0), plain))
@@ -100,34 +98,33 @@ class SealedTest {
     private fun inner(sender: LocalIdentity, text: String) = utf8(text).let {
         ByteBuffer.allocate(18 + it.size).put(sender.public.routingId).putShort(it.size.toShort()).put(it).array()
     }
-    private fun header(id: UUID) = SealedFrame(bob.public.routingId, id, now, 3_600_000, 8, 0, ByteArray(176)).header()
+    private fun header(created: Long = now) = SealedFrame(bob.public.routingId, created, 3_600_000, 8, 0, ByteArray(176)).header()
 
     @Test fun signatureAndPaddingChecks() {
-        val id = UUID.randomUUID()
         val m = inner(alice, "hi")
-        val sig = alice.sign(Sealed.signedBytes(header(id), bob.public.fingerprint, m))
-        assertEquals("hi", Sealed.open(sealRaw((m + sig).copyOf(128), id), bob, now, pins(alice)).text)
+        val sig = alice.sign(Sealed.signedBytes(header(), bob.public.fingerprint, m))
+        assertEquals("hi", Sealed.open(sealRaw((m + sig).copyOf(128)), bob, now, pins(alice)).text)
         // Signature bit flipped.
         val bad = sig.copyOf().also { it[3] = (it[3].toInt() xor 1).toByte() }
-        assertEquals(Sealed.Reason.BAD_SIGNATURE, reason { Sealed.open(sealRaw((m + bad).copyOf(128), id), bob, now, pins(alice)) })
+        assertEquals(Sealed.Reason.BAD_SIGNATURE, reason { Sealed.open(sealRaw((m + bad).copyOf(128)), bob, now, pins(alice)) })
         // Signature made for another recipient (re-encrypted to Bob): bound to recipientF.
-        val other = alice.sign(Sealed.signedBytes(header(id), mallory.public.fingerprint, m))
-        assertEquals(Sealed.Reason.BAD_SIGNATURE, reason { Sealed.open(sealRaw((m + other).copyOf(128), id), bob, now, pins(alice)) })
-        // Signature over a different header (replayed into a new envelope with another id).
-        assertEquals(Sealed.Reason.BAD_SIGNATURE, reason { Sealed.open(sealRaw((m + sig).copyOf(128)), bob, now, pins(alice)) })
+        val other = alice.sign(Sealed.signedBytes(header(), mallory.public.fingerprint, m))
+        assertEquals(Sealed.Reason.BAD_SIGNATURE, reason { Sealed.open(sealRaw((m + other).copyOf(128)), bob, now, pins(alice)) })
+        // Signature over a different header (replayed into a new envelope with another creation time).
+        assertEquals(Sealed.Reason.BAD_SIGNATURE, reason { Sealed.open(sealRaw((m + sig).copyOf(128), now + 1), bob, now, pins(alice)) })
         // Mallory claims Alice's routing ID: verified against Alice's pinned key, fails.
-        val forged = mallory.sign(Sealed.signedBytes(header(id), bob.public.fingerprint, m))
-        assertEquals(Sealed.Reason.BAD_SIGNATURE, reason { Sealed.open(sealRaw((m + forged).copyOf(128), id), bob, now, pins(alice)) })
+        val forged = mallory.sign(Sealed.signedBytes(header(), bob.public.fingerprint, m))
+        assertEquals(Sealed.Reason.BAD_SIGNATURE, reason { Sealed.open(sealRaw((m + forged).copyOf(128)), bob, now, pins(alice)) })
         // Non-zero padding.
         val padded = (m + sig).copyOf(128).also { it[127] = 1 }
-        assertEquals(Sealed.Reason.PADDING, reason { Sealed.open(sealRaw(padded, id), bob, now, pins(alice)) })
+        assertEquals(Sealed.Reason.PADDING, reason { Sealed.open(sealRaw(padded), bob, now, pins(alice)) })
         // Non-minimal bucket.
-        assertEquals(Sealed.Reason.PADDING, reason { Sealed.open(sealRaw((m + sig).copyOf(256), id), bob, now, pins(alice)) })
+        assertEquals(Sealed.Reason.PADDING, reason { Sealed.open(sealRaw((m + sig).copyOf(256)), bob, now, pins(alice)) })
         // Length field past the end.
         val long = (m + sig).copyOf(128).also { it[16] = 1 }
-        assertEquals(Sealed.Reason.MALFORMED, reason { Sealed.open(sealRaw(long, id), bob, now, pins(alice)) })
+        assertEquals(Sealed.Reason.MALFORMED, reason { Sealed.open(sealRaw(long), bob, now, pins(alice)) })
         // Off-bucket plaintext sizes cannot even form a frame: body size is checked structurally.
-        assertThrows(IllegalArgumentException::class.java) { sealRaw((m + sig).copyOf(129), id) }
+        assertThrows(IllegalArgumentException::class.java) { sealRaw((m + sig).copyOf(129)) }
     }
 
     @Test fun recipientSenderAndTimeChecks() {
@@ -148,9 +145,9 @@ class SealedTest {
     @Test fun frameCodecIsStrict() {
         val frame = aliceToBob().encode()
         assertEquals(aliceToBob().let { SealedFrame.decode(it.encode()) }.body.size, 176)
-        val srcOffset = frame.size - 176 - 17
+        val hopsOffset = frame.size - 176 - 1
         assertThrows(IllegalArgumentException::class.java) {
-            SealedFrame.decode(frame.copyOf().also { it[srcOffset] = 1 })
+            SealedFrame.decode(frame.copyOfRange(0, 18) + ByteArray(16) + frame.copyOfRange(18, hopsOffset) + ByteArray(16) + frame.copyOfRange(hopsOffset, frame.size))
         }
         assertThrows(IllegalArgumentException::class.java) { SealedFrame.decode(frame.copyOf(frame.size - 1)) }
         assertThrows(IllegalArgumentException::class.java) { SealedFrame.decode(frame + byteArrayOf(0)) }
@@ -158,7 +155,7 @@ class SealedTest {
         // Hard limits instead of relay clamps (header is authenticated).
         assertThrows(IllegalArgumentException::class.java) { aliceToBob(ttl = Sealed.MAX_TTL_MILLIS + 1) }
         assertThrows(IllegalArgumentException::class.java) {
-            Sealed.seal(alice, bob.public, UUID.randomUUID(), now, 1000, Sealed.MAX_HOP_LIMIT + 1, "x") }
+            Sealed.seal(alice, bob.public, now, 1000, Sealed.MAX_HOP_LIMIT + 1, "x") }
         // Not a v1/v2 frame either.
         assertThrows(IllegalArgumentException::class.java) { DataWire.decodeAny(frame) }
     }

@@ -38,8 +38,8 @@ object Sealed {
     const val MAX_HOP_LIMIT = AbuseLimits.MAX_HOP_LIMIT
     const val FUTURE_SKEW_MILLIS = 5L * 60 * 1000
     const val REPLAY_GRACE_MILLIS = 5L * 60 * 1000
-    /** tag + H(1+16+16+9+9+1) + src16 + hops + body(512) */
-    const val MAX_FRAME_BYTES = 1 + 52 + 16 + 1 + ENC_BYTES + 464 + TAG_BYTES
+    /** tag + H(1+16+9+5+1) + hops + body(512) */
+    const val MAX_FRAME_BYTES = 1 + 32 + 1 + ENC_BYTES + 464 + TAG_BYTES
 
     internal val SIG_LABEL = ascii("DropNet/sig/3")
     internal val HPKE_LABEL = ascii("DropNet/hpke/3")
@@ -54,18 +54,18 @@ object Sealed {
     fun bodySizes(): List<Int> = BUCKETS.map { ENC_BYTES + it + TAG_BYTES }
 
     /** Seals [text] from [sender] to [recipient] with a fresh HPKE encapsulation. */
-    fun seal(sender: LocalIdentity, recipient: PublicIdentity, id: UUID, created: Long, ttl: Long,
-             hopLimit: Int, text: String): SealedFrame = sealWith(sender, recipient, id, created, ttl, hopLimit, text, null)
+    fun seal(sender: LocalIdentity, recipient: PublicIdentity, created: Long, ttl: Long,
+             hopLimit: Int, text: String): SealedFrame = sealWith(sender, recipient, created, ttl, hopLimit, text, null)
 
     /**
      * TEST-ONLY (module-internal): with [ephemeralIkm] the HPKE ephemeral key is DeriveKeyPair(ikm)
      * so shared vectors are reproducible. Not reachable from the app module.
      */
-    internal fun sealWith(sender: LocalIdentity, recipient: PublicIdentity, id: UUID, created: Long, ttl: Long,
+    internal fun sealWith(sender: LocalIdentity, recipient: PublicIdentity, created: Long, ttl: Long,
                           hopLimit: Int, text: String, ephemeralIkm: ByteArray?): SealedFrame {
         val utf = utf8(text)
         require(utf.size <= MAX_TEXT_BYTES) { "Text exceeds $MAX_TEXT_BYTES UTF-8 bytes" }
-        val frame = SealedFrame(recipient.routingId, id, created, ttl, hopLimit, 0, ByteArray(ENC_BYTES + BUCKETS[0] + TAG_BYTES))
+        val frame = SealedFrame(recipient.routingId, created, ttl, hopLimit, 0, ByteArray(ENC_BYTES + BUCKETS[0] + TAG_BYTES))
         val header = frame.header()
         val inner = ByteBuffer.allocate(INNER_HEADER + utf.size)
             .put(sender.public.routingId).putShort(utf.size.toShort()).put(utf).array()
@@ -244,11 +244,11 @@ class LocalIdentity(edSeed: ByteArray, xPrivate: ByteArray) {
 }
 
 /**
- * DATA v3: 0xD3 | H | src[16] (all zero) | hops u8 | body (enc32 || ciphertext+tag16).
- * H = 0x03 | dst[16] | id[16] | created varint (ms) | ttl varint (ms, 1..7 days) | hopLimit u8 (<=16).
+ * DATA v3: 0xD3 | H | hops u8 | body (enc32 || ciphertext+tag16).
+ * H = 0x03 | dst[16] | created varint (ms) | ttl varint (ms, 1..7 days) | hopLimit u8 (<=16).
  * Body size must be 32 + bucket + 16 for one of [Sealed.BUCKETS].
  */
-class SealedFrame(dst: ByteArray, val id: UUID, val created: Long, val ttl: Long, val hopLimit: Int,
+class SealedFrame(dst: ByteArray, val created: Long, val ttl: Long, val hopLimit: Int,
                   val hops: Int, body: ByteArray) {
     private val dstBytes = dst.copyOf()
     private val bodyBytes = body.copyOf()
@@ -256,17 +256,13 @@ class SealedFrame(dst: ByteArray, val id: UUID, val created: Long, val ttl: Long
     val dst: ByteArray get() = dstBytes.copyOf()
     val body: ByteArray get() = bodyBytes.copyOf()
 
-    fun copy(dst: ByteArray = dstBytes, id: UUID = this.id, created: Long = this.created, ttl: Long = this.ttl,
+    fun copy(dst: ByteArray = dstBytes, created: Long = this.created, ttl: Long = this.ttl,
              hopLimit: Int = this.hopLimit, hops: Int = this.hops, body: ByteArray = bodyBytes) =
-        SealedFrame(dst, id, created, ttl, hopLimit, hops, body)
+        SealedFrame(dst, created, ttl, hopLimit, hops, body)
 
     fun isFor(routingId: ByteArray) = dstBytes.contentEquals(routingId)
 
-    /**
-     * Relay store key: clear id plus SHA-256(H || body) (hops excluded), so an off-path node that
-     * learned the clear id cannot pre-empt the genuine copy with junk under the same id.
-     */
-    fun relayKey(): String = "s:$id:" + Sealed.sha256(header(), bodyBytes).copyOf(16).joinToString("") { "%02x".format(it) }
+    fun relayKey() = "s:$id"
 
     init {
         require(dstBytes.size == 16) { "dst must be 16 bytes" }
@@ -274,6 +270,7 @@ class SealedFrame(dst: ByteArray, val id: UUID, val created: Long, val ttl: Long
         require(hopLimit in 0..Sealed.MAX_HOP_LIMIT && hops in 0..hopLimit) { "Invalid hop bounds" }
         require(bodyBytes.size in Sealed.bodySizes()) { "Invalid sealed body size" }
     }
+    val id: UUID = ByteBuffer.wrap(Sealed.sha256(Sealed.ascii("DropNet/id/3"), header(), bodyBytes)).let { UUID(it.long, it.long) }
     val expires: Long get() = created + ttl
 
     /** Relay admission: not expired, not more than the allowed skew in the future. */
@@ -285,10 +282,9 @@ class SealedFrame(dst: ByteArray, val id: UUID, val created: Long, val ttl: Long
         return copy(hops = hops + 1)
     }
 
-    fun header(): ByteArray = ByteArrayOutputStream(52).apply {
+    fun header(): ByteArray = ByteArrayOutputStream(32).apply {
         write(Sealed.HEADER_VERSION)
         write(dstBytes)
-        write(ByteBuffer.allocate(16).putLong(id.mostSignificantBits).putLong(id.leastSignificantBits).array())
         write(Varint.encode(created))
         write(Varint.encode(ttl))
         write(hopLimit)
@@ -297,7 +293,6 @@ class SealedFrame(dst: ByteArray, val id: UUID, val created: Long, val ttl: Long
     fun encode(): ByteArray = ByteArrayOutputStream(Sealed.MAX_FRAME_BYTES).apply {
         write(Sealed.TAG)
         write(header())
-        write(ByteArray(16))
         write(hops)
         write(bodyBytes)
     }.toByteArray()
@@ -309,20 +304,17 @@ class SealedFrame(dst: ByteArray, val id: UUID, val created: Long, val ttl: Long
         fun isSealed(frame: ByteArray) = frame.isNotEmpty() && (frame[0].toInt() and 255) == Sealed.TAG
 
         fun decode(frame: ByteArray): SealedFrame {
-            require(frame.size in 1 + 36 + 16 + 1 + 1..Sealed.MAX_FRAME_BYTES) { "Invalid sealed length" }
+            require(frame.size in 1 + 20 + 1 + 176..Sealed.MAX_FRAME_BYTES) { "Invalid sealed length" }
             require((frame[0].toInt() and 255) == Sealed.TAG && (frame[1].toInt() and 255) == Sealed.HEADER_VERSION) {
                 "Unsupported sealed header"
             }
             val dst = frame.copyOfRange(2, 18)
-            val ids = ByteBuffer.wrap(frame, 18, 16)
-            val id = UUID(ids.long, ids.long)
-            val (created, a) = Varint.decode(frame, 34)
+            val (created, a) = Varint.decode(frame, 18)
             val (ttl, b) = Varint.decode(frame, a)
-            require(b + 18 <= frame.size) { "Truncated sealed header" }
+            require(b + 2 <= frame.size) { "Truncated sealed header" }
             val hopLimit = frame[b].toInt() and 255
-            for (i in b + 1 until b + 17) require(frame[i].toInt() == 0) { "Sealed src must be zero" }
-            val hops = frame[b + 17].toInt() and 255
-            return SealedFrame(dst, id, created, ttl, hopLimit, hops, frame.copyOfRange(b + 18, frame.size))
+            val hops = frame[b + 1].toInt() and 255
+            return SealedFrame(dst, created, ttl, hopLimit, hops, frame.copyOfRange(b + 2, frame.size))
         }
     }
 }

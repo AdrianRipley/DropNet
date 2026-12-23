@@ -71,6 +71,35 @@ class LimitsTest {
         assertNull(EvictionPolicy.plan(listOf(e("a", 10, size = 900)), e("b", 99, size = 200), 1000, 10))
     }
 
+    @Test fun newNeighbourTakesPlaceFromTheOneHoldingMost() {
+        fun via(id: String, name: String, age: Long = 0) = QueuedEntry(id, false, 50, 1, 100, via = name, age = age)
+        val queue = listOf(via("x1", "x"), via("x2", "x"), via("x3", "x"), via("y1", "y"))
+        assertEquals(listOf("x1"), EvictionPolicy.plan(queue, via("n", "y"), 100000, 4))
+        assertEquals(listOf("x1"), EvictionPolicy.plan(queue, via("n", "z"), 100000, 4))
+        // The one holding most displaces nobody, not even by waiting: only its own oldest copy leaves.
+        assertNull(EvictionPolicy.plan(queue, via("n", "x"), 100000, 4))
+        val stay = AbuseLimits.RELAY_MIN_STAY_MILLIS
+        val old = listOf(via("x1", "x", stay), via("x2", "x", stay + 1), via("x3", "x"), via("y1", "y", 9 * stay))
+        assertEquals(listOf("x2"), EvictionPolicy.plan(old, via("n", "x"), 100000, 4))
+        // Balanced queue: the copy that has been here longest leaves, but only after its minimum stay.
+        val even = listOf(via("a", "a", stay - 1), via("b", "b", 5))
+        assertNull(EvictionPolicy.plan(even, via("n", "c"), 100000, 2))
+        assertEquals(listOf("a"), EvictionPolicy.plan(listOf(via("a", "a", stay), via("b", "b", 5)), via("n", "c"), 100000, 2))
+        assertNull(EvictionPolicy.plan(listOf(e("mine", 1, own = true), via("a", "a")), via("n", "c"), 100000, 2))
+    }
+
+    @Test fun everyNeighbourKeepsAShareOfTheWindow() {
+        val rate = RelayRateLimit(maxPerWindow = 4, windowMillis = 1000, reserved = 2, ceiling = 7)
+        repeat(4) { assertTrue(rate.canStore(0, "flood")); rate.onStored(0, "flood") }
+        assertFalse(rate.canStore(1, "flood"))
+        assertFalse(rate.canStore(1)) // unknown neighbour: common part only
+        repeat(2) { assertTrue(rate.canStore(1, "calm")); rate.onStored(1, "calm") }
+        assertFalse(rate.canStore(1, "calm"))
+        assertTrue(rate.canStore(2, "third")); rate.onStored(2, "third")
+        assertFalse(rate.canStore(2, "fourth")) // absolute ceiling
+        assertTrue(rate.canStore(1000, "flood"))
+    }
+
     @Test fun ownCopiesAreNeverEvicted() {
         assertNull(EvictionPolicy.plan(listOf(e("mine", 1, own = true)), e("flood", 99), 100000, 1))
         assertNull(EvictionPolicy.plan(listOf(e("mine", 1, own = true)), e("mine2", 99, own = true), 100000, 1))
@@ -85,13 +114,21 @@ class LimitsTest {
     }
 
     @Test fun storeDefaultsMatchDocumentedValues() {
-        assertEquals(65536, AbuseLimits.STORE_MAX_BYTES)
+        assertEquals(327680, AbuseLimits.STORE_MAX_BYTES)
+        assertEquals(1024, AbuseLimits.DEDUP_MAX)
+        assertEquals(48L * 3600 * 1000, AbuseLimits.RELAY_MAX_STAY_MILLIS)
+        assertEquals(2L * 3600 * 1000, AbuseLimits.RELAY_MIN_STAY_MILLIS)
+        assertEquals(56, AbuseLimits.ENCOUNTER_MAX_OFFERS)
+        assertEquals(64, AbuseLimits.ENCOUNTER_MAX_SEALED_OPENS)
+        assertEquals(256, AbuseLimits.NODE_MAX_SEALED_OPENS_PER_WINDOW)
+        assertEquals(8, AbuseLimits.NEIGHBOUR_RESERVED_PER_WINDOW)
+        assertEquals(512, AbuseLimits.NODE_STORED_CEILING)
         assertEquals(512, AbuseLimits.STORE_MAX_MESSAGES)
         assertEquals(16, AbuseLimits.MAX_HOP_LIMIT)
         assertEquals(64, AbuseLimits.ENCOUNTER_MAX_DATA)
         assertEquals(32, AbuseLimits.ENCOUNTER_MAX_STORED)
-        // Largest possible queue at the count cap stays within the byte cap's order.
-        assertTrue(AbuseLimits.STORE_MAX_MESSAGES * DataCodec.HEADER_BYTES <= AbuseLimits.STORE_MAX_BYTES)
+        // A queue of the largest copies reaches the count cap before the byte cap.
+        assertTrue(AbuseLimits.STORE_MAX_MESSAGES * maxOf(DataCodec.MAX_BYTES, Sealed.MAX_FRAME_BYTES) <= AbuseLimits.STORE_MAX_BYTES)
     }
 
     @Test fun encounterBudget() {

@@ -32,6 +32,34 @@ object Participation {
     var identityError: String? = null
         private set
 
+    var identityLost = false
+        private set
+    var screenVisible = false
+
+    private fun prefs(context: Context) = context.getSharedPreferences("node", Context.MODE_PRIVATE)
+    fun autostart(context: Context) = prefs(context).getBoolean("autostart", false)
+    fun setAutostart(context: Context, enabled: Boolean) = prefs(context).edit().putBoolean("autostart", enabled).apply()
+    fun backgroundWanted(context: Context) = prefs(context).getBoolean("backgroundWanted", false)
+    fun setBackgroundWanted(context: Context, enabled: Boolean) = prefs(context).edit().putBoolean("backgroundWanted", enabled).apply()
+
+    fun replaceLostIdentity(context: Context): Boolean {
+        if (!identityLost) return false
+        try {
+            IdentityStore.loadOrCreate(context, replaceLost = true)
+        } catch (e: Exception) {
+            identityError = e.message
+            return false
+        }
+        node?.let { (store, transport) ->
+            transport.stop()
+            database.execute { store.close() }
+        }
+        node = null
+        identityLost = false
+        identityError = null
+        return true
+    }
+
     fun store(context: Context): NodeStore = open(context).first
     fun transport(context: Context): BleTransport = open(context).second
 
@@ -47,9 +75,10 @@ object Participation {
         // A Keystore failure disables sealed messaging (relay of sealed copies continues); it never
         // silently creates a replacement identity over an unreadable one.
         val keys = runCatching { IdentityStore.loadOrCreate(app) }
-        identityError = keys.exceptionOrNull()?.let { "${it.javaClass.simpleName}: ${it.message}" }
+        identityLost = keys.exceptionOrNull() is IdentityStore.Lost
+        identityError = keys.exceptionOrNull()?.let { it.message ?: "Identità illeggibile" }
         val store = NodeStore(app, "dropnet.sqlite", identity, identity = keys.getOrNull())
-        val transport = BleTransport(app, store) { message ->
+        val transport = BleTransport(app, store, { if (!screenVisible) ParticipationService.notifyDelivered(app) }) { message ->
             main.post { listeners.toList().forEach { it(message) } }
         }
         (store to transport).also { node = it }

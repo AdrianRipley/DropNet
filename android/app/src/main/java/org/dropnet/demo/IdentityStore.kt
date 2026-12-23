@@ -26,15 +26,37 @@ object IdentityStore {
     private val MAGIC = byteArrayOf('D'.code.toByte(), 'N'.code.toByte(), 'I'.code.toByte(), 1)
     private val AAD = "DropNet/identity/1".toByteArray(Charsets.US_ASCII)
 
-    fun loadOrCreate(context: Context): LocalIdentity {
+    class Lost : IllegalStateException("Le chiavi dell’identità non sono più disponibili su questo telefono. Puoi creare una nuova identità e farla verificare ai contatti.")
+
+    @Synchronized
+    fun loadOrCreate(context: Context, replaceLost: Boolean = false): LocalIdentity {
+        val prefs = context.getSharedPreferences("node", Context.MODE_PRIVATE)
+        val recorded = prefs.getString("identityFingerprint", null)
+        fun record(identity: LocalIdentity): LocalIdentity {
+            val fingerprint = identity.public.fingerprint.joinToString("") { "%02x".format(it) }
+            if (recorded != fingerprint) {
+                check(recorded == null || replaceLost) { "L’impronta dell’identità è diversa da quella salvata" }
+                check(prefs.edit().putString("identityFingerprint", fingerprint).commit()) { "Impossibile salvare l’impronta" }
+            }
+            return identity
+        }
         val file = File(context.noBackupFilesDir, FILE)
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        if (file.exists()) {
+        // Without its wrapping key the file can never be opened again: same as a missing file. Checked again
+        // when the user confirms, so a Keystore that was only temporarily unavailable replaces nothing.
+        val readable = file.exists() && keyStore.containsAlias(ALIAS)
+        if (replaceLost) {
+            check(!readable) { "L’identità non risulta persa" }
+            // Forgotten first: if this stops halfway, the old fingerprint must not refuse the new identity.
+            check(prefs.edit().remove("identityFingerprint").commit()) { "Impossibile aggiornare l’impronta" }
+        } else if (!readable && (file.exists() || recorded != null)) throw Lost()
+        if (readable) {
             val key = keyStore.getKey(ALIAS, null) as? SecretKey
                 ?: throw IllegalStateException("Chiave di cifratura dell'identità assente")
-            return unwrap(key, file.readBytes())
+            return record(unwrap(key, file.readBytes()))
         }
-        val key = (keyStore.getKey(ALIAS, null) as? SecretKey) ?: generateKey()
+        // A new key cannot open the old file: left there, it would look readable if saving the new one failed.
+        val key = (keyStore.getKey(ALIAS, null) as? SecretKey) ?: generateKey().also { file.delete() }
         val identity = LocalIdentity.generate()
         val secret = identity.export()
         try {
@@ -50,9 +72,14 @@ object IdentityStore {
                 out.fd.sync()
             }
             check(tmp.renameTo(file)) { "Salvataggio identità non riuscito" }
+            // Best effort: the identity is already saved, so a file system that cannot sync a directory must not disable it.
+            runCatching {
+                val directory = android.system.Os.open(context.noBackupFilesDir.path, android.system.OsConstants.O_RDONLY, 0)
+                try { android.system.Os.fsync(directory) } finally { android.system.Os.close(directory) }
+            }
         } finally { secret.fill(0) }
         // Read back once so a broken Keystore is detected now, not on first receive.
-        return unwrap(key, file.readBytes()).also { check(it.public == identity.public) }
+        return record(unwrap(key, file.readBytes()).also { check(it.public == identity.public) })
     }
 
     private fun unwrap(key: SecretKey, blob: ByteArray): LocalIdentity {

@@ -2,19 +2,19 @@
 """Wire v3 "sealed" messages, byte-compatible with android/core Sealed.kt.
 
 Reference/interop implementation only: the simulator campaign never imports it.
-Requires the `cryptography` package with HPKE support (>= 46; tested with 51.0.1),
+Requires the `cryptography` package with HPKE support (>= 47; tested with 51.0.1),
 which provides RFC 9180 Base mode via OpenSSL. No primitive is implemented here.
 UNAUDITED. See docs/SECURITY_DESIGN.md and SPEC.md (wire v3).
 
-DATA v3: 0xD3 | H | src[16]=0 | hops u8 | body (enc32 || ciphertext || tag16)
-H      = 0x03 | dst[16] | id[16] | created varint (ms) | ttl varint (ms, 1..7 days)
+DATA v3: 0xD3 | H | hops u8 | body (enc32 || ciphertext || tag16)
+H      = 0x03 | dst[16] | created varint (ms) | ttl varint (ms, 1..7 days)
          | hopLimit u8 (<= 16)
 M      = senderRoutingID[16] | utf8Len u16be | UTF-8
 sig    = Ed25519("DropNet/sig/3" || H || recipientF || M)
 plain  = M || sig || zero padding to the smallest of 128/256/464 bytes
 body   = HPKE Base seal(pkR=recipient X25519, info="DropNet/hpke/3" || H, aad=b"")
 """
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 import base64
 import hashlib
 import uuid
@@ -39,7 +39,7 @@ MAX_TTL_MILLIS = 7 * 24 * 3600 * 1000
 MAX_HOP_LIMIT = 16
 FUTURE_SKEW_MILLIS = 5 * 60 * 1000
 REPLAY_GRACE_MILLIS = 5 * 60 * 1000
-MAX_FRAME_BYTES = 1 + 52 + 16 + 1 + ENC_BYTES + BUCKETS[-1] + TAG_BYTES
+MAX_FRAME_BYTES = 1 + 32 + 1 + ENC_BYTES + BUCKETS[-1] + TAG_BYTES
 BODY_SIZES = tuple(ENC_BYTES + b + TAG_BYTES for b in BUCKETS)
 SIG_LABEL = b'DropNet/sig/3'
 HPKE_LABEL = b'DropNet/hpke/3'
@@ -121,7 +121,7 @@ class LocalIdentity:
 @dataclass(frozen=True)
 class SealedFrame:
     dst: bytes
-    id: uuid.UUID
+    id: uuid.UUID = field(init=False)
     created: int
     ttl: int
     hop_limit: int
@@ -129,6 +129,8 @@ class SealedFrame:
     body: bytes
 
     def __post_init__(self):
+        object.__setattr__(self, 'dst', bytes(self.dst))
+        object.__setattr__(self, 'body', bytes(self.body))
         if len(self.dst) != 16:
             raise ValueError('dst must be 16 bytes')
         if not (0 <= self.created and 1 <= self.ttl <= MAX_TTL_MILLIS and self.created + self.ttl < 2**63):
@@ -138,43 +140,44 @@ class SealedFrame:
         if len(self.body) not in BODY_SIZES:
             raise ValueError('invalid sealed body size')
 
+        digest = hashlib.sha256(b'DropNet/id/3' + self.header() + self.body).digest()
+        object.__setattr__(self, 'id', uuid.UUID(bytes=digest[:16]))
+
     @property
     def expires(self):
         return self.created + self.ttl
 
     def header(self):
-        return (bytes([HEADER_VERSION]) + self.dst + self.id.bytes + encode_varint(self.created)
+        return (bytes([HEADER_VERSION]) + self.dst + encode_varint(self.created)
                 + encode_varint(self.ttl) + bytes([self.hop_limit]))
 
     def encode(self):
-        return bytes([TAG]) + self.header() + bytes(16) + bytes([self.hops]) + self.body
+        return bytes([TAG]) + self.header() + bytes([self.hops]) + self.body
 
 
 def decode_frame(frame):
-    if not isinstance(frame, bytes) or not 1 + 36 + 16 + 1 + 1 <= len(frame) <= MAX_FRAME_BYTES:
+    if not isinstance(frame, bytes) or not 1 + 20 + 1 + BODY_SIZES[0] <= len(frame) <= MAX_FRAME_BYTES:
         raise ValueError('invalid sealed length')
     if frame[0] != TAG or frame[1] != HEADER_VERSION:
         raise ValueError('unsupported sealed header')
-    created, a = decode_varint(frame, 34)
+    created, a = decode_varint(frame, 18)
     ttl, b = decode_varint(frame, a)
-    if b + 18 > len(frame):
+    if b + 2 > len(frame):
         raise ValueError('truncated sealed header')
-    if any(frame[b + 1:b + 17]):
-        raise ValueError('sealed src must be zero')
-    return SealedFrame(frame[2:18], uuid.UUID(bytes=frame[18:34]), created, ttl, frame[b], frame[b + 17],
-                       frame[b + 18:])
+    return SealedFrame(frame[2:18], created, ttl, frame[b], frame[b + 1],
+                       frame[b + 2:])
 
 
 def _signed(header, recipient_f, inner):
     return SIG_LABEL + header + recipient_f + inner
 
 
-def seal(sender, recipient, msg_id, created, ttl, hop_limit, text):
+def seal(sender, recipient, created, ttl, hop_limit, text):
     """Fresh HPKE encapsulation per call (the library offers no ephemeral-key hook)."""
     utf = text.encode('utf-8')
     if len(utf) > MAX_TEXT_BYTES:
         raise ValueError('text too long')
-    frame = SealedFrame(recipient.routing_id, msg_id, created, ttl, hop_limit, 0, bytes(BODY_SIZES[0]))
+    frame = SealedFrame(recipient.routing_id, created, ttl, hop_limit, 0, bytes(BODY_SIZES[0]))
     header = frame.header()
     inner = sender.public.routing_id + len(utf).to_bytes(2, 'big') + utf
     sig = sender.sign(_signed(header, recipient.fingerprint, inner))

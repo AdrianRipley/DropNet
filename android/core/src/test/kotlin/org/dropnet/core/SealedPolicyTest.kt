@@ -6,7 +6,7 @@ import org.junit.Test
 import java.security.MessageDigest
 import java.util.UUID
 
-/** Second review (2026-12-16): clock mark, replay, relay copy cap, plaintext block, contacts, open budget. */
+/** Second review (2026-12-16): clock mark, replay, relay identity, plaintext block, contacts, open budget. */
 class SealedPolicyTest {
     private fun key(label: String) = MessageDigest.getInstance("SHA-256").digest("DropNet test vector $label".toByteArray())
     private val alice = LocalIdentity(key("alice ed"), key("alice x"))
@@ -42,14 +42,14 @@ class SealedPolicyTest {
         assertTrue(reading.glitch)
         assertEquals(now, reading.now)
         mark = reading.mark
-        val frame = Sealed.seal(alice, me.public, UUID.randomUUID(), now, hour, 8, "dopo il salto").forwarded(now)
+        val frame = Sealed.seal(alice, me.public, now, hour, 8, "dopo il salto").forwarded(now)
         val opened = SealedReceive.receive(frame, me, SealedClock.read(mark, now + 1).now, { alice.public }, MemoryLog())
         assertTrue(opened is SealedReceive.Outcome.Delivered)
     }
 
     @Test fun replayRecordsOutliveBoundedForwardJump() {
         val log = MemoryLog()
-        val frame = Sealed.seal(alice, bob.public, UUID.randomUUID(), now, hour, 8, "x").forwarded(now)
+        val frame = Sealed.seal(alice, bob.public, now, hour, 8, "x").forwarded(now)
         assertTrue(SealedReceive.receive(frame, bob, now, { alice.public }, log) is SealedReceive.Outcome.Delivered)
         // Clock jumps forward 20 h (below the bound) and prunes, then returns: the record must remain.
         log.prune(now + 20 * hour)
@@ -65,7 +65,7 @@ class SealedPolicyTest {
 
     @Test fun replayRejectedAfterFirstDelivery() {
         val log = MemoryLog()
-        val frame = Sealed.seal(alice, bob.public, UUID.randomUUID(), now, hour, 8, "ciao").forwarded(now)
+        val frame = Sealed.seal(alice, bob.public, now, hour, 8, "ciao").forwarded(now)
         val first = SealedReceive.receive(frame, bob, now, { alice.public }, log)
         assertEquals("ciao", (first as SealedReceive.Outcome.Delivered).opened.text)
         assertEquals(frame.expires + Sealed.REPLAY_GRACE_MILLIS, log.rows.values.single())
@@ -74,27 +74,20 @@ class SealedPolicyTest {
         assertSame(SealedReceive.Outcome.Duplicate, SealedReceive.receive(frame.forwarded(now), bob, now + 2, { alice.public }, log))
         assertEquals(1, log.rows.size)
         // Rejections never reserve a replay row.
-        val spam = Sealed.seal(mallory, bob.public, UUID.randomUUID(), now, hour, 8, "spam")
+        val spam = Sealed.seal(mallory, bob.public, now, hour, 8, "spam")
         val r = SealedReceive.receive(spam, bob, now, { rid -> if (rid.contentEquals(alice.public.routingId)) alice.public else null }, log)
         assertEquals(Sealed.Reason.UNKNOWN_SENDER, (r as SealedReceive.Outcome.Rejected).reason)
         assertEquals(1, log.rows.size)
     }
 
-    // ------------------------------------------------------------ relay copy cap
+    // ------------------------------------------------------------ relay identity
 
-    @Test fun relayCopiesPerIdAreCapped() {
-        val frame = Sealed.seal(alice, bob.public, UUID.randomUUID(), now, hour, 8, "x")
+    @Test fun distinctCopiesHaveDistinctIds() {
+        val frame = Sealed.seal(alice, bob.public, now, hour, 8, "x")
         val junk1 = frame.copy(body = ByteArray(frame.body.size))
         val junk2 = frame.copy(body = ByteArray(frame.body.size) { 1 })
-        val other = Sealed.seal(alice, bob.public, UUID.randomUUID(), now, hour, 8, "y")
-        val stored = mutableListOf(other.relayKey())
-        assertTrue(SealedRelayPolicy.mayStore(junk1, stored)); stored += junk1.relayKey()
-        // The genuine copy still fits after one junk copy with the same clear id.
-        assertTrue(SealedRelayPolicy.mayStore(frame, stored)); stored += frame.relayKey()
-        assertEquals(AbuseLimits.SEALED_COPIES_PER_ID, 2)
-        assertFalse(SealedRelayPolicy.mayStore(junk2, stored))
-        // An identical copy is left to dedup (reported as duplicate, not refused here).
-        assertTrue(SealedRelayPolicy.mayStore(frame.forwarded(now), stored))
+        assertEquals(3, setOf(frame.id, junk1.id, junk2.id).size)
+        assertEquals(frame.relayKey(), frame.forwarded(now).relayKey())
     }
 
     // ------------------------------------------------------------ plaintext block
