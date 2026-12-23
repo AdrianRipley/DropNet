@@ -37,32 +37,8 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
             'platforms;android-36.1' 'build-tools;36.1.0' 'platform-tools'
 
-      - name: Run JVM tests and build both debug APKs
-        run: sh gradlew --no-daemon :core:test :app:assembleDebug :app:assembleDebugAndroidTest
-
-      # The hosted runner is disposable. This is the action's documented KVM setup.
-      - name: Enable emulator acceleration
-        working-directory: .
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-
-      - name: Run native SQLite and codec relay test on API 35
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2 (peeled commit)
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          working-directory: android
-          disable-animations: true
-          emulator-boot-timeout: 600
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: |
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-            mkdir -p build/reports/relay
-            bash --noprofile --norc -eo pipefail -c 'timeout 120 adb shell am instrument -w -r org.dropnet.demo.test/org.dropnet.demo.SelfTestInstrumentation | tee build/reports/relay/instrumentation.txt; tr -d "\r" < build/reports/relay/instrumentation.txt | grep -Fx "INSTRUMENTATION_RESULT: dropnet_status=passed"'
+      - name: Run JVM tests and lint, build debug, test and release APKs
+        run: sh gradlew --no-daemon :core:test :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:lintDebug
 
       - name: Upload APKs and test evidence
         if: always()
@@ -76,7 +52,51 @@ jobs:
             android/app/build/outputs/apk/androidTest/debug/*.apk
             android/core/build/test-results/test/
             android/core/build/reports/tests/test/
-            android/build/reports/relay/
 
-# Emulator success validates native SQLite/codec behavior, not physical BLE,
+  emulator:
+    needs: android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [29, 35]
+    steps:
+      - name: Download built APKs
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: dropnet-android-debug-and-tests
+          path: android
+      # The hosted runner is disposable. This is the action's documented KVM setup.
+      - name: Enable emulator acceleration
+        working-directory: .
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run native SQLite, codec, Keystore and screen test on API ${{ matrix.api }}
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2 (peeled commit)
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          working-directory: android
+          disable-animations: true
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: |
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            mkdir -p build/reports/relay
+            bash --noprofile --norc -eo pipefail -c 'timeout 120 adb shell am instrument -w -r -e disposable true org.dropnet.demo.test/org.dropnet.demo.SelfTestInstrumentation | tee build/reports/relay/instrumentation.txt; tr -d "\r" < build/reports/relay/instrumentation.txt | grep -Fx "INSTRUMENTATION_RESULT: dropnet_status=passed"'
+
+      - name: Upload instrumentation result
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: relay-api-${{ matrix.api }}
+          path: android/build/reports/relay/
+
+# Emulator success validates native SQLite, codec and Keystore behavior, not physical BLE,
 # Android background reliability, radio range, power consumption or security.
