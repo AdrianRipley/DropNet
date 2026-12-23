@@ -21,7 +21,7 @@ class SqlTest {
     private val tables = setOf("meta", "envelope", "receipt", "due", "delivered", "contact", "message", "receive_key", "met", "sqlite_master")
     private val names = tables + ("envelope_held envelope_opened message_contact name value id raw expires own via arrived opened held had " +
         "release_at until sender commitment ed x state pending_ed pending_x receive_last mine body created received secret taken unread " +
-        "unsupported public last_hour due_seen time differs type").split(" ")
+        "unsupported public last_hour due_seen time differs type seen").split(" ")
     private val token = Regex("""'[^']*'|[A-Za-z_][A-Za-z_0-9]*|[0-9]+|<=|>=|[(),=<>+*?]|\s+""")
 
     /** Null if SQLite 3.18 on Android runs [sql] and it cannot return rows without bound; otherwise what is wrong. */

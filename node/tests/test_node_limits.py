@@ -203,6 +203,18 @@ class LimitsTest(unittest.TestCase):
         result, contact = b.add_contact('STRASSE', a.me.code(), True)
         self.assertEqual((AddResult.UNCHANGED, ContactState.VERIFIED, to_a, 'Straße'),
                          (result, contact.state, contact.id, contact.name))
+
+    def test_names_keep_nothing_that_nobody_sees(self):
+        a, b, c = self.node('a'), self.node('b'), self.node('c')
+        self.assertEqual('Anna', b.add_contact('\u202e\u200bAn\u00adna\ufeff ', a.me.code(), True)[1].name)
+        to_c = b.add_contact('Else', c.me.code(), True)[1].id
+        for name in ('An\u200bna', 'An\u200dna', '\u2066anna\u2069', 'ANNA\u200e'):
+            self.assertEqual(AddResult.NAME_TAKEN, b.rename(to_c, name), ascii(name))
+        for name in ('\u200b', '\u202e\u2066 \ufeff', 'x' * 41):
+            self.assertEqual(AddResult.INVALID_NAME, b.rename(to_c, name), ascii(name))
+        # Joiners belong to the spelling of some languages.
+        self.assertEqual(AddResult.REPLACED, b.rename(to_c, 'نامه\u200cها'))
+        self.assertIn('نامه\u200cها', [contact.name for contact in b.contacts()])
         a.send(a.add_contact('b', b.me.code(), True)[1].id, 'hello')
         with patch('dropnet_node.node.secrets.randbelow', return_value=12345) as random_delay:
             exchange(a, b)

@@ -5,6 +5,38 @@ import XCTest
 final class LimitTests: XCTestCase {
     let time = Time()
 
+    func testOffersShuffleAllAvailableItemsBeforeApplyingRoom() throws {
+        let n = try time.node(LocalIdentity()), peer = try n.add(time.node(LocalIdentity()))
+        XCTAssertEqual(try n.send(contact:peer,text:"mine",days:1),.saved)
+        let own = try XCTUnwrap(n.db.rows("SELECT id FROM inventory WHERE own=1").first?.bytes("id"))
+        let relay = try pseudo(1).0
+        XCTAssertEqual(try n.importFile(writeFile([relay])).stored,1)
+        n.shuffle = { ids in
+            XCTAssertEqual(ids,[own,relay.id])
+            return ids.reversed()
+        }
+        XCTAssertEqual(try n.choose([own,relay.id],1),[relay.id])
+        XCTAssertEqual(try n.choose([own,relay.id],2),[relay.id,own])
+    }
+
+    func testWithdrawalsDoNotCountAsRefusals() throws {
+        let source = Memory(), target = Memory()
+        for index in 1...8 { _ = try source.learn(pseudo(Int64(index)).0) }
+        let sender = source.engine(true), receiver = target.engine(false)
+        receiver.receive(try XCTUnwrap(sender.poll(0)),0)
+        while let f = receiver.poll(0) { sender.receive(f,0) }
+        receiver.receive(try XCTUnwrap(sender.poll(0)),0)
+        sender.receive(try XCTUnwrap(receiver.poll(0)),0)
+        // Memory chooses in byte order. Withdraw the whole queued window before the first DATA.
+        let ids = source.items.keys.sorted { $0.lexicographicallyPrecedes($1) }
+        for id in ids.prefix(4) { source.items[id] = nil }
+        var sent: [Data] = []
+        while let frame = sender.poll(0) {
+            if case .envelope(let item) = try Frame.decode(frame) { sent.append(item.id) }
+        }
+        XCTAssertEqual(sent,Array(ids.suffix(4)))
+    }
+
     func testListClockCutAndMultiFrameMissing() throws {
         func listing(_ count: Int, limit: Int = 10240) throws -> Encounter {
             let entries = (0..<count).map { Entry(id:Data(repeating:0,count:12)+be(Int64($0)),tag:212,expires:494001) }

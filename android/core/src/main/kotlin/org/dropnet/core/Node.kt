@@ -76,8 +76,8 @@ class Node(db: Db, private val identity: LocalIdentity?, vault: KeyVault, wall: 
         return db.query(Sql.MESSAGES, contact, limit.coerceIn(0, MESSAGES_AT_ONCE)) { Stored(it, now).message }.reversed()
     }
 
-    override fun markRead(contact: Long) {
-        if (db.exec(Sql.MARK_READ, contact) > 0) changed(Change.OTHER)
+    override fun markRead(contact: Long, last: Long) {
+        if (db.exec(Sql.MARK_READ, contact, last) > 0) changed(Change.OTHER)
     }
 
     override fun send(contact: Long, text: String, days: Int): SendResult {
@@ -318,12 +318,14 @@ class Node(db: Db, private val identity: LocalIdentity?, vault: KeyVault, wall: 
                 val gone = hold.expire(hour)
                 inbox.forget(now)
                 inbox.rotate(now)
+                inbox.again()
                 swept = hour
                 if (gone) changed(Change.OTHER)
-            }
+            } else if (!inbox.complete) inbox.rotate(now)
             inbox.release(now)
             if (inbox.unopened) inbox.resume()
             inbox.nextRelease()?.let { next = minOf(next, it) }
+            if (!inbox.complete) next = minOf(next, now + RETRY_MILLIS)
             if (inbox.unopened) next = now
         } catch (_: Exception) {
             // A write that failed is not tried again at once.

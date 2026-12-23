@@ -29,10 +29,14 @@ extension Core {
     private func rotate(_ hour: Int64) throws {
         // Confirm against the actual device clock too, even if the high-water mark is ahead.
         let observed = max(0,wall())
-        for row in try db.rows("SELECT * FROM weekly") {
-            let last = try row.int("last"), name = try row.string("name")
-            guard (0...Int64(UInt32.max)).contains(last), UUID(uuidString: name) != nil else {
-                throw StoreError.invalidDatabase
+        for row in try db.rows("SELECT * FROM weekly", tolerateInvalidFields:true) {
+            let last = try row.int("last")
+            guard (0...Int64(UInt32.max)).contains(last),
+                  let name = try? row.string("name"), UUID(uuidString: name) != nil,
+                  row.isNull("seen") || (try? row.int("seen")) != nil,
+                  let secret = try vault.load(name:name), secret.count == 32 else {
+                try write("DELETE FROM weekly WHERE last=?", [last])
+                continue
             }
             if min(hour,observed/hourMS) <= last+192 {
                 if !row.isNull("seen") { try write("UPDATE weekly SET seen=NULL WHERE last=?", [last]) }
@@ -46,23 +50,61 @@ extension Core {
         _ = try weekly(hour)
     }
 
-    func retry(unknown: Bool) throws {
+    func enqueue(_ items: [Arrival]) {
+        for arrival in items {
+            // During a persistent failure, stored items are recoverable from disk and refusals can be offered again.
+            if deferred.count < 512 { deferred.append(arrival) }
+            else { refused.removeAll { $0 == arrival.item.id } }
+        }
+    }
+
+    func drain(time: Int64, all: Bool) throws {
+        var waiting: [Arrival] = []
+        var ready: [Arrival] = []
+        for arrival in deferred {
+            if all || arrival.time < time-30000 { ready.append(arrival) }
+            else { waiting.append(arrival) }
+        }
+        deferred = waiting
+        while !ready.isEmpty {
+            let batch = Array(ready.prefix(16))
+            do { try consider(batch,time:time) }
+            catch {
+                deferred = ready + deferred
+                throw error
+            }
+            ready.removeFirst(batch.count)
+        }
+    }
+
+    func retry(unknown: Bool, before: Int64 = Int64.max) throws {
         if unknown { refused.removeAll() }
         guard identity != nil else { return }
         let time = now()
         let rows = try db.rows("""
             SELECT rowid,id,tag,expires,raw,arrival FROM inventory WHERE own=0 AND raw IS NOT NULL AND tag=212
-            AND (opening=0 OR opening=?) AND expires>? AND expires<=? ORDER BY arrival,rowid
-            """, [unknown ? 2 : 0,time/hourMS,time/hourMS+192])
+            AND (opening=0 OR opening=?) AND expires>? AND expires<=? AND arrival<? ORDER BY arrival,rowid
+            """, [unknown ? 2 : 0,time/hourMS,time/hourMS+192,before])
         guard !rows.isEmpty else { return }
         let items: [Arrival] = try rows.compactMap { row in
             guard let item = try checked(row) else { return nil }
             return try Arrival(item:item,time:row.int("arrival"))
         }
-        try consider(items,time:time)
+        for start in stride(from:0,to:items.count,by:16) {
+            try consider(Array(items[start..<min(start+16,items.count)]),time:time)
+        }
     }
 
     func consider(_ items: [Arrival], time: Int64) throws {
+        do { try openBatch(items,time:time) }
+        catch {
+            let ids = Set(items.map { $0.item.id })
+            refused.removeAll { ids.contains($0) }
+            throw error
+        }
+    }
+
+    private func openBatch(_ items: [Arrival], time: Int64) throws {
         guard let identity else { return }
         var verified: [Data:Contact] = [:]
         for c in try contacts() where c.state == .verified { verified[c.key.id] = c }
@@ -138,25 +180,32 @@ extension Core {
         try expire(hour)
         if identity != nil {
             try rotate(hour)
+            try drain(time:time, all:budget.links == 0)
             if budget.links == 0 { try retry(unknown: false) }
-            for row in try db.rows("SELECT rowid,* FROM due WHERE release<=?", [time]) {
-                guard let item = try? Item(row.bytes("raw")), item.isReceipt, (try? row.bytes("id")) == item.id else {
-                    try write("DELETE FROM due WHERE rowid=?", [row.int("rowid")])
-                    continue
+            else { try retry(unknown:false, before:time-30000) }
+            while true {
+                let rows = try db.rows("SELECT rowid,* FROM due WHERE release<=? ORDER BY release LIMIT 16", [time])
+                if rows.isEmpty { break }
+                for row in rows {
+                    guard let item = try? Item(row.bytes("raw")), item.isReceipt, (try? row.bytes("id")) == item.id else {
+                        try write("DELETE FROM due WHERE rowid=?", [row.int("rowid")])
+                        continue
+                    }
+                    let released = try change {
+                        try write("DELETE FROM due WHERE id=?", [item.id])
+                        guard receipts, live(item.expires,hour), try replace(item,time) else { return false }
+                        try increment("receipts_released")
+                        return true
+                    }
+                    if released { onChange?(.offer) }
                 }
-                let released = try change {
-                    try write("DELETE FROM due WHERE id=?", [item.id])
-                    guard receipts, live(item.expires,hour), try replace(item,time) else { return false }
-                    try increment("receipts_released")
-                    return true
-                }
-                if released { onChange?(.offer) }
             }
         }
         if elapsed() - statistics.lastFlush >= 60000 { try flushStatistics() }
         let next = min((hour+1)*hourMS,min(max(0,wall()), (1 << 48)-1)+hourMS)
         guard identity != nil else { return next }
         let due = try db.count("SELECT coalesce(min(release),?) n FROM due", [next])
-        return min(next,due)
+        let opening = deferred.map { $0.time+30001 }.min() ?? next
+        return min(min(next,due),opening)
     }
 }

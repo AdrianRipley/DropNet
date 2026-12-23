@@ -103,8 +103,8 @@
     <string name="state_expired">Scaduto</string>
     <string name="state_cancelled">Annullato</string>
     <string name="meaning_received">Questo messaggio è stato scritto per te. I telefoni che l’hanno portato non potevano leggerlo.</string>
-    <string name="meaning_waiting">Nessun altro telefono l’ha ancora preso. Parte al primo incontro.</string>
-    <string name="meaning_travelling">Almeno un altro telefono lo sta portando. Non vuol dire che sia arrivato.</string>
+    <string name="meaning_waiting">Nessun altro telefono l’ha ancora preso. Verrà offerto ai prossimi incontri.</string>
+    <string name="meaning_travelling">Almeno un altro telefono l’ha preso. Non vuol dire che sia arrivato.</string>
     <string name="meaning_delivered">È arrivato sul dispositivo dell’altra persona. Non vuol dire che sia stato letto.</string>
     <string name="meaning_expired">Il tempo è finito e non è tornata nessuna conferma. Potrebbe essere arrivato lo stesso.</string>
     <string name="meaning_cancelled">Chiede ai dispositivi che lo trasportano di scartarlo. Può essere già arrivato.</string>
@@ -194,6 +194,7 @@
     <string name="add_apart_text">Copia il codice ricevuto in un’altra app e incollalo qui. Prima di scrivere confronterete un numero.</string>
     <string name="paste">Incolla il codice</string>
     <string name="paste_empty">Non c’è nessun testo copiato da incollare.</string>
+    <string name="paste_several">Nel testo copiato c’è più di un codice. Copia solo quello che vuoi aggiungere.</string>
     <string name="code_scanned">Codice letto dalla fotocamera</string>
     <string name="code_received">Codice ricevuto. Prima di scrivere andrà verificato.</string>
     <string name="add_other_code">Usa un altro codice</string>
@@ -205,7 +206,7 @@
     <string name="same_name_text">Questo codice è diverso da quello di %s. Se è la stessa persona con un telefono nuovo, il nuovo codice andrà verificato. Se è un’altra persona, scegli un altro nome.</string>
     <string name="same_name_yes">È la stessa persona</string>
     <string name="same_name_no">Cambio il nome</string>
-    <string name="added_verified">%1$s ora è tra i contatti verificati. Per ricevere i tuoi messaggi, %1$s deve scansionare anche il tuo codice.</string>
+    <string name="added_verified">%1$s ora è tra i contatti verificati. Per ricevere i tuoi messaggi, %1$s deve aggiungere e verificare anche te.</string>
     <string name="added_pending">%1$s ora è tra i contatti. Prima di scrivere, confrontate il numero di sicurezza.</string>
     <string name="added_unchanged">Avevi già questo codice di %1$s, ed è verificato.</string>
     <string name="added_still_pending">Avevi già questo codice di %1$s. È ancora da verificare.</string>
@@ -267,7 +268,7 @@
     <string name="export_detail">Copia in un file .dropnet tutte le buste di questo telefono</string>
     <string name="more_title">Impostazioni e informazioni</string>
     <string name="receipts">Conferme di consegna</string>
-    <string name="receipts_detail">Quando un messaggio per te arriva qui, chi l’ha scritto lo viene a sapere. Se le spegni, chi ti scrive vede solo “In viaggio” e poi “Scaduto”.</string>
+    <string name="receipts_detail">Quando un messaggio per te arriva qui, una conferma parte verso chi l’ha scritto. Se le spegni, chi ti scrive vede solo “In viaggio” e poi “Scaduto”.</string>
     <string name="share_app">Passa l’app a qualcuno</string>
     <string name="share_app_detail">A un telefono vicino, senza Internet</string>
     <string name="how_detail">Come viaggiano i messaggi e cosa vogliono dire gli stati</string>

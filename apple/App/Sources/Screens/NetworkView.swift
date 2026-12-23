@@ -23,7 +23,7 @@ struct NetworkView: View {
         Form {
             warnings
             Section {
-                Toggle("Take part", isOn: Binding { node.participating } set: { node.participate($0) })
+                Toggle("Take part in the network", isOn: Binding { node.participating } set: { node.participate($0) })
                     .accessibilityIdentifier("participate")
                 if node.participating {
                     LabeledContent("Bluetooth") { node.bluetooth.label }
@@ -98,7 +98,7 @@ struct NetworkView: View {
         case .lost:
             Section {
                 Label("The keys of this device are gone", systemImage: "lock.slash").font(.headline)
-                Text("You can still carry messages of others. To write and receive, new keys are needed.")
+                Text("You can still carry other people's messages. To write and receive, new keys are needed.")
                 Button("Make new keys…") { replaces = true }
             }
         case .unreadable:
@@ -124,7 +124,7 @@ struct NetworkView: View {
 
     @ViewBuilder private var networkLabel: some View {
         #if os(iOS)
-        if node.network == .off { Label("Only while the app is open", systemImage: "moon") } else { node.network.label }
+        if node.network == .off { Sign("Only while the app is open", systemImage: "moon") } else { node.network.label }
         #else
         node.network.label
         #endif
@@ -182,17 +182,32 @@ struct NetworkView: View {
     }
 }
 
+/// A picture and a few words at the end of a row. A `Label` there makes the row as high as if every letter had its line.
+private struct Sign: View {
+    private let words: LocalizedStringKey
+    private let image: String
+
+    init(_ words: LocalizedStringKey, systemImage: String) { self.words = words; image = systemImage }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: image).foregroundStyle(.tint).accessibilityHidden(true)
+            Text(words).multilineTextAlignment(.trailing)
+        }
+    }
+}
+
 extension LinkState {
-    var label: some View {
+    @ViewBuilder var label: some View {
         switch self {
-        case .off: return Label("Off", systemImage: "circle")
-        case .starting: return Label("Starting", systemImage: "circle.dotted")
-        case .on: return Label("Working", systemImage: "checkmark.circle")
-        case .lookingOnly: return Label("Finds others, but cannot be found", systemImage: "circle.lefthalf.filled")
-        case .poweredOff: return Label("Bluetooth is switched off", systemImage: "xmark.circle")
-        case .denied: return Label("Not allowed in the settings of the system", systemImage: "hand.raised")
-        case .unsupported: return Label("Not available on this device", systemImage: "xmark.circle")
-        case .failed: return Label("Not working now, trying again", systemImage: "exclamationmark.triangle")
+        case .off: Sign("Off", systemImage: "circle")
+        case .starting: Sign("Starting", systemImage: "circle.dotted")
+        case .on: Sign("Working", systemImage: "checkmark.circle")
+        case .lookingOnly: Sign("Finds others, but cannot be found", systemImage: "circle.lefthalf.filled")
+        case .poweredOff: Sign("Bluetooth is switched off", systemImage: "xmark.circle")
+        case .denied: Sign("Not allowed in the settings of the system", systemImage: "hand.raised")
+        case .unsupported: Sign("Not available on this device", systemImage: "xmark.circle")
+        case .failed: Sign("Not working now, trying again", systemImage: "exclamationmark.triangle")
         }
     }
 }
@@ -227,7 +242,7 @@ private struct ReportView: View {
     @State private var report = ""
 
     var body: some View {
-        ScrollView([.vertical, .horizontal]) {
+        ScrollView {
             Text(verbatim: report).font(.caption.monospaced()).textSelection(.enabled).padding()
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

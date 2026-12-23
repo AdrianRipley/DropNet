@@ -6,6 +6,11 @@ awk '/MemAvailable/ {print "Available memory before boot:", $2, "KiB"}' /proc/me
 timeout --foreground 175 testbed/start.sh
 trap 'testbed/stop.sh || exit 1' EXIT
 trap 'exit 1' TERM INT
-timeout -k 5 405 python -u testbed/probe.py "$@"
+if [[ ${1:-} == relay ]]; then
+    shift
+    PYTHONPATH=node:node/tests timeout -k 5 540 python -u testbed/relay.py "$@"
+else
+    timeout -k 5 405 python -u testbed/probe.py "$@"
+fi
 grep -E 'VmHWM|VmRSS' "/proc/$(<"$BENCH/active/pid")/status"
 echo "PASS in $SECONDS seconds including boot"

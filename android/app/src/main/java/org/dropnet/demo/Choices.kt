@@ -3,6 +3,7 @@ package org.dropnet.demo
 
 import android.content.Context
 import android.content.SharedPreferences
+import java.util.UUID
 
 /** The few choices that concern only the screens. */
 object Choices {
@@ -14,6 +15,11 @@ object Choices {
     /** Days a new message may travel. */
     fun lifetime(context: Context) = file(context).getInt("lifetime", 3)
     fun setLifetime(context: Context, days: Int) = file(context).edit().putInt("lifetime", days).apply()
+
+    /** Tells this installation from the one before "Erase everything", which takes this name away too. */
+    fun installation(context: Context): String = file(context).run {
+        getString("installation", null) ?: UUID.randomUUID().toString().also { edit().putString("installation", it).apply() }
+    }
 
     fun clear(context: Context) = file(context).edit().clear().apply()
 }

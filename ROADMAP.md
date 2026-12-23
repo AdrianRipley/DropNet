@@ -10,7 +10,7 @@ still [v0.5.0-demo](https://github.com/AdrianRipley/DropNet/releases/tag/v0.5.0-
 Android only.
 
 1. Run the [real-device tests](TESTING.md) on Android, Apple and computers, and publish failures too.
-2. Build the Apple app with Xcode and install it on devices.
+2. Install the Apple app on devices: so far it has only been built, on GitHub's Macs.
 3. Obtain an external review of the [security design](docs/SECURITY_DESIGN.md) and the code.
 4. Measure background operation, range and energy.
 5. Obtain independent reproduction of the documented checks.

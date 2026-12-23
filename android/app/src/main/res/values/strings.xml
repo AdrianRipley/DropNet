@@ -101,8 +101,8 @@
     <string name="state_expired">Expired</string>
     <string name="state_cancelled">Cancelled</string>
     <string name="meaning_received">This message was written for you. The phones that carried it could not read it.</string>
-    <string name="meaning_waiting">No other phone has taken it yet. It leaves at the first encounter.</string>
-    <string name="meaning_travelling">At least one other phone is carrying it. That does not mean that it has arrived.</string>
+    <string name="meaning_waiting">No other phone has taken it yet. It will be offered at the next encounters.</string>
+    <string name="meaning_travelling">At least one other phone has taken it. That does not mean that it has arrived.</string>
     <string name="meaning_delivered">It reached the other person’s device. That does not mean it has been read.</string>
     <string name="meaning_expired">The time is over and no confirmation came back. It may have arrived all the same.</string>
     <string name="meaning_cancelled">Asks the devices that carry it to discard it. It may have arrived already.</string>
@@ -193,6 +193,7 @@
     <string name="add_apart_text">Copy the code you received in another app and paste it here. Before writing you will compare a number.</string>
     <string name="paste">Paste the code</string>
     <string name="paste_empty">There is no copied text to paste.</string>
+    <string name="paste_several">The copied text has more than one code. Copy only the one you want to add.</string>
     <string name="code_scanned">Code read by the camera</string>
     <string name="code_received">Code received. It has to be verified before you can write.</string>
     <string name="add_other_code">Use another code</string>
@@ -204,7 +205,7 @@
     <string name="same_name_text">This code is different from the one of %s. If it is the same person with a new phone, the new code has to be verified. If it is somebody else, choose another name.</string>
     <string name="same_name_yes">It is the same person</string>
     <string name="same_name_no">Change the name</string>
-    <string name="added_verified">%1$s is now a verified contact. To receive your messages, %1$s has to scan your code too.</string>
+    <string name="added_verified">%1$s is now a verified contact. To receive your messages, %1$s has to add and verify you too.</string>
     <string name="added_pending">%1$s is now among your contacts. Before you can write, compare the safety number.</string>
     <string name="added_unchanged">You already had this code of %1$s, and it is verified.</string>
     <string name="added_still_pending">You already had this code of %1$s. It still has to be verified.</string>
@@ -263,7 +264,7 @@
     <string name="export_detail">Copies all envelopes on this phone to a .dropnet file</string>
     <string name="more_title">Settings and information</string>
     <string name="receipts">Delivery confirmations</string>
-    <string name="receipts_detail">When a message for you arrives here, its sender is told. If you turn this off, senders only see “Travelling” and then “Expired”.</string>
+    <string name="receipts_detail">When a message for you arrives here, a confirmation sets off towards its sender. If you turn this off, senders only see “Travelling” and then “Expired”.</string>
     <string name="share_app">Pass on the app</string>
     <string name="share_app_detail">To a phone nearby, without the Internet</string>
     <string name="how_detail">How messages travel and what the states mean</string>

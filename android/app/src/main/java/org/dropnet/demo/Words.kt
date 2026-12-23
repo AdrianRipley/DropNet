@@ -122,8 +122,8 @@ object Words {
     /** The time of a message: when it was written, but never later than when it arrived here. */
     fun time(message: ChatMessage): Long = minOf(message.created, message.received)
 
-    /** A contact code inside a longer text, for example the message it was sent with; otherwise the text itself. */
-    fun code(text: String): String = CODE.find(text)?.value ?: text.trim()
+    /** The different contact codes inside a longer text, for example the message one was sent with. */
+    fun codes(text: String): List<String> = CODE.findAll(text).map { it.value }.distinct().toList()
 
     /** Letter by letter, for a screen reader. */
     fun spelled(text: String): String = text.toList().joinToString(" ")

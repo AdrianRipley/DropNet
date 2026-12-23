@@ -53,7 +53,7 @@ class InventedNode : NodeApi {
     }.sortedByDescending { it.last.received }
 
     override fun messages(contact: Long, limit: Int) = letters.filter { it.contact == contact }.sortedBy { it.received }.takeLast(limit)
-    override fun markRead(contact: Long) { letters.filter { it.contact == contact }.mapTo(read) { it.id } }
+    override fun markRead(contact: Long, last: Long) { letters.filter { it.contact == contact && it.id <= last }.mapTo(read) { it.id } }
 
     override fun send(contact: Long, text: String, days: Int): SendResult {
         if (me == null) return SendResult.NO_IDENTITY
@@ -165,6 +165,13 @@ class InventedHost(var node: InventedNode = InventedNode()) : Host {
         worker.post { node.change(); done.countDown() }
         check(done.await(5, TimeUnit.SECONDS))
         if (!quietly) changed()
+    }
+
+    /** Keeps the node busy as long as [meanwhile] takes. */
+    fun busy(meanwhile: () -> Unit) {
+        val free = CountDownLatch(1)
+        worker.post { free.await() }
+        try { meanwhile() } finally { free.countDown() }
     }
 
     override fun observe(listener: () -> Unit) { listeners += listener }

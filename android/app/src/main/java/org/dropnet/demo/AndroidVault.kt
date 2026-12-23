@@ -3,6 +3,7 @@ package org.dropnet.demo
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import org.dropnet.core.KeyVault
@@ -10,6 +11,7 @@ import java.io.File
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.util.Base64
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -57,11 +59,13 @@ class AndroidVault(context: Context) : KeyVault {
         if (!file.baseFile.exists() && !File(directory, "$alias.bak").exists()) return null
         val key = keys.getKey(alias, null) as? SecretKey ?: return null
         val blob = file.readFully()
-        require(blob.size >= 28)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, blob, 0, 12))
-        cipher.updateAAD(alias.toByteArray())
-        return cipher.doFinal(blob, 12, blob.size - 12)
+        if (blob.size < 28) return null
+        return try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, blob, 0, 12))
+            cipher.updateAAD(alias.toByteArray())
+            cipher.doFinal(blob, 12, blob.size - 12)
+        } catch (_: AEADBadTagException) { null } catch (_: KeyPermanentlyInvalidatedException) { null }
     }
 
     override fun delete(name: String) {

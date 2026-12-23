@@ -20,7 +20,8 @@ interface NodeApi {
 
     /** The newest [limit] messages of a conversation, oldest first. */
     fun messages(contact: Long, limit: Int): List<ChatMessage>
-    fun markRead(contact: Long)
+    /** Only up to the message [last]: what came after it has not been on the screen yet. */
+    fun markRead(contact: Long, last: Long = Long.MAX_VALUE)
 
     /** [days] is 1, 3 or 7. The message is durable and on its way when this returns [SendResult.SAVED]. */
     fun send(contact: Long, text: String, days: Int): SendResult
@@ -163,6 +164,8 @@ class Imported(val stored: Int, val known: Int, val refused: Int, val damaged: B
 /** Private keys that must not be in the database: a file wrapped by the Android Keystore, or memory in tests. */
 interface KeyVault {
     fun save(name: String, secret: ByteArray)
+
+    /** Null only if the secret is gone for good; a failure that may pass is an exception. */
     fun load(name: String): ByteArray?
 
     /** Must make the secret unrecoverable as far as the platform allows. */

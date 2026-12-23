@@ -155,20 +155,116 @@ class NodeTest {
     // Durability
 
     @Test fun whatWasStoredButNotOpenedIsOpenedLater() {
-        alice.node.send(toBob, "later", 3)
-        bob.db.failing = { it == Sql.DELIVERED_INSERT }
-        assertEquals(listOf(1), meet(alice, bob).acks('R'))
-        // Message, delivered id and due receipt are written together or not at all.
-        assertEquals(listOf(0, 0, 0, 1), listOf(bob.count("message"), bob.count("delivered"), bob.count("due"), bob.count("envelope")))
-        // While the write keeps failing the node does not ask to be called again at once, but a minute later.
-        assertEquals(time.wall + minute, bob.node.maintain())
-        assertEquals(0, bob.count("message"))
-        bob.db.failing = { false }
-        bob.restart()
-        bob.node.maintain()
-        assertEquals(listOf("later"), bob.texts(toAlice))
-        assertEquals(listOf(1, 1), listOf(bob.count("delivered"), bob.count("due")))
+        for ((before, text) in listOf("later", "later still").withIndex()) {
+            alice.node.send(toBob, text, 3)
+            bob.db.failing = { it == Sql.DELIVERED_INSERT }
+            assertEquals(listOf(1), meet(alice, bob).acks('R'))
+            // Message, delivered id and due receipt are written together or not at all.
+            assertEquals(listOf(before, before, before, before + 1),
+                listOf(bob.count("message"), bob.count("delivered"), bob.count("due"), bob.count("envelope")))
+            // While the write keeps failing the node does not ask to be called again at once, but a minute later.
+            assertEquals(time.wall + minute, bob.node.maintain())
+            assertEquals(before, bob.count("message"))
+            bob.db.failing = { false }
+            time.advance(minute)
+            // It takes no restart, and one does no harm.
+            if (before == 1) bob.restart()
+            bob.node.maintain()
+            assertEquals(before + 1, bob.count("message"))
+        }
+        assertEquals(listOf("later", "later still"), bob.texts(toAlice))
+        assertEquals(listOf(2, 2), listOf(bob.count("delivered"), bob.count("due")))
         assertTrue(Change.ARRIVED in bob.changes)
+    }
+
+    @Test fun aMessageOpenedLateKeepsTheTimeAtWhichItCame() {
+        alice.node.send(toBob, "first", 3)
+        bob.db.failing = { it == Sql.DELIVERED_INSERT }
+        meet(alice, bob)
+        bob.db.failing = { false }
+        val arrival = time.wall
+        time.advance(minute)
+        bob.node.send(toAlice, "second", 3)
+        time.advance(minute)
+        bob.node.maintain()
+        assertEquals(listOf("first", "second"), bob.texts(toAlice))
+        assertEquals(arrival, bob.node.messages(toAlice, 10).first().received)
+    }
+
+    // Clocks and keys that fail for a while
+
+    @Test fun aClockThatJumpsAheadForAMomentDoesNotShowAMessageAgain() {
+        alice.node.send(toBob, "once", 1)
+        val file = exported(alice)
+        assertEquals(1, bob.node.import(file.inputStream()).stored)
+        assertTrue(bob.node.delete(only(bob, toAlice).id))
+        bob.shift = 72 * HOUR_MILLIS
+        bob.node.maintain()
+        bob.shift = 0
+        bob.node.maintain()
+        bob.node.import(file.inputStream())
+        assertTrue(bob.texts(toAlice).isEmpty())
+        // When it is due at two moments an hour apart it goes for good.
+        time.advance(60 * HOUR_MILLIS)
+        bob.node.maintain()
+        assertEquals(1, bob.count("delivered"))
+        time.advance(HOUR_MILLIS)
+        bob.node.maintain()
+        assertEquals(0, bob.count("delivered"))
+    }
+
+    @Test fun aMessageThatExpiredWhileTheClockWasWrongStaysExpired() {
+        alice.node.send(toBob, "short", 1)
+        alice.shift = 32 * HOUR_MILLIS
+        alice.node.maintain()
+        alice.shift = 0
+        alice.node.maintain()
+        assertEquals(MessageState.EXPIRED, only(alice, toBob).state)
+        assertEquals(listOf(0, 0, 0), listOf(alice.node.overview().travelling, alice.count("envelope"), alice.count("message", "secret IS NOT NULL")))
+    }
+
+    @Test fun aClockThatGoesBackShowsNothingFromTheFuture() {
+        alice.node.send(toBob, "ahead", 3)
+        bob.db.failing = { it == Sql.DELIVERED_INSERT }
+        meet(alice, bob)
+        bob.db.failing = { false }
+        bob.shift = -200 * HOUR_MILLIS
+        // Nothing is shown, and the node does not ask to be called again at once.
+        assertTrue(bob.node.maintain() > time.wall + bob.shift + minute)
+        assertTrue(bob.texts(toAlice).isEmpty())
+        bob.shift = 0
+        bob.node.maintain()
+        assertEquals(listOf("ahead"), bob.texts(toAlice))
+    }
+
+    @Test fun aReceiveKeyThatIsGoneIsReplacedAndNotAnnounced() {
+        bob.vault.secrets.clear()
+        bob.restart()
+        bob.node.send(toAlice, "question", 3)
+        meet(bob, alice)
+        alice.node.send(toBob, "answer", 3)
+        meet(alice, bob)
+        assertEquals(listOf("question", "answer"), bob.texts(toAlice))
+        assertEquals(listOf(1, 2), listOf(bob.vault.secrets.size, bob.count("receive_key")))
+    }
+
+    @Test fun whatDoesNotOpenWhileTheVaultFailsWaitsForIt() {
+        bob.node.send(toAlice, "question", 3)
+        meet(bob, alice)
+        alice.node.send(toBob, "answer", 3)
+        load(alice, 3, 30)
+        bob.vault.failing = true
+        bob.restart()
+        meet(alice, bob)
+        // Nobody can say yet for whom these are.
+        assertEquals(4, bob.count("envelope", "opened = ${Opening.NO_KEY}"))
+        assertEquals(time.wall + minute, bob.node.maintain())
+        assertEquals(listOf("question"), bob.texts(toAlice))
+        bob.vault.failing = false
+        time.advance(minute)
+        bob.node.maintain()
+        assertEquals(listOf("question", "answer"), bob.texts(toAlice))
+        assertEquals(0, bob.count("envelope", "opened = ${Opening.NO_KEY}"))
     }
 
     @Test fun aFailedWriteAnswersZeroAndTheNodeStaysUsable() {
@@ -491,20 +587,34 @@ class NodeTest {
     }
 
     @Test fun envelopesWrittenHereAreOfferedLikeTheOthers() {
-        load(alice, 300, 21)
-        repeat(3) { alice.node.send(toBob, "mine $it", 3) }
-        val own = alice.db.raw("SELECT id FROM envelope WHERE own = 1").map { hex(it[0] as ByteArray) }
-        val rounds = List(8) { round ->
-            val got = meet(alice, stranger("taker$round")).log.filter { it.second[0].toInt() == 6 }
-                .map { hex(Envelope(it.second.copyOfRange(1, it.second.size)).id.bytes) }
-            assertEquals(Limits.ROOM, got.size)
-            assertNotEquals(got.sorted(), got)
-            got
+        // Two carriers of the same envelopes; for one of them some were written here. The same chance gives the same offers.
+        val made = fresh(300, 21)
+        val (plain, writer) = listOf("plain", "writer").map { name ->
+            stranger(name).also { assertEquals(300, it.node.import(file(made.map { pair -> pair.first.raw })).stored) }
         }
-        // 64 of 303 chosen at random: about two of the three own ones in three rounds, never all three every time.
-        assertTrue(rounds.none { it.containsAll(own) })
-        assertTrue(rounds.sumOf { got -> own.count { it in got } } in 1..12)
-        assertTrue(rounds.toSet().size == 8)
+        writer.db.raw("UPDATE envelope SET own = 1, via = '' WHERE id IN (SELECT id FROM envelope ORDER BY id LIMIT 30)")
+        val rounds = List(4) { round ->
+            val (one, other) = listOf(plain, writer).map { peer ->
+                val taker = stranger("taker$round")
+                peer.node.random = Random(round.toLong())
+                taker.node.random = Random(100L + round)
+                meet(peer, taker).log.filter { it.second[0].toInt() == 6 }
+                    .map { hex(Envelope(it.second.copyOfRange(1, it.second.size)).id.bytes) }
+            }
+            assertEquals(one, other)
+            assertEquals(Limits.ROOM, one.size)
+            assertNotEquals(one.sorted(), one)
+            one
+        }
+        assertEquals(4, rounds.toSet().size)
+        val own = writer.db.raw("SELECT id FROM envelope WHERE own = 1").map { hex(it[0] as ByteArray) }
+        assertTrue(rounds.any { it.any(own::contains) })
+    }
+
+    @Test fun idsOnlyRememberedTakeNoPlaceInAnEncounter() {
+        load(alice, 128, 31)
+        alice.db.raw("UPDATE envelope SET raw = NULL, held = 0 WHERE id IN (SELECT id FROM envelope ORDER BY id LIMIT 64)")
+        assertEquals(Limits.ROOM, meet(alice, stranger("taker")).acks('R').size)
     }
 
     @Test fun anEnvelopeThatGoesWhileItWaitsToLeaveIsNotSentAndTheEncounterGoesOn() {
@@ -1052,8 +1162,18 @@ class NodeTest {
         bob.restart()
         bob.node.maintain()
         assertEquals(1, bob.texts(toAlice).size)
-        // When the memory has room again it is shown, once.
+        // The first time that something is due it stays: the clock may be wrong.
         time.advance(HOUR_MILLIS)
+        bob.node.maintain()
+        assertEquals(1, bob.texts(toAlice).size)
+        // Forgetting and trying again are one step: if the second part fails, the first has not happened either.
+        time.advance(HOUR_MILLIS)
+        bob.db.failing = { it == Sql.SET_STATE }
+        bob.node.maintain()
+        assertEquals(Limits.DELIVERED_PER_CONTACT, bob.count("delivered"))
+        bob.db.failing = { false }
+        // When the memory has room again it is shown, once.
+        time.advance(minute)
         bob.node.maintain()
         assertEquals(setOf("last place", "waits"), bob.texts(toAlice).toSet())
         assertEquals(listOf(0, 2, 2), listOf(bob.count("envelope", "opened = ${Opening.WAITS}"), bob.count("due") + bob.count("receipt"),
@@ -1070,8 +1190,10 @@ class NodeTest {
         meet(alice, dana)
         assertTrue(dana.texts(toDana).isEmpty())
         assertEquals(1, dana.count("envelope", "opened = ${Opening.WAITS}"))
-        time.advance(HOUR_MILLIS)
-        dana.node.maintain()
+        repeat(2) {
+            time.advance(HOUR_MILLIS)
+            dana.node.maintain()
+        }
         assertEquals(listOf("too many"), dana.texts(toDana))
     }
 

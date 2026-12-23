@@ -4,12 +4,15 @@ package org.dropnet.demo
 import android.app.Activity
 import android.app.Instrumentation.ActivityMonitor
 import android.app.Instrumentation.ActivityResult
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.system.Os
 import org.dropnet.core.ContactState
 import org.dropnet.core.Imported
 import org.dropnet.core.LocalIdentity
@@ -30,10 +33,10 @@ object ScreenCheck {
         val failures = ArrayList<String>()
         try {
             for ((name, part) in listOf(
-                "first start" to ::firstStart, "my code" to ::myCode, "scanned in person" to ::scanned, "links" to ::links,
+                "first start" to ::firstStart, "my code" to ::myCode, "scanned in person" to ::scanned, "links" to ::links, "pasted" to ::pasted,
                 "every outcome of adding" to ::outcomes, "similar names" to ::similarNames, "verification" to ::verification, "chats" to ::chats, "writing" to ::writing, "first message" to ::firstMessage, "notification" to ::notification, "back" to ::back,
                 "long conversation" to ::longConversation, "not verified" to ::notVerified, "status" to ::status, "network" to ::network,
-                "files" to ::files, "identity" to ::identity, "shared text" to ::sharedText, "shared file" to ::sharedFile, "erase" to ::erase,
+                "files" to ::files, "slow files" to ::slowFiles, "identity" to ::identity, "shared text" to ::sharedText, "shared file" to ::sharedFile, "erase" to ::erase, "kept state" to ::keptState,
             ).filter { test.part == null || test.part == it.first }.also { check(it.isNotEmpty()) { "no part ${test.part}" } }) try { fresh(); part() } catch (failure: Throwable) {
                 val line = failure.stackTrace.firstOrNull { it.className.startsWith(ScreenCheck::class.java.name) }?.lineNumber
                 failures += "$name, line $line: ${failure.javaClass.simpleName} ${failure.message}"
@@ -48,7 +51,7 @@ object ScreenCheck {
         check(failures.isEmpty()) { failures.joinToString("\n\n") }
     }
 
-    private fun clean() = on.test.runOnMainSync { Memory.clear(); Memory.busy = false; Memory.wiped = false; Choices.clear(on.context) }
+    private fun clean() = on.test.runOnMainSync { Memory.clear(); Memory.busy = false; Choices.clear(on.context) }
 
     /** Every part begins with a new node and after the first start. */
     private fun fresh() {
@@ -196,6 +199,27 @@ object ScreenCheck {
         link("dropnet:1:broken")
         on.see(R.string.added_bad_code)
         on.look("12-add-contact-problem")
+        on.back()
+        on.gone(R.string.added_bad_code)
+        // A link is a code and nothing else.
+        link(newCode() + ".")
+        on.see(R.string.added_bad_code)
+    }
+
+    private fun pasted() {
+        fun paste(text: String) {
+            on.test.runOnMainSync { on.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", text)) }
+            on.tap(R.string.paste)
+        }
+        on.open()
+        on.tap(R.string.tab_contacts)
+        on.tap(R.string.contact_add)
+        paste("One is ${newCode()} and the other ${newCode()}")
+        on.see(R.string.paste_several)
+        check(on.field() == null) { "one of two codes was chosen" }
+        val code = newCode()
+        paste("This is my code: $code. Once more: $code.")
+        on.see(R.string.code_received)
     }
 
     private fun outcomes() {
@@ -340,6 +364,13 @@ object ScreenCheck {
         on.open()
         on.seeText("Marta")
         on.look("19-chats")
+        // Closed again before anything could be read.
+        host.busy {
+            on.tapText("Marta")
+            on.see(R.string.contact_details)
+            on.back()
+        }
+        host.live { check(overview().unread == 5) { "what was never on the screen counts as read" } }
         on.tapText("Marta")
         on.seePart("Porta anche una torcia")
         on.look("20-conversation")
@@ -677,6 +708,45 @@ object ScreenCheck {
         } finally { file.delete() }
     }
 
+    /** Another app may keep us waiting for its document; the node must go on meanwhile, and the wait must end. */
+    private fun slowFiles() {
+        fun pipe(name: String) = File(on.context.cacheDir, name).apply { delete(); Os.mkfifo(path, 384) }
+        val slow = pipe("slow.dropnet")
+        val source = pipe("source.dropnet")
+        val target = pipe("target.dropnet")
+        val patience = Files.patience
+        try {
+            on.open()
+            on.tap(R.string.tab_network)
+            picking(Intent.ACTION_OPEN_DOCUMENT, Uri.fromFile(slow)) { on.tap(R.string.import_row) }
+            on.until("the file is being read") { !on.enabled(R.string.export_row) }
+            host.live { check(received == null) } // Gives up after five seconds.
+            slow.outputStream().use { it.write("late".toByteArray()) }
+            on.see(R.string.import_done)
+            check(node.received.contentEquals("late".toByteArray()))
+            on.tap(R.string.ok)
+            on.gone(R.string.import_done)
+
+            Files.patience = 1_000
+            picking(Intent.ACTION_OPEN_DOCUMENT, Uri.fromFile(source)) { on.tap(R.string.import_row) }
+            on.see(R.string.import_failed)
+            on.tap(R.string.ok)
+            on.gone(R.string.import_failed)
+            picking(Intent.ACTION_CREATE_DOCUMENT, Uri.fromFile(target)) { on.tap(R.string.export_row) }
+            on.see(R.string.export_failed)
+            on.tap(R.string.ok)
+            // The answer that comes too late changes nothing.
+            source.outputStream().use { it.write("too late".toByteArray()) }
+            check(target.inputStream().use { it.readBytes() }.decodeToString() == "invented")
+            on.settle()
+            host.live { check(received.contentEquals("late".toByteArray())) }
+            on.until("files can be used again") { on.enabled(R.string.import_row) }
+        } finally {
+            Files.patience = patience
+            for (file in listOf(slow, source, target)) file.delete()
+        }
+    }
+
     private fun identity() {
         populate()
         host.live(quietly = true) { me = null }
@@ -769,5 +839,22 @@ object ScreenCheck {
         on.tap(R.string.next)
         on.tap(R.string.not_now)
         on.see(R.string.empty_no_contacts_title)
+    }
+
+    /** Whatever an activity had kept from the installation before does not come back. */
+    private fun keptState() {
+        populate()
+        on.open()
+        on.tapText("Marta")
+        on.see(R.string.send)
+        on.type("unsent")
+        on.madeAgain()
+        on.until("the conversation is still open") { on.written() == "unsent" }
+        on.test.runOnMainSync { for (other in 1_000L until 1_200L) Memory.drafts[other] = "x".repeat(4_000) }
+        check(on.savedBytes() < 300_000) { "the system would not keep so much" }
+        on.test.runOnMainSync { Memory.clear(); Choices.clear(on.context) }
+        on.madeAgain()
+        on.see(R.string.welcome_title)
+        check(Memory.drafts.isEmpty()) { "an unsent text came back" }
     }
 }

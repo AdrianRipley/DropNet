@@ -26,9 +26,6 @@ object Memory {
     var notice: Notice? = null
         private set
 
-    /** Everything was erased: the open screens show data that no longer exists. */
-    var wiped = false
-
     /** What was said last in passing. */
     var said: Toast? = null
 

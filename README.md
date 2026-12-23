@@ -21,6 +21,7 @@ can write.
 | Android 8 or later (Bluetooth and files) | [docs/ANDROID.md](docs/ANDROID.md) |
 | iPhone, iPad and Mac | [apple/README.md](apple/README.md) |
 | Computer and Raspberry Pi: Linux, macOS, Windows | [node/README.md](node/README.md) |
+| Windows and Linux, one program without Python | [Windows and Linux executable](node/README.md#windows-and-linux-executable) |
 | Linux carrier only, one file for Python 3.11+ | [Standalone carrier](node/README.md#standalone-carrier) |
 
 How to use them, for everyone: [guide in English](docs/GUIDE.md), [guida in italiano](docs/GUIDA.md).
@@ -34,10 +35,10 @@ Android only**, and it cannot talk to 0.7.0-dev.
 | Level | What it covers |
 |---|---|
 | Tests of this code on a computer | the protocol against [shared vectors](protocol/vectors/README.md), rules of the implementations, the local page |
-| Simulated radio | the Android Bluetooth link against a second Bluetooth stack on an emulator ([testbed](testbed/README.md)); frames only, no messages or contacts |
+| Simulated radio | the real Android app and the real computer node exchanging messages and receipts over virtual Bluetooth, also cut and resumed ([testbed](testbed/README.md)); one emulator with Android 15 only |
 | Whole nodes together | nodes over TCP on one computer ([interop](protocol/interop/README.md)) |
 | Simulator | networks of up to 400 people in a model of the current rules, without radio or encryption ([study](simulator/NETWORK_DESIGN_STUDY.md)) |
-| **Never tried** | real phones, computers or radios: discovery, range, battery, background and screen-off operation. The Apple app has not yet been built with Xcode |
+| **Never tried** | real phones, computers or radios: discovery, range, battery, background and screen-off operation. GitHub's Macs build the Apple app with Xcode; nobody has used it yet |
 
 In that model one area carries about 1,500 short messages a day in total with about 97 % delivered in three days: for
 example 400 people writing 4 a day, or 60 writing 25. Delivery usually takes most of a day. No phone has

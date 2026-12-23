@@ -6,6 +6,7 @@ import ipaddress
 import os
 import random
 import secrets
+import socket
 import sys
 import time
 import unittest
@@ -21,6 +22,19 @@ from memory import HOUR, MemoryNode, fake_envelope
 network.SERVICE = f'_dn{secrets.token_hex(5)}._tcp.local.'  # other tests may run at the same time
 ZEROCONF = importlib.util.find_spec('zeroconf') is not None
 needs_zeroconf = unittest.skipUnless(ZEROCONF, 'needs zeroconf')
+
+
+def _several_addresses():
+    """All of 127.0.0.0/8 is there on Linux and Windows; a Mac has only 127.0.0.1 until lo0 gets more."""
+    with socket.socket() as probe:
+        try:
+            probe.bind(('127.0.0.2', 0))
+        except OSError:
+            return False
+    return True
+
+
+needs_addresses = unittest.skipUnless(_several_addresses(), 'needs 127.0.0.2 and more: sudo ifconfig lo0 alias 127.0.0.2')
 INSIDE = {'127.0.0.1': ipaddress.ip_network('127.0.0.0/8')}
 HOME = {'192.168.1.9': ipaddress.ip_network('192.168.1.0/24'), 'fe80::9%2': ipaddress.ip_network('fe80::/64'),
         'fd00:1::9': ipaddress.ip_network('fd00:1::/64')}
@@ -218,6 +232,7 @@ class MeetingTest(Case):
             self.assertFalse(link._servers)
             await until(lambda: len(a.memory.envelopes) == 5)
 
+    @needs_addresses
     async def test_a_new_network_gets_a_new_name_and_keeps_the_port(self):
         with mock.patch.object(network, 'LOOK_SECONDS', .05), \
                 mock.patch.object(network, 'local_addresses', return_value=[]) as addresses:
@@ -300,6 +315,7 @@ class AnnouncementTest(Case):
                 self.assertIsNone(await self.announced(link, **bad))
         self.assertIsNone(await self.announced(self.quiet({}), **good), 'nothing is called where nothing listens')
 
+    @needs_addresses
     async def test_a_call_leaves_from_the_address_that_listens_there(self):
         seen = []
 
@@ -487,7 +503,9 @@ class AnnouncementTest(Case):
         link = self.quiet()
         link._mdns = mock.Mock()
         found = await self.announced(link, keep=True)
-        found.failures, name, born = 2, found.name, found.confirmed
+        # Whole seconds, so that the sums below are exact, and before now also where the clock ticks slowly (Windows).
+        born = found.confirmed = float(int(found.confirmed) - 1)
+        found.failures, name = 2, found.name
         asked = []
         with mock.patch.object(link, '_ask', lambda zeroconf, name, again: asked.append((name, again))):
             link._confirm(born + network.CONFIRM_SECONDS - 1)
@@ -528,6 +546,7 @@ class AnnouncementTest(Case):
 
 @needs_zeroconf
 class HostileTest(Case):
+    @needs_addresses
     async def test_false_lengths(self):
         node = Node()
         link = await self.link(node)
@@ -579,6 +598,7 @@ class HostileTest(Case):
             await self.connect(link)
             await until(lambda: node.opened and node.opened[0].ended, 8)
 
+    @needs_addresses
     async def test_many_connections(self):
         node = Node()
         link = await self.link(node)
@@ -596,6 +616,7 @@ class HostileTest(Case):
             self.assertTrue(await self.closed(reader), 'no more links than the limit, and calls keep their place')
         self.assertEqual(1, len(node.opened))
 
+    @needs_addresses
     async def test_an_address_whose_link_failed_waits(self):
         node = Node()
         link = await self.link(node)
@@ -666,6 +687,7 @@ class HostileTest(Case):
         await until(lambda: not link._active)
         self.assertEqual({}, link._refused._states)
 
+    @needs_addresses
     async def test_a_mute_connection_gives_its_place_to_a_new_one(self):
         for limit in ('node', 'link'):
             with self.subTest(limit), mock.patch.object(network, 'MUTE_SECONDS', .4), \

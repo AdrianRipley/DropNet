@@ -23,7 +23,6 @@ extension Core {
 
 private final class Connection: Relay {
     let core: Core
-    var pending: [Arrival] = []
     init(_ core: Core) { self.core = core }
 
     func item(_ id: Data) -> Item? {
@@ -35,7 +34,10 @@ private final class Connection: Relay {
     func choose(_ ids: [Data], _ count: Int) -> [Data] { (try? core.choose(ids,count)) ?? [] }
 
     func admit(_ item: Item, via: String) -> UInt8 {
-        core.accept(item,via: via,file: false,pending: &pending)
+        var pending: [Arrival] = []
+        let status = core.accept(item,via: via,file: false,pending: &pending)
+        core.enqueue(pending)
+        return status
     }
 
     func learn(_ items: [Item]) -> Bool {
@@ -79,12 +81,8 @@ private final class NodeSession: Session {
             core.statistics.record(Meeting(via:machine.via,time:time,skew:abs(peer.hour-machine.hello.hour) >= 2))
         }
         // Wait for simultaneous links too, but bound the queue if links keep overlapping.
-        core.deferred += connection.pending
-        connection.pending.removeAll()
-        if !core.deferred.isEmpty && (core.budget.links == 0 || core.deferred.count >= 512) {
-            let batch = core.deferred
-            core.deferred.removeAll()
-            try? core.consider(batch,time:time)
+        if core.budget.links == 0 || core.deferred.count >= 512 {
+            try? core.drain(time:time, all:true)
         }
         core.onChange?(.other)
         return result

@@ -76,7 +76,7 @@ prima o dopo: in tutto da 18 a 30 ore.
 | Stato | Significato |
 |---|---|
 | In attesa | nessun altro dispositivo l'ha ancora preso |
-| In viaggio · preso da N | almeno un dispositivo lo sta portando; non vuol dire che sia arrivato |
+| In viaggio · preso da N | almeno un altro dispositivo l'ha preso; non vuol dire che sia arrivato |
 | Consegnato | è arrivato sul dispositivo dell'altra persona; non vuol dire che sia stato visto o letto |
 | Scaduto | il tempo è finito senza conferma; può essere arrivato lo stesso |
 | Annullato | hai annullato l'invio; può essere già arrivato |

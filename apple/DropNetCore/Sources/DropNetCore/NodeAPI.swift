@@ -127,13 +127,32 @@ public enum AddResult {
     case added, unchanged, replaced, keyChanged, duplicateKey, isSelf, invalidCode, invalidName, nameTaken
 }
 
-/// Whether people would take two names for the same one: upper and lower case and compatibility forms do not count.
+/// Whether people would take two names for the same one: case, compatibility forms and unseen characters do not count.
 public func sameName(_ a: String, _ b: String) -> Bool {
     func folded(_ name: String) -> String {
-        name.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCompatibilityMapping
+        name.without { $0.properties.generalCategory == .format }
+            .trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCompatibilityMapping
             .uppercased().lowercased().precomposedStringWithCompatibilityMapping
     }
     return folded(a) == folded(b)
+}
+
+extension String {
+    func without(_ unwanted: (Unicode.Scalar) -> Bool) -> String {
+        var kept = String.UnicodeScalarView()
+        for scalar in unicodeScalars where !unwanted(scalar) { kept.append(scalar) }
+        return String(kept)
+    }
+
+    /// Without characters that nobody sees or that turn the direction of the text. Joiners stay: some scripts need them.
+    var withoutUnseen: String {
+        without {
+            switch $0.value {
+            case 0xAD, 0x61C, 0x200B, 0x200E, 0x200F, 0x202A...0x202E, 0x2060...0x206F, 0xFEFF: return true
+            default: return false
+            }
+        }
+    }
 }
 
 public enum SendResult { case saved, notVerified, noIdentity, empty, tooLong, full }

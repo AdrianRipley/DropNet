@@ -4,6 +4,7 @@
 One thread: the asyncio loop. Calls are short and synchronous. Times are Unix milliseconds. Lists are
 snapshots, never live views.
 """
+import re
 import unicodedata
 from dataclasses import dataclass
 from enum import Enum
@@ -31,10 +32,21 @@ class Contact:
         return self.pending_key or self.key
 
 
+# Characters that nobody sees or that turn the direction of the text. Joiners stay: some scripts need them.
+UNSEEN = re.compile('[\u00ad\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff]')
+
+
+def clean_name(name: str) -> str | None:
+    """The name as it is kept, or None if it cannot be one."""
+    name = UNSEEN.sub('', name).strip()
+    return name if 1 <= len(name) <= 40 else None
+
+
 def same_name(a: str, b: str) -> bool:
-    """Whether people would take two names for the same one: upper and lower case and compatibility forms do not count."""
+    """Whether people would take two names for the same one: case, compatibility forms and unseen characters do not count."""
     def folded(name):
-        return unicodedata.normalize('NFKC', unicodedata.normalize('NFKC', name.strip()).casefold())
+        seen = ''.join(c for c in name if unicodedata.category(c) != 'Cf').strip()
+        return unicodedata.normalize('NFKC', unicodedata.normalize('NFKC', seen).casefold())
     return folded(a) == folded(b)
 
 

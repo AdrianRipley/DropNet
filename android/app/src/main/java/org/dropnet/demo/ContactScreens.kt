@@ -184,7 +184,8 @@ class ContactScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         }
         // Set here and not above: a refused name stays in the field, to be corrected.
         question.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            ask({ it.rename(who, field.text.toString()) }) { result ->
+            val wanted = field.text.toString() // As it was when "Save" was pressed, whatever is typed meanwhile.
+            ask({ it.rename(who, wanted) }) { result ->
                 if (result == AddResult.NAME_TAKEN || result == AddResult.INVALID_NAME) {
                     problem.text = Words.added(ui, result, null)
                     problem.visibility = View.VISIBLE
@@ -285,13 +286,16 @@ class AddScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
 
     private fun paste() {
         val clip = ui.getSystemService(ClipboardManager::class.java).primaryClip
-        val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ui)?.toString()
-        if (text.isNullOrBlank()) say(text(R.string.paste_empty)) else take(text, false)
+        // Only a text that is there: an address would have to be read from another app, which can take its time.
+        val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
+        if (text.isNullOrBlank()) return say(text(R.string.paste_empty))
+        val codes = Words.codes(text)
+        if (codes.size > 1) say(text(R.string.paste_several)) else take(codes.firstOrNull() ?: text, false)
     }
 
-    /** Keeps the code only if it is one: a problem with it is told now, not after the name was written. */
+    /** Keeps the code only if the whole text is one: a problem with it is told now, not after the name was written. */
     private fun take(text: String, live: Boolean) {
-        val found = Words.code(text)
+        val found = text.trim()
         ask({ node ->
             val key = runCatching { PublicIdentity.parse(found) }.getOrNull()
             if (key == null) AddResult.INVALID_CODE else if (key == node.me) AddResult.SELF else null

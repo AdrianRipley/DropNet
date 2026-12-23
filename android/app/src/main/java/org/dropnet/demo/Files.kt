@@ -4,11 +4,27 @@ package org.dropnet.demo
 import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import org.dropnet.core.Imported
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.concurrent.TimeoutException
+import kotlin.concurrent.thread
 
-/** `.dropnet` files: envelopes that travel on a stick, by mail or in another app instead of over Bluetooth. */
+/**
+ * `.dropnet` files: envelopes that travel on a stick, by mail or in another app instead of over Bluetooth. The app that
+ * keeps the document may be slow or never answer, so the node only sees a copy of ours, which is deleted at the end.
+ */
 object Files {
     const val NAME = "messages.dropnet"
+
+    /** All that this phone can carry takes less than a tenth. */
+    private const val MOST_BYTES = 32L shl 20
+
+    /** How long another app may take, in milliseconds. */
+    internal var patience = 120_000L
     private const val TYPE = "application/octet-stream"
 
     fun choose(): Intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
@@ -18,8 +34,13 @@ object Files {
 
     fun import(ui: ScreenActivity, uri: Uri) {
         val context = ui.applicationContext
-        work<Imported>(ui, R.string.import_failed, { answer ->
-            ui.host.import({ checkNotNull(context.contentResolver.openInputStream(uri)) }, answer)
+        val host = ui.host
+        val installation = Choices.installation(context)
+        work<Imported>(ui, R.string.import_failed, { copy, answer ->
+            outside({ copy.outputStream().use { to -> checkNotNull(context.contentResolver.openInputStream(uri)).use { fill(it, to) } } }) { read ->
+                if (read.isSuccess && Choices.installation(context) == installation) host.import(copy::inputStream, answer)
+                else answer(Result.failure(read.exceptionOrNull() ?: IllegalStateException("erased meanwhile")))
+            }
         }) { done ->
             val lines = mutableListOf(context.resources.getQuantityString(R.plurals.import_stored, done.stored, done.stored))
             if (done.known > 0) lines += context.resources.getQuantityString(R.plurals.import_known, done.known, done.known)
@@ -33,8 +54,13 @@ object Files {
 
     fun export(ui: ScreenActivity, uri: Uri) {
         val context = ui.applicationContext
-        work<Int>(ui, R.string.export_failed, { answer ->
-            ui.host.ask({ node -> context.contentResolver.openOutputStream(uri, "wt")!!.use(node::export) }, answer)
+        work<Int>(ui, R.string.export_failed, { copy, answer ->
+            ui.host.ask({ node -> copy.outputStream().buffered().use(node::export) }) { written ->
+                if (written.isFailure) answer(written)
+                else outside({ copy.inputStream().use { from -> checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { from.copyTo(it) } } }) { saved ->
+                    answer(saved.map { written.getOrThrow() })
+                }
+            }
         }) { count ->
             Notice(context.getString(R.string.export_done), context.resources.getQuantityString(R.plurals.export_count, count, count), uri)
         }
@@ -47,12 +73,48 @@ object Files {
         ui.start(Intent.createChooser(send, null))
     }
 
-    /** The outcome is told even if the screen that began the work is gone by then. */
-    private fun <T> work(ui: ScreenActivity, failed: Int, start: ((Result<T>) -> Unit) -> Unit, told: (T) -> Notice) {
+    /** From a document without an end only the beginning is taken. */
+    private fun fill(from: InputStream, to: OutputStream) {
+        val piece = ByteArray(1 shl 16)
+        var room = MOST_BYTES
+        while (room > 0) {
+            val count = from.read(piece, 0, minOf(room, piece.size.toLong()).toInt())
+            if (count < 0) return
+            to.write(piece, 0, count)
+            room -= count
+        }
+    }
+
+    /**
+     * Runs [task], which needs another app, on a thread of its own. [done] is called once, on the main thread, in any
+     * case. A task that comes too late must not touch the next copy: it opens its own before it asks the other app.
+     */
+    private fun <T> outside(task: () -> T, done: (Result<T>) -> Unit) {
+        val main = Handler(Looper.getMainLooper())
+        var open = true
+        fun answer(result: Result<T>) { if (open) { open = false; done(result) } }
+        val late = Runnable { answer(Result.failure(TimeoutException())) }
+        main.postDelayed(late, patience)
+        thread(isDaemon = true, name = "document") {
+            val result = runCatching(task)
+            main.post { main.removeCallbacks(late); answer(result) }
+        }
+    }
+
+    /**
+     * One file at a time, through a copy that [start] fills and [work] deletes. The outcome is told even if the screen
+     * that began the work is gone by then.
+     */
+    private fun <T> work(ui: ScreenActivity, failed: Int, start: (File, (Result<T>) -> Unit) -> Unit, told: (T) -> Notice) {
         if (Memory.busy) return
         Memory.busy = true
         val problem = Notice(ui.getString(R.string.file_problem), ui.getString(failed))
-        start { answer ->
+        val directory = File(ui.applicationContext.cacheDir, "documents")
+        directory.deleteRecursively() // Left behind if the app was ended in the middle.
+        directory.mkdirs()
+        val copy = File(directory, NAME)
+        start(copy) { answer ->
+            copy.delete()
             Memory.busy = false
             Memory.tell(answer.fold(told) { problem })
         }

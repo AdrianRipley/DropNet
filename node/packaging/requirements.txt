@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Install these wheels before building the node package with --no-build-isolation.
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11
+setuptools==84.2.1
+altgraph==0.17.5
+packaging==26.4
+pefile==2024.8.26; sys_platform == "win32"
+pywin32-ctypes==0.2.3; sys_platform == "win32"
+
+cryptography==51.0.1
+segno==1.6.6
+bleak==3.1.0
+dbus-fast==5.2.0; sys_platform == "linux"
+zeroconf==0.154.1
+ifaddr==0.2.0
+cffi==2.1.1
+pycparser==3.12
+typing-extensions==4.16.0; python_version < "3.12" or sys_platform == "win32"
+winrt-runtime==4.2.1; sys_platform == "win32"
+winrt-windows-devices-bluetooth==4!10.0.28000.3231; sys_platform == "win32"
+winrt-windows-devices-bluetooth-advertisement==4!10.0.28000.3231; sys_platform == "win32"
+winrt-windows-devices-bluetooth-genericattributeprofile==4!10.0.28000.3231; sys_platform == "win32"
+winrt-windows-devices-enumeration==4!10.0.28000.3231; sys_platform == "win32"
+winrt-windows-devices-radios==4!10.0.28000.3231; sys_platform == "win32"
+winrt-windows-foundation==4!10.0.28000.3231; sys_platform == "win32"
+winrt-windows-foundation-collections==4!10.0.28000.3231; sys_platform == "win32"
+winrt-windows-storage-streams==4!10.0.28000.3231; sys_platform == "win32"

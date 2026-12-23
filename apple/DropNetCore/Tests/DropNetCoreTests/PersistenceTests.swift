@@ -158,26 +158,64 @@ final class PersistenceTests: XCTestCase {
     }
 
     func testRollbackClockAndSecureDeletion() throws {
-        let a = try time.node(LocalIdentity(),path:file.path), b = try time.node(LocalIdentity())
-        XCTAssertEqual(try a.db.count("PRAGMA secure_delete",key:"secure_delete"),1)
-        try a.db.run("PRAGMA journal_mode=WAL")
-        let peer = try a.add(b)
+        let owner = try LocalIdentity(), vault = Vault(), b = try time.node(LocalIdentity())
         let body = "something not to leave in the log"
-        XCTAssertEqual(try a.send(contact:peer,text:body,days:7),.saved)
-        let id = try XCTUnwrap(a.chats().first?.last.id)
-        XCTAssertTrue(try a.cancel(message:id))
-        XCTAssertTrue(try a.delete(message:id))
         let wal = URL(fileURLWithPath:file.path+"-wal")
-        XCTAssertEqual(try Data(contentsOf:wal).count,0)
-        XCTAssertEqual(try a.send(contact:peer,text:body,days:7),.saved)
-        time.ms -= 200*hourMS
-        try a.removeContact(peer)
-        XCTAssertEqual(try Data(contentsOf:wal).count,0)
-        XCTAssertNil(try Data(contentsOf:file).range(of:Data(body.utf8)))
-        XCTAssertEqual(try a.db.count("SELECT count(*) n FROM inventory WHERE tag=212"),0)
-        XCTAssertEqual(try a.export().1,0)
-        time.ms += 200*hourMS
-        XCTAssertEqual(try a.export().1,2)
+        do {
+            let a = try time.node(owner,path:file.path,vault:vault)
+            XCTAssertEqual(try a.db.count("PRAGMA secure_delete",key:"secure_delete"),1)
+            XCTAssertEqual(try a.db.rows("PRAGMA journal_mode").first?.string("journal_mode"),"wal")
+            let peer = try a.add(b)
+            XCTAssertEqual(try a.send(contact:peer,text:body,days:7),.saved)
+            let id = try XCTUnwrap(a.chats().first?.last.id)
+            XCTAssertTrue(try a.cancel(message:id))
+            XCTAssertTrue(try a.delete(message:id))
+            XCTAssertEqual(try Data(contentsOf:wal).count,0)
+            XCTAssertEqual(try a.send(contact:peer,text:body,days:7),.saved)
+            time.ms -= 200*hourMS
+            try a.removeContact(peer)
+            XCTAssertEqual(try Data(contentsOf:wal).count,0)
+            XCTAssertNil(try Data(contentsOf:file).range(of:Data(body.utf8)))
+            XCTAssertEqual(try a.db.count("SELECT count(*) n FROM inventory WHERE tag=212"),0)
+            XCTAssertEqual(try a.export().1,0)
+            time.ms += 200*hourMS
+            XCTAssertEqual(try a.export().1,2)
+        }
+        let reopened = try time.node(owner,path:file.path,vault:vault)
+        XCTAssertEqual(try reopened.db.rows("PRAGMA journal_mode").first?.string("journal_mode"),"wal")
+        XCTAssertTrue(try reopened.chats().isEmpty)
+        for url in [file,wal] {
+            XCTAssertNil(try Data(contentsOf:url).range(of:Data(body.utf8)))
+        }
+    }
+
+    func testUnreadableContactStaysInStoreAndMissingWeeklyKeyIsRenewed() throws {
+        let owner = try LocalIdentity(), vault = Vault()
+        do {
+            let node = try time.node(owner,path:file.path,vault:vault)
+            let id = try node.add(time.node(LocalIdentity()))
+            _ = try node.add(time.node(LocalIdentity()),name:"other")
+            try node.db.run("UPDATE contact SET code=CAST(x'ff' AS TEXT) WHERE id=?", [id])
+            vault.values.removeAll()
+        }
+        let reopened = try time.node(owner,path:file.path,vault:vault)
+        XCTAssertEqual(try reopened.contacts().map { $0.name },["other"])
+        XCTAssertEqual(try reopened.db.count("SELECT count(*) n FROM contact"),2)
+        XCTAssertEqual(try reopened.db.count("SELECT count(*) n FROM weekly"),1)
+        XCTAssertEqual(vault.values.count,1)
+    }
+
+    func testWeeklyDeletionWaitsAFullHourAfterFirstObservation() throws {
+        let vault = Vault(), node = try time.node(LocalIdentity(),vault:vault)
+        let first = try XCTUnwrap(vault.values.keys.first)
+        time.ms += 528*hourMS
+        _ = try node.maintain()
+        time.ms += hourMS-1
+        _ = try node.maintain()
+        XCTAssertNotNil(vault.values[first])
+        time.ms += 1
+        _ = try node.maintain()
+        XCTAssertNil(vault.values[first])
     }
 
     func testWeeklyDeletionNeedsTwoRealObservations() throws {
@@ -216,6 +254,9 @@ final class PersistenceTests: XCTestCase {
         let name = try XCTUnwrap(node.db.rows("SELECT name FROM weekly ORDER BY last LIMIT 1").first?.string("name"))
         vault.values[name] = Data([0])
         XCTAssertThrowsError(try node.consider([Arrival(item:pseudo(1).0,time:time.ms)],time:time.ms))
-        XCTAssertThrowsError(try node.maintain())
+        _ = try node.maintain()
+        XCTAssertEqual(try node.db.count("SELECT count(*) n FROM weekly WHERE name=?", [name]),0)
+        XCTAssertNotEqual(try node.weekly(hour),weekly)
+        XCTAssertNoThrow(try node.consider([Arrival(item:pseudo(1).0,time:time.ms)],time:time.ms))
     }
 }

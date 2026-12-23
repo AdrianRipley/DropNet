@@ -69,7 +69,7 @@ class ContactsTest {
 
     @Test fun similarNamesAreOneName() {
         add("Team Ä", alice, inPerson = true)
-        for (same in listOf("team ä", " TEAM A\u0308 ", "\uFF34eam ä")) {
+        for (same in listOf("team ä", " TEAM A\u0308 ", "\uFF34eam ä", "Te\u200Bam Ä", "\u202ETeam Ä", "Team\u200D Ä")) {
             assertTrue(same, ContactRules.sameName("Team Ä", same))
             assertEquals(AddResult.KEY_CHANGED, add(same, mallory))
             assertEquals("Team Ä", book.single().name)
@@ -79,6 +79,12 @@ class ContactsTest {
         assertEquals(AddResult.DUPLICATE_KEY, add("Team A", alice))
         assertEquals(AddResult.ADDED, add("Team A", mallory))
         assertEquals(2, book.size)
+    }
+
+    @Test fun namesKeepNothingThatNobodySees() {
+        assertEquals("AB", ContactRules.normalize(" \u202EA\u200BB\u2069\uFEFF "))
+        assertNull(ContactRules.normalize("\u200B\u2060"))
+        assertEquals("\uD83D\uDC69\u200D\uD83D\uDD27", ContactRules.normalize("\uD83D\uDC69\u200D\uD83D\uDD27"))
     }
 
     @Test fun oneKeyOneNameAndNeverOneself() {

@@ -76,7 +76,7 @@ hours before or after: 18 to 30 hours in all.
 | State | Meaning |
 |---|---|
 | Waiting | no other device has taken it yet |
-| Travelling · taken by N | at least one device is carrying it; it does not mean it has arrived |
+| Travelling · taken by N | at least one other device has taken it; it does not mean it has arrived |
 | Delivered | it reached the other person's device; it does not mean it was seen or read |
 | Expired | the time is over without a confirmation; it may still have arrived |
 | Cancelled | you cancelled sending it; it may have arrived already |

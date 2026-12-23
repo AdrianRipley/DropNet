@@ -4,6 +4,7 @@ package org.dropnet.demo
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -24,6 +25,9 @@ import java.util.concurrent.TimeUnit
 object PlatformCheck {
     fun run(test: SelfTestInstrumentation) {
         val context = test.targetContext
+        if (test.disposable && test.part?.startsWith("relay-") == true) {
+            return RelayCheck(test).run(test.part!!)
+        }
         val request = File(context.cacheDir, "ble-check")
         if (test.disposable && request.exists()) {
             val fields = request.readText().trim().split(" ")
@@ -114,6 +118,14 @@ object PlatformCheck {
             vault.save(name + "b", secret)
             check((aliases() - before).size == 2)
             check(AndroidVault(context).load(name).contentEquals(secret))
+            // Damaged for good is the same as gone.
+            val whole = file.readBytes()
+            for (damaged in listOf(whole.clone().also { it[20] = (it[20] + 1).toByte() }, whole.copyOf(27), ByteArray(0))) {
+                file.writeBytes(damaged)
+                check(vault.load(name) == null)
+            }
+            file.writeBytes(whole)
+            check(vault.load(name).contentEquals(secret))
             vault.delete(name)
             check(!file.exists() && vault.load(name) == null && (aliases() - before).size == 1)
             check(vault.load(name + "b").contentEquals(secret))
@@ -187,13 +199,18 @@ object PlatformCheck {
             ParcelFileDescriptor.AutoCloseInputStream(test.uiAutomation.executeShellCommand("svc bluetooth $command"))
                 .use { it.readBytes() }
         }
+        var missing = emptyList<String>()
         test.runOnMainSync {
             host = Participation.of(app) { _, _, _ -> node }
-            check(host.missingPermissions().isEmpty())
-            host.participate(true, true)
+            missing = host.missingPermissions()
         }
+        check(missing.isEmpty()) { "Install the app with adb install -g: without $missing nothing can be tried" }
+        // The emulators of older systems have no Bluetooth: there the app must say so and keep serving files and messages.
+        val bluetooth = app.getSystemService(BluetoothManager::class.java)?.adapter != null
+        val working = if (bluetooth) Host.Radio.ON else Host.Radio.UNSUPPORTED
+        test.runOnMainSync { host.participate(true, true) }
         try {
-            awaitState { host.radio == Host.Radio.ON && manager.activeNotifications.any { it.id == 7 } }
+            awaitState { host.radio == working && manager.activeNotifications.any { it.id == 7 } }
             check(timed.await(5, TimeUnit.SECONDS))
             val answer = CountDownLatch(1)
             test.runOnMainSync {
@@ -207,15 +224,18 @@ object PlatformCheck {
             awaitState { manager.activeNotifications.any { it.id == 8 } }
             val message = manager.activeNotifications.single { it.id == 8 }.notification
             check(message.channelId == "messages" && message.extras.getCharSequence(Notification.EXTRA_TEXT) == null)
-            try {
-                bluetooth("disable")
-                awaitState { host.radio == Host.Radio.BLUETOOTH_OFF && host.participating }
-            } finally { bluetooth("enable") }
-            awaitState { host.radio == Host.Radio.ON }
+            if (bluetooth) {
+                try {
+                    bluetooth("disable")
+                    awaitState { host.radio == Host.Radio.BLUETOOTH_OFF && host.participating }
+                } finally { bluetooth("enable") }
+                awaitState { host.radio == Host.Radio.ON }
+            }
+            val radios = if (bluetooth) listOf("radio BLUETOOTH_OFF", "radio ON") else listOf("radio UNSUPPORTED")
             val report = CountDownLatch(1)
             test.runOnMainSync {
                 host.report {
-                    if ("calls=3" in it && "radio BLUETOOTH_OFF" in it && "radio ON" in it) report.countDown()
+                    if ("calls=3" in it && radios.all(it::contains)) report.countDown()
                 }
             }
             check(report.await(5, TimeUnit.SECONDS))
@@ -242,7 +262,7 @@ object PlatformCheck {
                 check(app.getSharedPreferences("node", 0).getBoolean("backgroundWanted", false))
                 host.participate(true, true)
             }
-            awaitState { host.radio == Host.Radio.ON }
+            awaitState { host.radio == working }
             val action = manager.activeNotifications.single { it.id == 7 }.notification.actions.single()
             action.actionIntent.send()
             awaitState { host.radio == Host.Radio.OFF && !host.participating && manager.activeNotifications.none { it.id == 7 } }

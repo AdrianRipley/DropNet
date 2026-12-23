@@ -9,6 +9,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Bundle
+import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.WindowInsets
@@ -201,6 +202,22 @@ class ScreenDriver(val test: SelfTestInstrumentation) {
         until("the phone is turned back") { activities.lastOrNull().let { it != null && it !== second } }
         settle()
         check()
+    }
+
+    /** As the system does with an activity that it had ended: a new one from the saved state. */
+    fun madeAgain() {
+        val old = activities.last()
+        test.runOnMainSync { old.recreate() }
+        until("the activity is made again") { activities.lastOrNull().let { it != null && it !== old } }
+        settle()
+    }
+
+    /** The size of what the system has to keep for the open activity. */
+    fun savedBytes(): Int {
+        val state = Bundle()
+        test.runOnMainSync { test.callActivityOnSaveInstanceState(activities.last(), state) }
+        val parcel = Parcel.obtain()
+        return try { parcel.writeBundle(state); parcel.dataSize() } finally { parcel.recycle() }
     }
 
     fun settle() = runCatching { phone.waitForIdle(150, 3000) }.let { }

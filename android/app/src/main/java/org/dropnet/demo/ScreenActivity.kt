@@ -7,12 +7,14 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PersistableBundle
 import android.provider.Settings
 import android.view.View
 import android.view.WindowInsets
@@ -34,10 +36,16 @@ abstract class ScreenActivity : Activity() {
     private var dialog: AlertDialog? = null
     private var backCallback: Any? = null
     private var started = false
+
+    /** Screens and unsent texts of an installation that was erased must not come back, whichever activity kept them. */
+    private lateinit var installation: String
     private val changed: () -> Unit = { top.refresh() }
     private val news: () -> Unit = { deliver() }
 
     protected val top: Screen get() = stack.last()
+
+    /** Whether [screen] is what the user sees now. */
+    fun shows(screen: Screen): Boolean = started && top === screen
 
     /** The screens to begin with, the lowest first. */
     protected abstract fun first(intent: Intent): List<Screen>
@@ -48,17 +56,21 @@ abstract class ScreenActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         host = Host.of(this)
+        installation = Choices.installation(this)
+        // The list of recent apps must not show conversations.
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         @Suppress("DEPRECATION") // From Android 15 the content always reaches the edges.
         if (Build.VERSION.SDK_INT in 30..34) window.setDecorFitsSystemWindows(false)
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         frame = FrameLayout(this)
         frame.setOnApplyWindowInsetsListener { _, insets -> keepClearOf(insets); insets }
         setContentView(frame)
-        val saved = savedInstanceState?.let { bundles(it) }
-        if (saved.isNullOrEmpty()) stack += first(intent) else {
+        val state = savedInstanceState?.takeIf { it.getString(INSTALLATION) == installation }
+        val saved = state?.let { bundles(it) }
+        if (saved.isNullOrEmpty()) stack += first(if (savedInstanceState == null) intent else Intent()) else {
             saved.mapTo(stack) { Place.valueOf(it.getString(PLACE)!!).make(this, it) }
             // Still there after a rotation; gone if the system had ended the process meanwhile.
-            savedInstanceState.getBundle(DRAFTS)?.let { old ->
+            state.getBundle(DRAFTS)?.let { old ->
                 for (key in old.keySet()) Memory.drafts.putIfAbsent(key.toLong(), old.getString(key)!!)
             }
         }
@@ -68,7 +80,18 @@ abstract class ScreenActivity : Activity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putParcelableArrayList(STACK, stack.mapTo(ArrayList()) { it.save() })
-        outState.putBundle(DRAFTS, Bundle().also { for ((contact, text) in Memory.drafts) it.putString(contact.toString(), text) })
+        outState.putString(INSTALLATION, installation)
+        outState.putBundle(DRAFTS, draftsToKeep())
+    }
+
+    /** The system ends an app that wants to keep too much. The longest texts are left out: they stay only in memory. */
+    private fun draftsToKeep() = Bundle().apply {
+        var room = DRAFT_ROOM
+        for ((contact, text) in Memory.drafts.entries.sortedBy { it.value.length }) {
+            room -= text.length
+            if (room < 0) return@apply
+            putString(contact.toString(), text)
+        }
     }
 
     override fun onStart() {
@@ -213,8 +236,9 @@ abstract class ScreenActivity : Activity() {
     }
 
     private fun deliver() {
-        if (Memory.wiped) {
-            Memory.wiped = false
+        val now = Choices.installation(this)
+        if (now != installation) {
+            installation = now
             restart(first(Intent()))
         }
         top.refresh()
@@ -247,8 +271,12 @@ abstract class ScreenActivity : Activity() {
     fun shareText(text: String) = start(Intent.createChooser(
         Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
 
-    fun copy(text: String) {
-        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(getString(R.string.app_name), text))
+    /** [private]: the system does not show the text while it says that something was copied. */
+    fun copy(text: String, private: Boolean = false) {
+        val clip = ClipData.newPlainText(getString(R.string.app_name), text)
+        if (private && Build.VERSION.SDK_INT >= 33)
+            clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
         // From Android 13 the system shows what was copied.
         if (Build.VERSION.SDK_INT < 33) say(R.string.copied)
     }
@@ -283,6 +311,10 @@ abstract class ScreenActivity : Activity() {
         const val PLACE = "place"
         const val STACK = "stack"
         const val DRAFTS = "drafts"
+        const val INSTALLATION = "installation"
+
+        /** Characters; the state of all activities of an app has to fit in about a megabyte. */
+        const val DRAFT_ROOM = 64_000
         const val REQUEST_PERMISSIONS = 1
 
         @Suppress("DEPRECATION") // The typed variant exists only from Android 13.

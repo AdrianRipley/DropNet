@@ -49,17 +49,21 @@ Logical tables; names may differ.
 | `meta` | schema version, highest clock seen, preferences |
 
 - An envelope and its message row are written in the same transaction, for sending and for receiving.
-- **Opening state** of an envelope: *not tried*, *not for us*, *unknown sender*, *delivered*. After a
-  restart the node resumes those not tried; when a contact is verified it retries the unknown senders.
+- **Opening state** of an envelope: *not tried*, *not for us*, *unknown sender*, *delivered*, and *waiting*
+  when it is for us but there is no room for the message or its key cannot be read now. After a restart
+  the node resumes those not tried; when a contact is verified it retries the unknown senders, when room
+  or the key returns those that wait.
   The interface shows how many are held back because their sender is not a verified contact.
 - `delivered` and `due` are private: they never appear in the inventory, in the choice of what to
   evict or in an answer to a neighbour. Deleting a message or removing a contact keeps the rows in
-  `delivered`: the same person may be added again.
+  `delivered`: the same person may be added again. A row is forgotten only after two moments at least
+  an hour apart have found its time over: one wrong clock is not enough.
 - Replacing an envelope with its receipt, and writing a message with its `delivered` row and its due
   receipt, are single transactions.
 - A write that fails is answered with "refused", never with "stored".
-- A database that cannot be opened is reported and kept. It is never replaced silently. A single stored
-  item that turns out to be damaged is removed and the node goes on.
+- A database that cannot be opened is reported and kept. It is never replaced silently. The node continues after
+  removing a damaged stored item, replacing a damaged or missing weekly key, or skipping an unreadable
+  contact without deleting it.
 - **Statistics** (counters, neighbours met, time of the last encounter, highest time seen) stay in memory and are
   written with the next change of content, by `maintain` at most once a minute, and when the node is closed. The
   end of an encounter alone writes nothing: a stranger who opens and closes links without pause must not wear out

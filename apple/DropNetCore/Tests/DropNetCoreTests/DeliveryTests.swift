@@ -45,6 +45,22 @@ final class DeliveryTests: XCTestCase {
         }
     }
 
+    func testSecondEnvelopeWithSameSenderAndCommitmentIsFinal() throws {
+        let a = try time.node(LocalIdentity()), b = try time.node(LocalIdentity())
+        let peer = try b.add(a), key = try XCTUnwrap(b.me)
+        func seal(_ text: String) throws -> Item {
+            try Item.seal(text,from:XCTUnwrap(a.identity),to:key,key:key.x,
+                          created:time.ms,expires:time.ms/hourMS+72,secret:Data(repeating:1,count:16),
+                          weekly:a.weekly(time.ms/hourMS))
+        }
+        let first = try seal("first"), second = try seal("second")
+        XCTAssertNotEqual(first.id,second.id)
+        XCTAssertEqual(try b.importFile(writeFile([first,second])).stored,2)
+        XCTAssertEqual(try b.messages(contact:peer,limit:10).map { $0.text },["first"])
+        XCTAssertEqual(try b.db.count("SELECT opening n FROM inventory WHERE id=?", [second.id]),3)
+        XCTAssertEqual(try b.db.count("SELECT count(*) n FROM due"),1)
+    }
+
     func testSameCommitmentDifferentSendersAndExpiry() throws {
         let a = try time.node(LocalIdentity()), b = try time.node(LocalIdentity()), c = try time.node(LocalIdentity())
         let peer = try b.add(a)
@@ -107,6 +123,21 @@ final class DeliveryTests: XCTestCase {
         XCTAssertEqual(notifications,1)
     }
 
+    func testNamesKeepNothingThatNobodySees() throws {
+        let a = try time.node(LocalIdentity()), b = try time.node(LocalIdentity()), c = try time.node(LocalIdentity())
+        let anna = try b.add(a,name:"\u{202e}\u{200b}An\u{ad}na\u{feff} "), other = try b.add(c,name:"Else")
+        XCTAssertEqual(try b.contacts().first { $0.id == anna }?.name,"Anna")
+        for name in ["An\u{200b}na","An\u{200d}na","\u{2066}anna\u{2069}","ANNA\u{200e}"] {
+            XCTAssertEqual(try b.rename(contact:other,name:name),.nameTaken,name.debugDescription)
+        }
+        for name in ["\u{200b}","\u{202e}\u{2066} \u{feff}",String(repeating:"x",count:41)] {
+            XCTAssertEqual(try b.rename(contact:other,name:name),.invalidName,name.debugDescription)
+        }
+        // Joiners belong to the spelling of some languages.
+        XCTAssertEqual(try b.rename(contact:other,name:"نامه\u{200c}ها"),.replaced)
+        XCTAssertEqual(try b.contacts().first { $0.id == other }?.name,"نامه\u{200c}ها")
+    }
+
     func testNamesCodeAndVerificationAfterRefusal() throws {
         let a = try time.node(LocalIdentity()), b = try time.node(LocalIdentity()), c = try time.node(LocalIdentity())
         let code = try XCTUnwrap(a.me?.code)
@@ -133,6 +164,44 @@ final class DeliveryTests: XCTestCase {
         let id = try b.add(c,name:"other")
         XCTAssertEqual(try b.rename(contact:id,name:"STRASSE"),.nameTaken)
         XCTAssertEqual(try b.contacts().count,2)
+    }
+
+    func testFailedRefusalBatchIsRetriedWithoutAnotherOffer() throws {
+        let a = try time.node(LocalIdentity()), b = try time.node(LocalIdentity())
+        let peer = try a.add(b)
+        _ = try b.add(a)
+        b.capacity = 0
+        for text in ["one","two"] {
+            XCTAssertEqual(try a.send(contact:peer,text:text,days:1),.saved)
+        }
+        try b.db.run("CREATE TRIGGER broken BEFORE INSERT ON message BEGIN SELECT RAISE(ABORT,'full'); END")
+        try meet(a,b)
+        XCTAssertEqual(b.deferred.count,2)
+        XCTAssertTrue(b.refused.isEmpty)
+        try b.db.run("DROP TRIGGER broken")
+        _ = try b.maintain()
+        XCTAssertTrue(b.deferred.isEmpty)
+        XCTAssertEqual(try b.db.count("SELECT count(*) n FROM message"),2)
+    }
+
+    func testOpeningDeadlineWhileReceivingLinkIsStillOpen() throws {
+        let a = try time.node(LocalIdentity()), b = try time.node(LocalIdentity())
+        let peer = try a.add(b)
+        _ = try b.add(a)
+        let link = try XCTUnwrap(b.open(initiator:false,neighbour:"busy",link:.network))
+        defer { _ = link.end() }
+        XCTAssertEqual(try a.send(contact:peer,text:"still open",days:1),.saved)
+        let item = try Item(XCTUnwrap(a.db.rows("SELECT raw FROM inventory").first?.bytes("raw")))
+        var pending: [Arrival] = []
+        XCTAssertEqual(b.accept(item,via:"busy",file:true,pending:&pending),1)
+        b.enqueue(pending)
+        time.ms += 30000
+        XCTAssertEqual(try b.maintain(),time.ms+1)
+        XCTAssertTrue(try b.chats().isEmpty)
+        time.ms += 1
+        _ = try b.maintain()
+        XCTAssertEqual(try b.chats().first?.last.text,"still open")
+        XCTAssertTrue(b.deferred.isEmpty)
     }
 
     func testArrivalWhileAnotherLinkIsOpen() throws {

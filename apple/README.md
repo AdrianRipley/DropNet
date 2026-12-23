@@ -14,7 +14,8 @@ One SwiftUI app for iOS and iPadOS 17 or later and macOS 14 or later.
 | `App/Resources` | texts in English and Italian, icon, privacy manifest |
 | `App/UITests` | opens every screen and keeps pictures |
 
-**State: test version.** The app was written on a computer without Xcode. The package `DropNetCore` is tested on Linux.
+**State: test version.** The app was written on a computer without Xcode. GitHub's Macs, Intel and Apple silicon, build it
+with Xcode 26.6. The package `DropNetCore` is tested on Linux.
 Nothing here says that the app works on real devices until somebody has tried it there and written down the result.
 
 ## Build with a Mac

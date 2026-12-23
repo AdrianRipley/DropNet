@@ -123,16 +123,20 @@ final class Core: NodeAPI {
     }
 
     func contacts() throws -> [Contact] {
-        try db.rows("SELECT * FROM contact ORDER BY name").map { row in
-            let pending = row.isNull("pending") ? nil : try key(row.string("pending"))
-            let verified = try row.int("verified") == 1
-            return try Contact(id: row.int("id"), name: row.string("name"), key: key(row.string("code")),
-                               state: pending != nil ? .keyChanged : verified ? .verified : .pending, pendingKey: pending)
+        try db.rows("SELECT * FROM contact ORDER BY name", tolerateInvalidFields:true).compactMap { row in
+            try? contact(row)
         }
     }
 
+    private func contact(_ row: Row) throws -> Contact {
+        let pending = row.isNull("pending") ? nil : try key(row.string("pending"))
+        let verified = try row.int("verified") == 1
+        return try Contact(id: row.int("id"), name: row.string("name"), key: key(row.string("code")),
+                           state: pending != nil ? .keyChanged : verified ? .verified : .pending, pendingKey: pending)
+    }
+
     private func clean(_ name: String) -> String? {
-        let value = name.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
+        let value = name.withoutUnseen.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
         return (1...40).contains(value.count) && value.utf8.count <= 512 ? value : nil
     }
 

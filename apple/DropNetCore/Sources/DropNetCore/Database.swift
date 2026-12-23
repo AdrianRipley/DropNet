@@ -50,7 +50,7 @@ final class Database {
         sqlite3_limit(handle, SQLITE_LIMIT_LENGTH, 65536)
         try run("PRAGMA trusted_schema = OFF")
         try run("PRAGMA secure_delete = ON")
-        try run("PRAGMA synchronous = FULL")
+        try run("PRAGMA foreign_keys = ON")
         let version = try count("PRAGMA user_version", key: "user_version")
         if version == 0 {
             guard try count("SELECT count(*) n FROM sqlite_master") == 0 else { throw StoreError.invalidDatabase }
@@ -67,6 +67,12 @@ final class Database {
             guard try count("SELECT count(*) n FROM sqlite_master WHERE type='table' AND name=?", [table]) == 1
             else { throw StoreError.invalidDatabase }
         }
+        let mode = try rows("PRAGMA journal_mode=WAL").first?.string("journal_mode")
+        guard mode == "wal" || (path == ":memory:" && mode == "memory") else { throw StoreError.invalidDatabase }
+        try run("PRAGMA synchronous = FULL")
+        // Request a hardware flush on Apple for both committed writes and WAL checkpoints.
+        try run("PRAGMA fullfsync = ON")
+        try run("PRAGMA checkpoint_fullfsync = ON")
         if version == 1 {
             try transaction {
                 for statement in Self.version2 { try run(statement) }
@@ -96,7 +102,7 @@ final class Database {
         return try first.int(key)
     }
 
-    func rows(_ sql: String, _ args: [Any] = []) throws -> [Row] {
+    func rows(_ sql: String, _ args: [Any] = [], tolerateInvalidFields: Bool = false) throws -> [Row] {
         var pointer: OpaquePointer?
         let result = sqlite3_prepare_v2(handle, sql, -1, &pointer, nil)
         guard result == SQLITE_OK, let statement = pointer else { throw StoreError.sqlite(result) }
@@ -140,6 +146,7 @@ final class Database {
                 }
                 if type == SQLITE_BLOB { fields[key] = data }
                 else if type == SQLITE_TEXT, let text = strictUTF8(data) { fields[key] = text }
+                else if tolerateInvalidFields { fields[key] = NSNull() }
                 else { throw StoreError.invalidDatabase }
             }
             resultRows.append(Row(values: fields))

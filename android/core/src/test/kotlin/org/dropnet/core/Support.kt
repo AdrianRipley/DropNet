@@ -109,8 +109,14 @@ internal class JdbcDb(path: String = ":memory:") : Db {
 internal class MemoryVault : KeyVault {
     val secrets = HashMap<String, ByteArray>()
     val deleted = ArrayList<String>()
+
+    /** The system can refuse to read a key for a while. */
+    var failing = false
     override fun save(name: String, secret: ByteArray) { secrets[name] = secret.copyOf() }
-    override fun load(name: String) = secrets[name]?.copyOf()
+    override fun load(name: String): ByteArray? {
+        check(!failing) { "The vault cannot be read now" }
+        return secrets[name]?.copyOf()
+    }
     override fun delete(name: String) {
         if (secrets.remove(name) != null) deleted += name
     }

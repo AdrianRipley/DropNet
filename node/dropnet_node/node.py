@@ -10,7 +10,8 @@ from contextlib import ExitStack
 from pathlib import Path
 
 from . import encounter, frames, store
-from .api import AddResult, Change, Chat, ContactState, Imported, LinkKind, Outcome, Overview, SendResult, same_name
+from .api import (AddResult, Change, Chat, ContactState, Imported, LinkKind, Outcome, Overview, SendResult, clean_name,
+                  same_name)
 from .envelope import (ENVELOPE_SIZES, MAX_TEXT_BYTES, NO_TOKEN, RECEIPT_BYTES, TEXT, Envelope, PublicIdentity,
                        Receipt, Rejected, is_live, new_secret, open_envelope, receive_key_of, seal)
 from .frames import KNOWN, REFUSED, STORED
@@ -204,8 +205,8 @@ class Node:
                      if same_name(old, name)), None)
 
     def add_contact(self, name, code, in_person):
-        name = name.strip()
-        if not 1 <= len(name) <= 40:
+        name = clean_name(name)
+        if name is None:
             return AddResult.INVALID_NAME, None
         try:
             key = PublicIdentity.parse(code)
@@ -261,8 +262,8 @@ class Node:
         self._schedule()
 
     def rename(self, contact, name):
-        name = name.strip()
-        if not 1 <= len(name) <= 40:
+        name = clean_name(name)
+        if name is None:
             return AddResult.INVALID_NAME
         if self._named(name) not in (None, contact):
             return AddResult.NAME_TAKEN

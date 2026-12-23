@@ -87,7 +87,12 @@ internal class Link(private val node: Node, private val initiator: Boolean, priv
     override fun inventory() = node.hold.inventory()
     override fun envelope(id: Id) = node.hold.envelope(id)
     override fun receipt(id: Id) = node.hold.receipt(id)
-    override fun choose(ids: List<Id>, count: Int) = Limits.offers(ids, count, node.random)
+
+    /** Only envelopes that are here take part in the draw: an id that is only remembered would waste a place. */
+    override fun choose(ids: List<Id>, count: Int): List<Id> {
+        val held = node.hold.held()
+        return Limits.offers(ids.filter { it in held }, count, node.random)
+    }
 
     /** An envelope already known does not count as tried. */
     override fun admit(envelope: Envelope): Int {

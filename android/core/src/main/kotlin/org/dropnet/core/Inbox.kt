@@ -22,6 +22,10 @@ internal class Inbox(private val db: Db, private val identity: LocalIdentity?, p
     var unopened = true
         private set
 
+    /** False while the vault fails to give a receive key: what does not open may still be for this user. */
+    var complete = identity == null
+        private set
+
     // The permanent key first, then the receive keys still held.
     private var keys = listOfNotNull(identity?.let { Sealing.keyPair(it.export().copyOfRange(32, 64)) })
     private var newest: Pair<ByteArray, Long>? = null
@@ -35,8 +39,13 @@ internal class Inbox(private val db: Db, private val identity: LocalIdentity?, p
             if (refused.size > REFUSED_REMEMBERED) refused.remove(refused.first())
         }
         // A failure here must not be seen on the link: a stored envelope is tried again later.
-        val arrived = try { open(envelope, stored) } catch (_: Exception) { unopened = unopened || stored; false }
+        val arrived = try { open(envelope, stored, clock.now()) } catch (_: Exception) { unopened = unopened || stored; false }
         if (arrived) changed(Change.ARRIVED)
+    }
+
+    /** The hour has changed: an envelope that was too far ahead for a clock that had gone back may be live now. */
+    fun again() {
+        unopened = true
     }
 
     /** Opens a batch of the stored envelopes not tried yet. */
@@ -45,16 +54,21 @@ internal class Inbox(private val db: Db, private val identity: LocalIdentity?, p
             unopened = false
             return
         }
-        val batch = db.query(Sql.WITH_STATE, Opening.NOT_TRIED) { Triple(it.bytes(0), if (it.isNull(1)) null else it.bytes(1), it.long(2)) }
-        unopened = batch.size == 64
-        for ((id, raw, expires) in batch) {
+        val hour = clock.hour()
+        val batch = db.query(Sql.WITH_STATE, Opening.NOT_TRIED, hour, hour + MAX_AHEAD_HOURS) {
+            Triple(it.bytes(0), if (it.isNull(1)) null else it.bytes(1), it.long(2)) to it.long(3)
+        }
+        for ((item, time) in batch) {
+            val (id, raw, expires) = item
             val envelope = hold.checked(id, raw, expires) ?: continue
-            val arrived = try { open(envelope, true) } catch (_: IllegalArgumentException) {
+            val arrived = try { open(envelope, true, time) } catch (_: IllegalArgumentException) {
                 db.exec(Sql.ENVELOPE_OPENED, Opening.NOT_FOR_US, id)
                 false
             }
             if (arrived) changed(Change.ARRIVED)
         }
+        // Only now: after a write that failed they are tried again.
+        unopened = batch.size == 64
     }
 
     /** Contacts changed: envelopes whose sender was unknown are tried again, also those that were refused for lack of room. */
@@ -63,8 +77,8 @@ internal class Inbox(private val db: Db, private val identity: LocalIdentity?, p
         if (db.exec(Sql.SET_STATE, Opening.NOT_TRIED, state) > 0) unopened = true
     }
 
-    /** True if a message is shown for the first time. */
-    private fun open(envelope: Envelope, stored: Boolean): Boolean {
+    /** True if a message is shown for the first time. [time]: when the envelope came here. */
+    private fun open(envelope: Envelope, stored: Boolean, time: Long): Boolean {
         val me = identity ?: return false
         val id = envelope.id.bytes
         var sender: Known? = null
@@ -75,11 +89,12 @@ internal class Inbox(private val db: Db, private val identity: LocalIdentity?, p
                 sender?.contact?.key
             }
         } catch (e: Rejected) {
-            if (stored) db.exec(Sql.ENVELOPE_OPENED, if (e.reason == Reject.UNKNOWN_SENDER) Opening.UNKNOWN_SENDER else Opening.NOT_FOR_US, id)
+            val state = if (e.reason == Reject.UNKNOWN_SENDER) Opening.UNKNOWN_SENDER else if (complete) Opening.NOT_FOR_US else Opening.NO_KEY
+            if (stored) db.exec(Sql.ENVELOPE_OPENED, state, id) else if (state == Opening.NO_KEY) refused -= envelope.id
             return false
         }
         val arrived = db.transaction {
-            val state = deliver(envelope, opened, sender!!)
+            val state = deliver(envelope, opened, sender!!, time)
             if (stored) db.exec(Sql.ENVELOPE_OPENED, state ?: Opening.DELIVERED, id)
             state == null
         }
@@ -92,21 +107,20 @@ internal class Inbox(private val db: Db, private val identity: LocalIdentity?, p
      * the opening state of an envelope that shows nothing. A message is taken once for each pair of sender and
      * commitment (SPEC 4): another envelope with a pair already seen is like one for somebody else.
      */
-    private fun deliver(envelope: Envelope, opened: Opened, sender: Known): Int? {
+    private fun deliver(envelope: Envelope, opened: Opened, sender: Known, time: Long): Int? {
         val id = envelope.id.bytes
         val from = sender.contact.key.contactId
         if (db.count(Sql.DELIVERED_HAS, from, envelope.commit) > 0) return Opening.NOT_FOR_US
         if (db.count(Sql.DELIVERED_COUNT) >= Limits.DELIVERED || db.count(Sql.DELIVERED_OF, from) >= Limits.DELIVERED_PER_CONTACT)
             return Opening.WAITS
-        val now = clock.now()
         val text = opened.type == TEXT
         // As bytes: U+0000 and a leading U+FEFF come back from the database as they went in.
-        val row = db.insert(Sql.MESSAGE_INSERT, sender.contact.id, 0, opened.text.toByteArray(), opened.created, now,
+        val row = db.insert(Sql.MESSAGE_INSERT, sender.contact.id, 0, opened.text.toByteArray(), opened.created, time,
             envelope.expires * HOUR_MILLIS, id, null, MessageState.RECEIVED.ordinal, 1, if (text) 0 else 1)
         if (row < 0) return Opening.NOT_FOR_US
         db.insert(Sql.DELIVERED_INSERT, from, envelope.commit, envelope.expires * HOUR_MILLIS + GuardedClock.MAX_LEAD_MILLIS)
         if (text && opened.wantsReceipt && receipts)
-            db.insert(Sql.DUE_INSERT, id, envelope.receipt(opened.token).raw, envelope.expires, now + Limits.receiptDelay(random))
+            db.insert(Sql.DUE_INSERT, id, envelope.receipt(opened.token).raw, envelope.expires, clock.now() + Limits.receiptDelay(random))
         opened.receiveKey()?.let { (last, key) ->
             val held = sender.receiveKey
             if (held == null || last > sender.receiveLast || last == sender.receiveLast && compareBytes(key, held) > 0)
@@ -135,14 +149,23 @@ internal class Inbox(private val db: Db, private val identity: LocalIdentity?, p
 
     fun nextRelease(): Long? = db.query(Sql.DUE_NEXT) { if (it.isNull(0)) null else it.long(0) }.first()
 
-    /** Forgets what was delivered 24 hours after its expiry; messages that waited for a place there are tried again. */
+    /**
+     * Forgets what was delivered once that has been due, 24 hours after its expiry, at two moments at least an hour
+     * apart: a clock that jumps ahead for a moment must not bring back a message already shown. In the same step the
+     * messages that waited for a place there are tried again.
+     */
     fun forget(now: Long) {
-        if (db.exec(Sql.DELIVERED_EXPIRE, now) > 0) retry(Opening.WAITS)
+        db.transaction {
+            db.exec(Sql.DELIVERED_NOT_OVER, now, now, now)
+            if (db.exec(Sql.DELIVERED_FORGET, now - HOUR_MILLIS) > 0) retry(Opening.WAITS)
+            db.exec(Sql.DELIVERED_OVER, now, now)
+        }
     }
 
     /**
      * Own receive keys (protocol/SPEC.md, section 10): a new pair every 168 hours, at most four. The private part of an
-     * old one is deleted only when it has been due at two moments at least an hour apart.
+     * old one is deleted only when it has been due at two moments at least an hour apart. Only a pair whose private part
+     * is here is announced.
      */
     fun rotate(now: Long) {
         if (identity == null) return
@@ -157,18 +180,27 @@ internal class Inbox(private val db: Db, private val identity: LocalIdentity?, p
             }
             if (due != (seen != null)) db.exec(Sql.KEY_SEEN, if (due) now else null, public)
             true
-        }.map { it.first to it.second }.toMutableList()
+        }.map { it.first to it.second }
+        var readable = true
+        val here = kept.mapNotNull { pair ->
+            // Null: the private part is gone for good. A failure: it may come back, and what it opens waits for it.
+            val private = try { vault.load(name(pair.first)) } catch (_: Exception) { readable = false; null }
+            private?.takeIf { it.size == 32 && Sealing.publicOf(it).contentEquals(pair.first) }?.let { pair to Sealing.keyPair(it) }
+        }
         // A pair made while the clock was wrong and ahead is kept, but it is not the one announced.
-        var current = kept.filter { it.second - RECEIVE_KEY_HOURS <= hour }.maxByOrNull { it.second }
+        val current = here.map { it.first }.filter { it.second - RECEIVE_KEY_HOURS <= hour }.maxByOrNull { it.second }
+        keys = keys.take(1) + here.map { it.second }
+        newest = current
+        if (readable && !complete) retry(Opening.NO_KEY)
+        complete = readable
         if (kept.size < Limits.RECEIVE_KEYS && (current == null || hour - (current.second - RECEIVE_KEY_HOURS) >= Limits.NEW_KEY_HOURS)) {
             val private = X25519PrivateKeyParameters(random).encoded
-            current = Sealing.publicOf(private) to hour + RECEIVE_KEY_HOURS
-            vault.save(name(current.first), private)
-            db.insert(Sql.KEY_INSERT, current.first, current.second)
-            kept += current
+            val made = Sealing.publicOf(private) to hour + RECEIVE_KEY_HOURS
+            vault.save(name(made.first), private)
+            db.insert(Sql.KEY_INSERT, made.first, made.second)
+            keys = keys + Sealing.keyPair(private)
+            newest = made
         }
-        keys = keys.take(1) + kept.mapNotNull { (public, _) -> vault.load(name(public))?.takeIf { it.size == 32 }?.let(Sealing::keyPair) }
-        newest = current
     }
 
     /** The extension that announces the newest own receive key, if one is valid at [hour]. */

@@ -21,6 +21,9 @@ internal class Hold(private val db: Db, private val clock: Clock, private val st
         sound.map { Entry(Id(it.first), it.second, it.third) }.sortedBy { it.id }.also { snapshot = it }
     }
 
+    /** The ids of the envelopes that are here, without those only remembered. */
+    fun held(): Set<Id> = db.query(Sql.HELD_IDS) { Id(it.bytes(0)) }.toHashSet()
+
     fun envelope(id: Id): Envelope? = stored(id.bytes)?.takeIf { isLive(it.expires, clock.hour()) }
 
     private fun stored(id: ByteArray): Envelope? =
@@ -137,11 +140,15 @@ internal class Hold(private val db: Db, private val clock: Clock, private val st
     /** The receipts of one frame of a neighbour in one transaction; the number of new ones. */
     fun learnAll(receipts: List<Receipt>): Int = db.transaction { receipts.count { learn(it, limited = true) == STORED } }
 
-    /** Removes what is over at [hour]; true if something went. */
+    /**
+     * Removes what is over at [hour]; true if something went. An own message is recorded as expired in the same step: if
+     * the clock was wrong and goes back, it must not look as if it were still on its way.
+     */
     fun expire(hour: Long): Boolean {
         val envelopes = db.count(Sql.COUNT_EXPIRED, hour)
         val gone = db.transaction {
-            db.exec(Sql.ENVELOPE_EXPIRE, hour) + db.exec(Sql.RECEIPT_EXPIRE, hour) + db.exec(Sql.DUE_EXPIRE, hour)
+            db.exec(Sql.ENVELOPE_EXPIRE, hour) + db.exec(Sql.RECEIPT_EXPIRE, hour) + db.exec(Sql.DUE_EXPIRE, hour) +
+                db.exec(Sql.MESSAGE_EXPIRED, MessageState.EXPIRED.ordinal, MessageState.WAITING.ordinal, hour * HOUR_MILLIS)
         }
         stats.add("envelopes_expired", envelopes)
         if (gone > 0) snapshot = null

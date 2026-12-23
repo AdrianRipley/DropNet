@@ -6,6 +6,25 @@ DropNet carries encrypted messages from device to device when they meet, over Bl
 network, without the Internet. This program does it on Linux, Raspberry Pi, macOS and Windows.
 **It is a test version**: it does not guarantee delivery and is not suitable for emergencies.
 
+## Windows and Linux executable
+
+Download and extract the [workflow artifact](../.github/workflows/programs.yml) for Windows x64,
+Linux x86_64 or Linux ARM64. The executable includes Python. Compare its hash with the matching
+line in `SHA256SUMS`. On Windows PowerShell use `Get-FileHash .\dropnet-0.7.0.dev0-windows-x64.exe`.
+On Linux use `sha256sum -c SHA256SUMS`.
+
+The file is unsigned and Windows SmartScreen may show a warning. On Windows, double-click it.
+If the window closes immediately, run the file from PowerShell to read the error.
+On Linux, give it execute permission with `chmod +x dropnet-0.7.0.dev0-linux-x86_64` (use your file's
+name) and launch it. Linux builds require glibc 2.35 or newer. Starting without arguments opens the
+local page in your browser when a desktop is available. You can also run the file from a terminal
+with `--help` or `licenses`. Use the pipx installation below to install a service.
+
+To remove the program, stop it with Ctrl+C and delete the executable. To delete your data too,
+run the executable with `erase` before deleting it. By default the data are in
+`%LOCALAPPDATA%\DropNet` on Windows and `~/.local/share/dropnet` on Linux
+(`$XDG_DATA_HOME/dropnet` if configured).
+
 ## Standalone carrier
 
 A Linux computer with Python 3.11 or newer can carry messages for others without an identity.
@@ -133,6 +152,24 @@ Protocol: [SPEC.md](../protocol/SPEC.md).
 DropNet porta messaggi cifrati da un dispositivo all'altro quando si incontrano, con il Bluetooth o la rete
 locale, senza Internet. Questo programma lo fa su Linux, Raspberry Pi, macOS e Windows.
 **È una versione di prova**: non garantisce la consegna e non è adatta alle emergenze.
+
+## Eseguibile per Windows e Linux
+
+Scarica ed estrai l'[artefatto del flusso di lavoro](../.github/workflows/programs.yml) per Windows x64,
+Linux x86_64 o Linux ARM64. L'eseguibile include Python. Confronta la sua impronta con la riga
+corrispondente in `SHA256SUMS`. In PowerShell usa `Get-FileHash .\dropnet-0.7.0.dev0-windows-x64.exe`.
+Su Linux usa `sha256sum -c SHA256SUMS`.
+
+Il file è privo di firma e Windows SmartScreen può mostrare un avviso. Su Windows aprilo con un
+doppio clic. Se la finestra si chiude subito, avvialo da PowerShell per leggere l'errore.
+Su Linux rendilo eseguibile con `chmod +x dropnet-0.7.0.dev0-linux-x86_64` (usa il nome
+del tuo file) e avvialo. Le versioni Linux richiedono glibc 2.35 o successiva. Senza argomenti si apre
+la pagina locale nel browser se è disponibile un ambiente grafico. Da terminale puoi passare
+`--help` o `licenses`. Per installare un servizio usa pipx come spiegato sotto.
+
+Per rimuovere il programma, fermalo con Ctrl+C ed elimina l'eseguibile. Per cancellare anche i dati,
+avvialo con `erase` prima di eliminarlo. I dati si trovano in `%LOCALAPPDATA%\DropNet` su Windows e in
+`~/.local/share/dropnet` su Linux (`$XDG_DATA_HOME/dropnet` se impostato).
 
 ## Un file per chi porta soltanto
 

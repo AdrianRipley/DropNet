@@ -47,6 +47,8 @@ copied into this repository or into the `dropnet` package; each one brings its o
 The standalone carrier includes Python sources and licence texts for `bleak` (common modules and BlueZ),
 `typing_extensions` 4.16.0 (PSF-2.0), `dbus-fast`, `zeroconf` and `ifaddr` 0.2.0 (MIT).
 
+The Windows and Linux executables include CPython, OpenSSL and the PyInstaller bootloader; run them with `licenses` to read bundled notices.
+
 They bring in `cffi` (MIT-0) and `pycparser` (BSD-3-Clause) for `cryptography`, and `ifaddr` (MIT) for
 `zeroconf`. On macOS and Windows `bleak` also installs the packages that reach the system's Bluetooth.
 

@@ -6,7 +6,7 @@ All releases are experimental pre-releases for synthetic messages only.
 ## Unreleased (0.7.0-dev)
 
 Includes the work of 0.6.0-dev, which was never released. Nothing here has been tried on real devices:
-it has been checked on a computer, on emulators and against a virtual radio. The cryptography has had
+it has been checked on a computer, on emulators and, for Android and the computer program, over a virtual radio. The cryptography has had
 **no external review**. This version cannot talk to v0.5.0-demo or earlier.
 
 ### Added
@@ -15,6 +15,7 @@ it has been checked on a computer, on emulators and against a virtual radio. The
   comparison of what two devices have, and `.dropnet` files.
 - **App for iPhone, iPad and Mac** and **program for computers and Raspberry Pi**, which can also run
   without identity and only carry messages of others.
+- **Programs without Python** for Windows and Linux, and a carrier in one file for Linux computers that have it.
 - **Local network** link next to Bluetooth, on Apple devices and computers.
 - Delivery receipts that reach the sender, message states, lifetimes of 1, 3 or 7 days.
 - Identities and verified contacts, contact codes scanned with the camera or pasted, safety numbers.
@@ -31,7 +32,8 @@ it has been checked on a computer, on emulators and against a virtual radio. The
 - Storage that keeps moving: limits per neighbour, a full device makes room, own messages are never
   evicted. Offers in random order; growing pauses when there is nothing new.
 - New application icon on Android.
-- CI also builds the release, runs lint and opens the Android app on emulators.
+- CI builds the Android, Apple and computer versions, opens the Android app on emulators and lets nodes
+  written in three languages meet.
 
 ### Removed
 - Plaintext messages, including carrying those of older versions, and wire formats 1, 2 and 3.
@@ -39,7 +41,7 @@ it has been checked on a computer, on emulators and against a virtual radio. The
 
 ### Still missing
 - Any test on real devices: radio, range, battery, background operation, manufacturer battery savers.
-- A build of the Apple app with Xcode.
+- The Apple app in somebody's hands: GitHub's Macs build it, nobody has used it yet.
 - External review of the design and the code.
 
 ## v0.5.0-demo

@@ -145,8 +145,6 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         load({ node ->
             val person = node.contacts().firstOrNull { it.id == contact }
             val found = if (person == null) emptyList() else node.messages(contact, limit)
-            // Only what is on the screen counts as read; this runs because the screen is visible.
-            if (found.any { it.state == MessageState.RECEIVED }) node.markRead(contact)
             Data(person, found, node.me != null, node.overview())
         }, ::show)
     }
@@ -183,6 +181,9 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         }
         if (!firstTime) announce(before, arrived)
         firstTime = false
+        // Only what has come to the screen counts as read.
+        val last = messages.lastOrNull { it.state == MessageState.RECEIVED } ?: return
+        if (ui.shows(this)) ask({ it.markRead(contact, last.id) }) {}
     }
 
     /**
@@ -245,7 +246,7 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         if (!mine) lines += text(R.string.details_arrived, Words.dayAndHour(ui, message.received))
         if (Words.onItsWay(message.state)) lines += text(R.string.details_until, Words.dayAndHour(ui, message.expires))
         setMessage(lines[0] + "\n\n" + lines.drop(1).joinToString("\n"))
-        if (!message.unsupported) setPositiveButton(R.string.copy) { _, _ -> ui.copy(message.text) }
+        if (!message.unsupported) setPositiveButton(R.string.copy) { _, _ -> ui.copy(message.text, private = true) }
         if (Words.onItsWay(message.state)) setNegativeButton(R.string.message_cancel) { _, _ -> askCancel(message) }
         else setNegativeButton(R.string.delete) { _, _ -> askDelete(message) }
         setNeutralButton(R.string.close, null)

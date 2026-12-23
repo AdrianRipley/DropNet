@@ -1363,12 +1363,12 @@
         }
       }
     },
-    "Take part" : {
+    "Take part in the network" : {
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Partecipa"
+            "value" : "Partecipa alla rete"
           }
         }
       }
@@ -1989,7 +1989,7 @@
         }
       }
     },
-    "You can still carry messages of others. To write and receive, new keys are needed." : {
+    "You can still carry other people's messages. To write and receive, new keys are needed." : {
       "localizations" : {
         "it" : {
           "stringUnit" : {

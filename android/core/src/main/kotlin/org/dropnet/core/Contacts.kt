@@ -29,13 +29,19 @@ object ContactRules {
     /** [write] is the row to insert or replace (null: no change). */
     class Outcome(val result: AddResult, val write: Contact?)
 
-    fun normalize(name: String): String? = name.trim().takeIf { it.isNotEmpty() && it.length <= MAX_NAME }
+    /** Characters that nobody sees or that turn the direction of the text. Joiners stay: some scripts need them. */
+    private val UNSEEN = Regex("[\\u00AD\\u061C\\u200B\\u200E\\u200F\\u202A-\\u202E\\u2060-\\u206F\\uFEFF]")
 
-    /** Whether people would take two names for the same one: upper and lower case and compatibility forms do not count. */
+    fun normalize(name: String): String? = name.replace(UNSEEN, "").trim().takeIf { it.isNotEmpty() && it.length <= MAX_NAME }
+
+    /** Whether people would take two names for the same one: case, compatibility forms and unseen characters do not count. */
     fun sameName(a: String, b: String): Boolean = folded(a) == folded(b)
 
-    private fun folded(name: String): String =
-        compatible(compatible(name.trim()).uppercase(Locale.ROOT).lowercase(Locale.ROOT))
+    private fun folded(name: String): String {
+        val seen = StringBuilder()
+        name.codePoints().filter { Character.getType(it) != Character.FORMAT.toInt() }.forEach(seen::appendCodePoint)
+        return compatible(compatible(seen.trim().toString()).uppercase(Locale.ROOT).lowercase(Locale.ROOT))
+    }
 
     private fun compatible(text: String) = Normalizer.normalize(text, Normalizer.Form.NFKC)
 

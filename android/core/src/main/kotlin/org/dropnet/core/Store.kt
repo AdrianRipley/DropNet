@@ -14,7 +14,8 @@ internal object Sql {
         "CREATE INDEX envelope_opened ON envelope(opened, held)",
         "CREATE TABLE receipt(id BLOB PRIMARY KEY NOT NULL, raw BLOB NOT NULL, expires INTEGER NOT NULL, had INTEGER NOT NULL)",
         "CREATE TABLE due(id BLOB PRIMARY KEY NOT NULL, raw BLOB NOT NULL, expires INTEGER NOT NULL, release_at INTEGER NOT NULL)",
-        "CREATE TABLE delivered(sender BLOB NOT NULL, commitment BLOB NOT NULL, until INTEGER NOT NULL, PRIMARY KEY(sender, commitment))",
+        "CREATE TABLE delivered(sender BLOB NOT NULL, commitment BLOB NOT NULL, until INTEGER NOT NULL, seen INTEGER, " +
+            "PRIMARY KEY(sender, commitment))",
         "CREATE TABLE contact(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, ed BLOB NOT NULL, x BLOB NOT NULL, " +
             "state INTEGER NOT NULL, pending_ed BLOB, pending_x BLOB, receive_key BLOB, receive_last INTEGER)",
         "CREATE TABLE message(id INTEGER PRIMARY KEY AUTOINCREMENT, contact INTEGER NOT NULL, mine INTEGER NOT NULL, " +
@@ -53,7 +54,8 @@ internal object Sql {
     const val BYTES = "SELECT ifnull(sum(length(raw)), 0) FROM envelope WHERE held = 1"
     const val HOLDINGS = "SELECT via, count(*), min(arrived) FROM envelope WHERE held = 1 AND own = 0 GROUP BY via"
     const val OLDEST_OF = "SELECT id FROM envelope WHERE held = 1 AND own = 0 AND via = ? ORDER BY arrived LIMIT 1"
-    const val WITH_STATE = "SELECT id, raw, expires FROM envelope WHERE opened = ? AND held = 1 LIMIT 64"
+    const val WITH_STATE = "SELECT id, raw, expires, arrived FROM envelope WHERE opened = ? AND held = 1 AND expires > ? AND expires <= ? LIMIT 64"
+    const val HELD_IDS = "SELECT id FROM envelope WHERE held = 1 LIMIT 4096"
     const val SET_STATE = "UPDATE envelope SET opened = ? WHERE opened = ?"
     const val EXPORT_IDS = "SELECT id FROM envelope WHERE held = 1 AND expires > ? AND expires <= ? LIMIT 2048"
 
@@ -77,7 +79,11 @@ internal object Sql {
     const val DELIVERED_INSERT = "INSERT INTO delivered(sender, commitment, until) VALUES(?, ?, ?)"
     const val DELIVERED_COUNT = "SELECT count(*) FROM delivered"
     const val DELIVERED_OF = "SELECT count(*) FROM delivered WHERE sender = ?"
-    const val DELIVERED_EXPIRE = "DELETE FROM delivered WHERE until <= ?"
+
+    /** `seen` is the first moment at which a row was found to be over; it holds only while the clock agrees. */
+    const val DELIVERED_NOT_OVER = "UPDATE delivered SET seen = NULL WHERE seen > ? OR seen <= ? AND until > ?"
+    const val DELIVERED_OVER = "UPDATE delivered SET seen = ? WHERE until <= ? AND ifnull(seen, 0) = 0"
+    const val DELIVERED_FORGET = "DELETE FROM delivered WHERE seen <= ?"
 
     const val CONTACTS = "SELECT id, name, ed, x, state, pending_ed, pending_x, receive_key, receive_last FROM contact ORDER BY name LIMIT 10000"
     const val CONTACT_INSERT = "INSERT INTO contact(name, ed, x, state, pending_ed, pending_x) VALUES(?, ?, ?, ?, ?, ?)"
@@ -95,6 +101,7 @@ internal object Sql {
     const val MESSAGE = "SELECT $MESSAGE_COLUMNS FROM message WHERE id = ?"
     const val MESSAGE_STATE = "UPDATE message SET state = ? WHERE id = ?"
     const val MESSAGE_CLOSED = "UPDATE message SET state = ? WHERE envelope = ? AND mine = 1 AND state = ?"
+    const val MESSAGE_EXPIRED = "UPDATE message SET state = ?, secret = NULL WHERE mine = 1 AND state = ? AND expires <= ?"
     const val MESSAGE_TAKEN = "UPDATE message SET taken = taken + 1 WHERE envelope = ? AND mine = 1"
     const val MESSAGE_DELETE = "DELETE FROM message WHERE id = ?"
     const val MESSAGES_DELETE = "DELETE FROM message WHERE contact = ?"
@@ -103,7 +110,7 @@ internal object Sql {
     const val LAST_WRITTEN = "SELECT max(created) FROM message WHERE mine = 1"
     const val UNREAD = "SELECT count(*) FROM message WHERE unread = 1"
     const val UNREAD_OF = "SELECT count(*) FROM message WHERE contact = ? AND unread = 1"
-    const val MARK_READ = "UPDATE message SET unread = 0 WHERE contact = ? AND unread = 1"
+    const val MARK_READ = "UPDATE message SET unread = 0 WHERE contact = ? AND id <= ? AND unread = 1"
 
     const val KEYS = "SELECT public, last_hour, due_seen FROM receive_key ORDER BY last_hour DESC LIMIT 16"
     const val KEY_INSERT = "INSERT INTO receive_key(public, last_hour, due_seen) VALUES(?, ?, NULL)"
@@ -125,6 +132,9 @@ internal object Opening {
 
     /** For this user, but the memory of what was delivered is full: it waits. */
     const val WAITS = 4
+
+    /** It did not open while the vault could not give one of the receive keys: it waits for that key. */
+    const val NO_KEY = 5
 }
 
 internal object Schema {

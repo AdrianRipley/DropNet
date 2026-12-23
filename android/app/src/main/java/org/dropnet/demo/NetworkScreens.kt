@@ -313,7 +313,6 @@ class EraseScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
             if (done) {
                 Memory.clear()
                 Choices.clear(context)
-                Memory.wiped = true
                 Memory.listener?.invoke()
             } else Memory.tell(failed)
         }

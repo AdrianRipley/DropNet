@@ -9,10 +9,22 @@ extension Core {
         return try checked(row)
     }
 
+    private func discardDamaged(_ row: Row) throws {
+        let id = try row.int("rowid")
+        func discard() throws {
+            try db.run("""
+                UPDATE message SET state='cancelled',secret=NULL WHERE state IN ('waiting','travelling')
+                AND eid IN (SELECT id FROM inventory WHERE rowid=? AND own=1)
+                """, [id])
+            try db.run("DELETE FROM inventory WHERE rowid=?", [id])
+        }
+        if db.inTransaction { try discard() } else { try change(discard) }
+    }
+
     func checked(_ row: Row) throws -> Item? {
         guard let item = try? Item(row.bytes("raw")), item.id == (try? row.bytes("id")),
               Int64(item.tag) == (try? row.int("tag")), item.expires == (try? row.int("expires")) else {
-            try write("DELETE FROM inventory WHERE rowid=?", [row.int("rowid")])
+            try discardDamaged(row)
             return nil
         }
         return item
@@ -104,7 +116,7 @@ extension Core {
             guard let id = try? row.bytes("id"), id.count == 16,
                   let tag = try? row.int("tag"), tag == 164 || tag == 212,
                   let expires = try? row.int("expires") else {
-                try write("DELETE FROM inventory WHERE rowid=?", [row.int("rowid")])
+                try discardDamaged(row)
                 return nil
             }
             return Entry(id: id, tag: UInt8(tag), expires: expires)
@@ -219,7 +231,10 @@ extension Core {
             result.damaged = file.damaged
             if !pending.isEmpty {
                 do { try consider(pending,time: now()) }
-                catch let error as StoreError where error.retryable { /* Stored rows remain pending. */ }
+                catch {
+                    enqueue(pending)
+                    guard let failure = error as? StoreError, failure.retryable else { throw error }
+                }
             }
             return result
         }
