@@ -522,6 +522,7 @@ class AnnouncementTest(Case):
         self.assertIs(found, await self.announced(link, keep=True, again=True))
         self.assertGreater(found.confirmed, born)
         self.assertEqual(2, found.failures)
+        found.confirmed = float(int(found.confirmed))
         link._confirm(found.confirmed + network.FORGET_SECONDS - 1)
         self.assertIn(name, link._found)
         link._confirm(found.confirmed + network.FORGET_SECONDS)
