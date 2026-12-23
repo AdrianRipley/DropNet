@@ -48,6 +48,10 @@ object GattCaps {
  * v1 links keep 20-byte v1 fragments whatever the MTU, because v1 servers reject larger writes.
  */
 class LinkWire(private val local: Set<Int> = WireVersion.SUPPORTED) {
+    companion object {
+        /** Tokens in one frame: packet kind (1) + tag (1) + count (2) + salt (8) + 4 each <= 1024 bytes. */
+        const val SUMMARY_TOKENS = (FragmentCodec.MAX_FRAME_BYTES - 12) / CompactCodecV2.TOKEN_BYTES
+    }
     var version: Int = WireVersion.V1
         private set
     var mtu: Int = 23
@@ -109,11 +113,28 @@ class LinkWire(private val local: Set<Int> = WireVersion.SUPPORTED) {
     fun planSummaries(ids: Collection<String>, salt: Long, quota: Int): List<ByteArray> =
         if (isV2) CompactCodecV2.planFrames(ids, salt, quota) else CompactCodec.planFrames(ids, salt, quota)
 
+    /** Summary frames this link accepts: released v2 peers read two, v3 peers eight. */
+    val maxSummaries: Int get() = if (isV3) 8 else 2
+
+    /**
+     * The whole inventory in as few frames as possible: without it a peer keeps offering copies this
+     * node already has and an encounter ends before reaching the new ones. v1 keeps its fixed 128 bytes.
+     */
+    fun planSummaries(ids: Collection<String>, salt: Long): List<ByteArray> {
+        if (!isV2) return CompactCodec.planFrames(ids, salt, 128)
+        // With 20-byte values a full frame is about 70 fragments, so stay within the link's output queue.
+        val frames = if (valueBytes < 100) 2 else maxSummaries
+        return ids.map { CompactCodecV2.fingerprint32(it, salt) }.distinct().shuffled()
+            .chunked(SUMMARY_TOKENS).take(frames).map { CompactCodecV2.encodeSummary(salt, it) }
+    }
+
     /** Returns a membership test; v2 summaries are rejected on v1 links. */
     fun decodeSummary(frame: ByteArray): (String) -> Boolean =
         if (CompactCodecV2.isV2Summary(frame)) {
             require(isV2) { "v2 summary on v1 link" }
-            CompactCodecV2.decodeSummary(frame)::contains
+            val summary = CompactCodecV2.decodeSummary(frame)
+            val tokens = summary.tokens.toHashSet();
+            { id -> CompactCodecV2.fingerprint32(id, summary.salt) in tokens }
         } else CompactCodec.decodeSummary(frame)::contains
 
     /** True when the peer's digest equals our own inventory digest under the peer's salt. */

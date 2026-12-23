@@ -8,7 +8,7 @@ import android.widget.Toast
 
 /**
  * ACTION_SEND text/plain target. It only validates the shared text and hands it to
- * MainActivity, which pre-fills the composer; the user still enters a destination UUID
+ * MainActivity, which pre-fills the composer; the user still selects a verified contact
  * and taps save. Nothing is stored or transmitted from here.
  */
 class ShareActivity : Activity() {
@@ -20,7 +20,7 @@ class ShareActivity : Activity() {
             text.toByteArray(Charsets.UTF_8).size > MAX_TEXT_BYTES ->
                 toast("Testo troppo lungo: massimo $MAX_TEXT_BYTES byte UTF-8. Non importato.")
             else -> {
-                toast("Scegli un contatto Verificato per cifrare (max 382 byte); la modalità legacy è NON CIFRATA.")
+                toast("Scegli un contatto verificato per cifrare e salvare il testo.")
                 startActivity(Intent(this, MainActivity::class.java).putExtra(EXTRA_SHARED_TEXT, text))
             }
         }
@@ -31,6 +31,6 @@ class ShareActivity : Activity() {
 
     companion object {
         const val EXTRA_SHARED_TEXT = "org.dropnet.demo.SHARED_TEXT"
-        const val MAX_TEXT_BYTES = 512 // same limit enforced by core Message
+        const val MAX_TEXT_BYTES = org.dropnet.core.Sealed.MAX_TEXT_BYTES
     }
 }

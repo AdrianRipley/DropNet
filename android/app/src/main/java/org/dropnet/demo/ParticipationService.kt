@@ -13,24 +13,41 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 
-/**
- * Opt-in foreground service (type connectedDevice) that keeps BLE participation
- * running with the screen off. Started only by an explicit user action in
- * MainActivity; the persistent notification has a Stop action. Not sticky: if the
- * system kills it, participation stays off until the user restarts it.
- */
+/** Foreground BLE participation persists until the user stops it. */
 class ParticipationService : Service() {
     companion object {
         const val ACTION_STOP = "org.dropnet.demo.STOP_PARTICIPATION"
         private const val CHANNEL = "participation"
         private const val ID = 7
 
+        fun notifyDelivered(context: Context) {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            val channel = "messages"
+            manager.createNotificationChannel(NotificationChannel(channel, "Messaggi", NotificationManager.IMPORTANCE_DEFAULT))
+            if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+            if (!manager.areNotificationsEnabled()) return
+            val open = PendingIntent.getActivity(context, 2, Intent(context, MainActivity::class.java),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            manager.notify(8, Notification.Builder(context, channel)
+                .setSmallIcon(android.R.drawable.stat_notify_chat)
+                .setContentTitle("Nuovo messaggio cifrato").setContentIntent(open).setAutoCancel(true).build())
+        }
+
         fun start(context: Context) {
             val intent = Intent(context, ParticipationService::class.java)
-            if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
+            Participation.setBackgroundWanted(context, true)
+            try {
+                context.startForegroundService(intent)
+            } catch (_: IllegalStateException) {
+                // Android can restrict starts from the background.
+            } catch (_: SecurityException) {
+                // Permissions may have changed since the request.
+            }
         }
         fun stop(context: Context) {
-            context.startService(Intent(context, ParticipationService::class.java).setAction(ACTION_STOP))
+            Participation.setBackgroundWanted(context, false)
+            context.stopService(Intent(context, ParticipationService::class.java))
         }
     }
 
@@ -39,10 +56,12 @@ class ParticipationService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) { shutdown(); return START_NOT_STICKY }
+        if (intent?.action == ACTION_STOP) Participation.setBackgroundWanted(this, false)
+        if (!Participation.backgroundWanted(this)) { shutdown(); return START_NOT_STICKY }
         val notification = build("Partecipazione in background attiva")
         try {
-            if (Build.VERSION.SDK_INT >= 29) startForeground(ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            if (Build.VERSION.SDK_INT in 29..30) startForeground(ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+            else if (Build.VERSION.SDK_INT >= 31) startForeground(ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
             else startForeground(ID, notification)
         } catch (_: RuntimeException) {
             // E.g. missing Bluetooth permission or background-start restriction: do not run silently.
@@ -53,9 +72,14 @@ class ParticipationService : Service() {
             Participation.addListener(listener)
         }
         val transport = Participation.transport(this)
-        transport.start()
-        if (!transport.running) shutdown()
-        return START_NOT_STICKY
+        try {
+            transport.start()
+        } catch (_: SecurityException) {
+            shutdown()
+            return START_NOT_STICKY
+        }
+        if (!transport.running) { shutdown(); return START_NOT_STICKY }
+        return START_STICKY
     }
 
     private fun shutdown() {
@@ -64,7 +88,7 @@ class ParticipationService : Service() {
             Participation.removeListener(listener)
             Participation.transport(this).stop()
         }
-        if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE) else stopForeground(true)
+        stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 

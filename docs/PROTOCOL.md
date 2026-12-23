@@ -189,15 +189,18 @@ that duplicate again. Sender retention after relay custody and bounded dedup
 eviction must be explicit local policies; this protocol does not distribute a
 global delivery ledger or guarantee exactly-once delivery forever.
 
-## Current Android demonstration profile
+## Released Android profile on v1 links
 
-The app serves one peer at a time. It snapshots the queue when GATT is ready,
+This section describes v1 links, as v0.4.0-demo uses them. Current limits and the v2/v3
+exchange are in [ANDROID.md](ANDROID.md) and in "Encounter on v3 links" below.
+
+The app snapshots the queue when GATT is ready,
 uses a 128-byte compact-summary body quota per direction, keeps at most two
 received summaries, and waits two seconds for summaries before offering data.
 This is a fixed demo interval with independent fallback, not a negotiated
 guarantee that summaries have finished arriving.
 
-ATT characteristic values remain fixed at 20 bytes in this profile. The outbound
+ATT characteristic values remain fixed at 20 bytes on these links. The outbound
 queue is capped at 512 fragments, sent characteristic-value bytes at 64 KiB per
 contact, contact lifetime at 90 seconds and a pending ATT operation at ten
 seconds. Application-ACK transfers use at most two attempts, a fifteen-second
@@ -205,9 +208,8 @@ wait and a forty-five-second total lifetime from enqueue. Retry polling occurs
 only after the current output queue is empty. These app parameters override the
 core helper defaults described above and require physical testing before tuning.
 
-The local queue is limited to 64 KiB of encoded DATA, dedup entries to 256 plus
-expiry, and the inbox to 100 messages. The UI creates synthetic messages with a
-24-hour TTL and hop limit eight. Dropping a retained ID or an inbox record is a
+The size of the local queue, of the dedup list and of the inbox is a local choice of
+each node (see the table in ANDROID.md). Dropping a retained ID or an inbox record is a
 local bounded-storage decision, not a signed deletion or global delivery signal.
 
 Traffic counters must name their boundary: characteristic-value bytes include
@@ -231,3 +233,38 @@ not validate a Bluetooth controller, Android background execution, physical
 power-loss recovery, range, congestion, interoperability or adversarial safety.
 Any build or emulator result must be reported separately from tests on real
 phones. See [THREAT_MODEL.md](THREAT_MODEL.md).
+
+## Sealed DATA (wire v3)
+
+The frame is `0xD3 || H || hops u8 || body`, where
+`H = 0x03 || dst[16] || created varint || ttl varint || hopLimit u8`.
+Times are milliseconds encoded as canonical unsigned LEB128. The body contains
+the HPKE encapsulation and authenticated ciphertext. Each node computes the
+first 16 bytes of `SHA-256("DropNet/id/3" || H || body)` and reads them as a
+big-endian UUID without altering any bits. Forwarding changes only `hops`.
+
+Relays see the destination routing ID, creation time, lifetime, hop count,
+hop limit and frame size. The text and sender routing ID are encrypted.
+The cryptography has had no external review.
+
+## Encounter on v3 links
+
+App kinds on negotiated links: `5` DIGEST and `6` DONE (v2 and v3), `7` READY (v3 only,
+empty body). A v3 encounter runs as follows; both sides do the same at the same time.
+
+1. **HELLO** with a new random UUID. It identifies this link only, never the person or phone.
+2. **DIGEST** of the inventory: queued copies, retained IDs and unreadable copies.
+3. If the digests differ, up to eight **SUMMARY** frames that list the whole inventory;
+   then **READY**. If they are equal, only READY.
+4. After the peer's READY (or 8 s without it) up to 56 **DATA**, one at a time, each waiting for its
+   **ACK**. Status 2 is never used on v3 links: the recipient answers 1, like any relay, also for
+   a copy it could not open; 3 means already known, 0 refused (the sender keeps the copy).
+5. **DONE** after the last offer; the link closes when both sides are done.
+
+The writer of a message chooses a hop count from 0 to 3 once, keeps it for the life of the
+message and sends it increased by one, like any relay. A receiver must therefore not read a
+low hop count as "written by this neighbour".
+
+The v1 and v2 wire formats are unchanged. Encounters with the released v0.4.0-demo and
+v0.5.0-demo apps have not been tried end to end.
+Wire v3 is in no release: its details may still change.

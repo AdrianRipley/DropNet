@@ -54,7 +54,7 @@ def main():
     parser.add_argument('--contacts', type=int, default=240)
     parser.add_argument('--duty', type=float, nargs='+', default=[0.01, 0.05, 0.1, 0.25, 1.0])
     parser.add_argument('--output', type=Path,
-                        default=Path(__file__).resolve().parents[2] / 'research' / '20261207-energy-model')
+                        default=Path(__file__).resolve().parent / 'outputs' / 'energy')
     args = parser.parse_args()
     rows = [run(seed, duty, policy, args.contacts)
             for duty in args.duty for policy in POLICIES for seed in range(args.seeds)]

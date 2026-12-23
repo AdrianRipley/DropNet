@@ -10,30 +10,42 @@ package org.dropnet.core
  * documented with rationale in docs/ANDROID.md and simulator/SPEC.md (v0.6).
  */
 object AbuseLimits {
-    /** Relay queue bytes (encoded DATA v1 size), unchanged from v0.1. */
-    const val STORE_MAX_BYTES = 65536
-    /** Relay queue entries; 65536 / 128 so tiny messages cannot create huge row counts. */
+    /** Relay queue entries. */
     const val STORE_MAX_MESSAGES = 512
+    /** Relay queue bytes: [STORE_MAX_MESSAGES] copies of the largest DATA (586 bytes) fit. */
+    const val STORE_MAX_BYTES = STORE_MAX_MESSAGES * 640
+    /** Remembered copy IDs: twice the queue, so a copy is not taken again as soon as it leaves it. */
+    const val DEDUP_MAX = 1024
+    /** A copy carried for others leaves this node after 48 hours even if its sender chose a longer life. */
+    const val RELAY_MAX_STAY_MILLIS = 48L * 3600 * 1000
+    /** Once a copy carried for others has had this long to meet someone, a newer one may take its place. */
+    const val RELAY_MIN_STAY_MILLIS = 2L * 3600 * 1000
     /** Residency bound: stored expiry is clamped to now + 7 days, never trusted. */
     const val MAX_TTL_MILLIS = 7L * 24 * 3600 * 1000
     /** Peer hop limits above this are lowered; copies already past it are refused. */
     const val MAX_HOP_LIMIT = 16
     /** DATA frames processed per link before the link is closed. */
     const val ENCOUNTER_MAX_DATA = 64
+    /** DATA frames sent per link, retries included; below the receiver's limit so it never has to hang up. */
+    const val ENCOUNTER_MAX_OFFERS = 56
+    /** Consecutive refusals after which only copies created here are still offered on the link. */
+    const val ENCOUNTER_MAX_REFUSALS = 4
     /** New relay copies stored per link; further copies get ACK REJECTED (sender keeps them). */
     const val ENCOUNTER_MAX_STORED = 32
     /** New relay copies stored node-wide per window, across all links (reconnects included). */
     const val NODE_MAX_STORED_PER_WINDOW = 128
     const val NODE_WINDOW_MILLIS = 10L * 60 * 1000
-    /** Stored sealed relay copies per clear id (content-keyed, so junk cannot pre-empt the genuine copy). */
-    const val SEALED_COPIES_PER_ID = 2
+    /** Copies each neighbour may still store when others have used up [NODE_MAX_STORED_PER_WINDOW]. */
+    const val NEIGHBOUR_RESERVED_PER_WINDOW = 8
+    /** Absolute node-wide bound per window, whatever the number of neighbours. */
+    const val NODE_STORED_CEILING = 512
     /**
      * Sealed copies addressed to this node that may be decrypted per link / node-wide per
      * [NODE_WINDOW_MILLIS]. Each costs an X25519 + HPKE open before the sender is known, so
      * copies over budget are refused (ACK 0, sender keeps them) before any decryption.
      */
-    const val ENCOUNTER_MAX_SEALED_OPENS = 16
-    const val NODE_MAX_SEALED_OPENS_PER_WINDOW = 64
+    const val ENCOUNTER_MAX_SEALED_OPENS = 64
+    const val NODE_MAX_SEALED_OPENS_PER_WINDOW = 256
 
     /**
      * Returns the copy to store (expiry and hop limit clamped) or null to refuse it.
@@ -54,17 +66,22 @@ object AbuseLimits {
 
 /**
  * One queued copy as seen by [EvictionPolicy]. [own] must come from a local-origin
- * flag recorded when this node created the message, never from wire fields.
+ * flag recorded when this node created the message, never from wire fields. [via] is a
+ * local random label for the neighbour that handed the copy over and [age] how long the
+ * copy has been here; neither is chosen by a sender.
  */
 data class QueuedEntry(val id: String, val own: Boolean, val expires: Long, val hops: Int, val size: Int,
-                       val readable: Boolean = true)
+                       val readable: Boolean = true, val via: String? = null, val age: Long = 0)
 
 /**
- * Admission with bounded bytes and count. When full, a relayed copy is rejected:
- * relayed copies never evict each other, because every ranking field (expiry, hops,
- * ID) is chosen by the sender and a flooder would always win it. Only a message
- * created here may displace relayed copies (soonest expiry, then most hops, then ID);
- * own copies are never evicted. Destination copies never enter the queue.
+ * Admission with bounded bytes and count. Expiry, hops and ID are chosen by the sender, so
+ * they never let one relayed copy displace another. When full, a relayed copy is admitted only
+ * by facts this node observed itself: it takes a place from the neighbour that holds the most
+ * (if that is more than its own neighbour would hold), or that of the copy that has been here
+ * longest, once it has stayed [AbuseLimits.RELAY_MIN_STAY_MILLIS]. A single flooding neighbour
+ * therefore displaces its own copies. A message created here may displace any relayed copy
+ * (soonest expiry, then most hops, then ID); own copies are never evicted. Destination copies
+ * never enter the queue.
  */
 object EvictionPolicy {
     private val rank = compareBy<QueuedEntry>({ it.expires }, { -it.hops }, { it.id })
@@ -78,9 +95,26 @@ object EvictionPolicy {
         var count = queue.size
         fun fits() = used + incoming.size <= maxBytes && count + 1 <= maxMessages
         if (fits()) return emptyList()
-        if (!incoming.own || incoming.size > maxBytes) return null
+        if (incoming.size > maxBytes) return null
         val victims = mutableListOf<String>()
-        for (entry in queue.filter { it.readable && !it.own }.sortedWith(rank)) {
+        val relayed = queue.filter { it.readable && !it.own }.sortedWith(rank)
+        if (!incoming.own) {
+            val groups = relayed.groupByTo(LinkedHashMap()) { it.via }
+            while (!fits()) {
+                val mine = groups[incoming.via]?.size ?: 0
+                val largest = groups.values.maxByOrNull { it.size } ?: return null
+                // By age only among neighbours holding at least as much, so a flooder cannot wait and then push others out.
+                val victim = if (largest.size > mine + 1) largest.first()
+                    else groups.values.filter { it.size >= mine }.flatten().maxByOrNull { it.age }
+                        ?.takeIf { it.age >= AbuseLimits.RELAY_MIN_STAY_MILLIS } ?: return null
+                groups.getValue(victim.via).remove(victim)
+                victims += victim.id
+                used -= victim.size
+                count--
+            }
+            return victims
+        }
+        for (entry in relayed) {
             victims += entry.id
             used -= entry.size
             count--
@@ -92,27 +126,37 @@ object EvictionPolicy {
 
 /**
  * Node-wide cap on newly stored relay copies per fixed window, shared by all links,
- * so reconnecting (e.g. with a rotated BLE address) does not reset the budget.
- * Use a monotonic clock. Single-threaded use (BleTransport database worker).
+ * so reconnecting (e.g. with a rotated BLE address) does not reset the budget. A neighbour
+ * that has used fewer than [reserved] keeps that share after others spent the common part,
+ * up to [ceiling]. Use a monotonic clock. Single-threaded use (BleTransport database worker).
  */
 class RelayRateLimit(
     private val maxPerWindow: Int = AbuseLimits.NODE_MAX_STORED_PER_WINDOW,
     private val windowMillis: Long = AbuseLimits.NODE_WINDOW_MILLIS,
+    private val reserved: Int = AbuseLimits.NEIGHBOUR_RESERVED_PER_WINDOW,
+    private val ceiling: Int = AbuseLimits.NODE_STORED_CEILING,
 ) {
     private var windowStart = Long.MIN_VALUE
     private var used = 0
+    private val byNeighbour = HashMap<String, Int>() // at most [ceiling] keys
 
-    init { require(maxPerWindow >= 1 && windowMillis >= 1) }
+    init { require(maxPerWindow in 1..ceiling && windowMillis >= 1 && reserved >= 0) }
 
     private fun roll(now: Long) {
         if (windowStart == Long.MIN_VALUE || now < windowStart || now - windowStart >= windowMillis) {
-            windowStart = now; used = 0
+            windowStart = now; used = 0; byNeighbour.clear()
         }
     }
 
-    fun canStore(now: Long): Boolean { roll(now); return used < maxPerWindow }
+    fun canStore(now: Long, via: String? = null): Boolean {
+        roll(now)
+        return used < maxPerWindow || via != null && used < ceiling && (byNeighbour[via] ?: 0) < reserved
+    }
 
-    fun onStored(now: Long) { roll(now); used++ }
+    fun onStored(now: Long, via: String? = null) {
+        roll(now); used++
+        if (via != null) byNeighbour[via] = (byNeighbour[via] ?: 0) + 1
+    }
 }
 
 /** Per-link (per-encounter) receive budget; a fresh instance per link. */
@@ -152,9 +196,9 @@ class EncounterBudget(
 class SealedOpenGate(private val node: RelayRateLimit =
                          RelayRateLimit(AbuseLimits.NODE_MAX_SEALED_OPENS_PER_WINDOW, AbuseLimits.NODE_WINDOW_MILLIS)) {
     /** True and charged if decryption may proceed; false (nothing charged) if over budget. */
-    fun tryOpen(link: EncounterBudget, now: Long): Boolean {
-        if (!link.canOpen || !node.canStore(now)) return false
-        link.onOpen(); node.onStored(now)
+    fun tryOpen(link: EncounterBudget, now: Long, via: String? = null): Boolean {
+        if (!link.canOpen || !node.canStore(now, via)) return false
+        link.onOpen(); node.onStored(now, via)
         return true
     }
 }

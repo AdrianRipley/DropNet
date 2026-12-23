@@ -1,6 +1,6 @@
 # Security design: identities and sealed messages (wire v3)
 
-Status (2026-12-16; unreleased, after v0.5.0-demo; app version unchanged): **unaudited, not verified on physical phones.** Interoperability is
+Status (2026-12-23; unreleased, development version 0.6.0-dev): **unaudited, not verified on physical phones.** Interoperability is
 tested only between the Kotlin core (JVM) and the Python reference (`simulator/dropnet/sealed.py`).
 Do not rely on it for anything sensitive.
 
@@ -12,9 +12,9 @@ Do not rely on it for anything sensitive.
 - **Keys.** Per install, independent Ed25519 (signing) and X25519 (HPKE receive) key pairs.
   `F = SHA-256("DropNet/contact/1" || EdPub || XPub)`; routing ID = `F[0:16]`.
   No rotation: a key change is a new identity and requires re-pairing.
-- **Header** `H = 0x03 || dst16 || id16 || created varint(ms) || ttl varint(ms) || hopLimit u8`
-  (canonical LEB128 as in wire v2; ttl 1 ms..7 days, hopLimit <= 16, `id` random).
-  Frame: `0xD3 || H || src16 (all zero) || hops u8 || enc32 || ciphertext+tag16`.
+- **Header** `H = 0x03 || dst16 || created varint(ms) || ttl varint(ms) || hopLimit u8`
+  (canonical LEB128 as in wire v2; ttl 1 ms..7 days, hopLimit <= 16).
+  Frame: `0xD3 || H || hops u8 || enc32 || ciphertext+tag16`.
 - **Inner** `M = senderRoutingID16 || utf8Len u16be || UTF-8`;
   `sig = Ed25519("DropNet/sig/3" || H || recipientF || M)`;
   plaintext `M || sig || zeros`, padded to the smallest of 128 / 256 / 464 bytes.
@@ -27,17 +27,18 @@ Do not rely on it for anything sensitive.
   smallest bucket and zero padding; verify the signature against the **pinned key of a Verified
   contact** whose routing ID equals the inner sender; only then insert into the inbox and record
   `(sender, id)` until expiry + 5 min, in one SQLite transaction (policy: core `SealedReceive`).
-  Before any decryption, copies addressed to this node pass `SealedOpenGate`: at most 16 per
-  link and 64 per 10 minutes node-wide (monotonic clock), charged per attempt; over budget they
-  get ACK 0 and are not decrypted. Failures are counted in a
+  Before any decryption, copies addressed to this node pass `SealedOpenGate`: at most 64 per
+  link and 256 per 10 minutes node-wide (monotonic clock), with a small reserve for each neighbour,
+  charged per attempt; over budget they get ACK 0 and are not decrypted. Copies already known, or
+  already found unreadable with the present contacts, are answered without using that budget. Failures are counted in a
   diagnostics table and never reserve inbox rows.
 - **Relays** see the frame as opaque bytes, apply the existing queue/per-link/node-wide quotas and
   dedup by `id`, and change only `hops`. Because `H` is authenticated, TTL and hop limits are
   enforced as hard limits at decode time instead of being clamped.
 - **Wire.** v3 is a bit in the existing GATT CAPS bitmap, selected only when both sides advertise
   it (nodes without an identity advertise v1/v2 only). Sealed frames are offered and accepted only
-  on v3 links and are never converted to v1/v2. Recipients ACK delivered sealed copies with status
-  1 (not 2) so the previous hop does not learn who the recipient is.
+  on v3 links and are never converted to v1/v2. Recipients ACK sealed copies with status 1, whether
+  or not they opened, exactly like a relay that stores them. The first hop count is random (0-3).
 - **Contacts.** Pending / Verified / Key changed; only Verified enables send and receive.
   A different key under the petname of a never-verified Pending contact replaces it (still
   Pending: nothing was pinned); only a Verified contact moves to Key changed, keeping the old pin
@@ -45,9 +46,8 @@ Do not rely on it for anything sensitive.
   by QR or pasted text `dropnet:1:` + base64url-nopad(EdPub || XPub); safety number = `F` as
   unpadded Base32 in groups of four. Petnames are local only.
 - **Plaintext rule.** Legacy v1/v2 mode stays, labelled NON CIFRATO. The app refuses plaintext to
-  any contact's routing ID, suppresses own queued plaintext to it (listed in the UI as "NON INVIATO: contatto ora
-  cifrato", never sent), and drops incoming plaintext
-  whose source claims a contact's routing ID.
+  any contact's routing ID, never sends own plaintext already queued for it, and drops incoming
+  plaintext whose source claims a contact's routing ID.
 - **Storage.** The 64-byte private key blob is wrapped with an Android Keystore AES-256-GCM key
   (not user-authentication bound, so background receive works), fresh IV per write, stored in
   `noBackupFilesDir`; `allowBackup="false"` in the manifest. An unreadable blob disables sealed
@@ -61,7 +61,7 @@ and the contact was verified correctly.
 
 ## Explicit non-protections
 
-- **Metadata:** `dst` is a stable routing ID (recipient linkable across messages), plus `id`,
+- **Metadata:** `dst` is a stable routing ID (recipient linkable across messages), plus the locally derived `id`,
   timing, created/ttl/hops and the size bucket are visible to relays.
 - **BLE presence:** advertising reveals a DropNet node, its proximity and radio addresses.
 - **No forward secrecy:** static X25519 keys; a later key compromise reveals recorded traffic.
@@ -89,9 +89,10 @@ and the contact was verified correctly.
   [L]P = neutral); both suites reject the shared list `invalid_public_keys.txt`.
 - **Test-only ephemeral hook** is `internal` (`Sealed.sealWith`); the public `seal` always uses a
   fresh encapsulation.
-- **Relay dedup by content:** relays key sealed copies by `s:<id>:<SHA-256(H || body)[0:16]>`
-  (hops excluded), with at most 2 stored copies per clear id, so junk reusing a learned id cannot
-  pre-empt the genuine copy. Recipients still dedup by verified `(sender, id)`.
+- **Relay dedup by content:** each node derives the ID from the first 16 bytes of
+  `SHA-256("DropNet/id/3" || H || body)`, interpreted as a big-endian UUID with
+  all bits preserved. The relay key is `s:<lowercase UUID>`. Forwarding changes
+  only the hop count, outside the hash. Recipients dedup by verified `(sender, id)`.
 - **Clock rollback (revised 2026-12-16):** sealed admission uses max(wall clock, persisted
   high-water mark) for expiry/future checks and relay-queue expiry (core `SealedClock`). The mark
   is stored in its own table, never in the discard counters. It may lead the wall clock by at

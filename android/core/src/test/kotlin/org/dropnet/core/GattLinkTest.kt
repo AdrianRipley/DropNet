@@ -151,6 +151,26 @@ class GattLinkTest {
         assertTrue(wire.decodeSummary(CompactCodec.planFrames(ids, 3, 128)[0])("a"))
     }
 
+    @Test fun summariesCoverTheWholeInventoryWithinTheirFrames() {
+        val ids = List(1500) { "id-$it" }
+        fun wire(version: Int, mtu: Int = 517) =
+            LinkWire(WireVersion.WITH_SEALED).apply { mtuChanged(mtu); selectVersion(version) }
+        val v3 = wire(WireVersion.V3)
+        val frames = v3.planSummaries(ids, 42)
+        assertEquals(6, frames.size)
+        assertTrue(frames.all { it.size + 1 <= FragmentCodec.MAX_FRAME_BYTES })
+        val tests = frames.map(v3::decodeSummary)
+        assertTrue(ids.all { id -> tests.any { it(id) } })
+        assertFalse(tests.any { it("missing") })
+        assertEquals(8, v3.planSummaries(List(5000) { "id-$it" }, 42).size)
+        // Released v2 peers read two frames; v1 keeps its single fixed-size summary; slow links stay short.
+        assertEquals(2, wire(WireVersion.V2).planSummaries(ids, 42).size)
+        assertEquals(CompactCodec.planFrames(ids, 42, 128).map { it.toList() }, LinkWire().planSummaries(ids, 42).map { it.toList() })
+        val slow = wire(WireVersion.V3, mtu = 23)
+        assertTrue(slow.planSummaries(ids, 42).sumOf { slow.fragment(byteArrayOf(2) + it, 1).size } <= 256)
+        assertTrue(v3.planSummaries(emptyList(), 42).isEmpty())
+    }
+
     @Test fun encounterEnd() {
         val e = EncounterEnd()
         assertTrue(e.markLocalDone()); assertFalse(e.markLocalDone())

@@ -4,11 +4,18 @@ package org.dropnet.demo
 
 import android.bluetooth.*
 import android.bluetooth.le.*
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
+import android.location.LocationManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
 import android.os.SystemClock
+import android.provider.Settings
 import org.dropnet.core.*
 import java.nio.ByteBuffer
 import java.security.SecureRandom
@@ -21,6 +28,8 @@ import java.util.UUID
  * by [ScanSchedule]. Link success is not an end-to-end receipt.
  */
 class BleTransport(private val context: Context, private val store: NodeStore,
+                   /** A sealed message for this node was saved; main thread. */
+                   private val delivered: () -> Unit,
                    private val update: (String) -> Unit) {
     companion object {
         val SERVICE: UUID = UUID.fromString("73ead001-d151-4c5e-a2d8-a4bfe374a300")
@@ -35,6 +44,11 @@ class BleTransport(private val context: Context, private val store: NodeStore,
         private const val ACK = 4
         private const val DIGEST = 5 // v2 links only
         private const val DONE = 6 // v2 links only
+        private const val READY = 7 // v3 links only: all summaries sent, offers may start
+        /** One outgoing link at most; the others are neighbours that connected here. */
+        private const val MAX_LINKS = 3
+        /** A neighbour that has just connected is about to start: do not connect elsewhere meanwhile. */
+        private const val INCOMING_GRACE_MILLIS = 2000L
     }
     private val handler = Handler(Looper.getMainLooper())
     private val manager = context.getSystemService(BluetoothManager::class.java)
@@ -45,13 +59,34 @@ class BleTransport(private val context: Context, private val store: NodeStore,
     private val relayRate = RelayRateLimit()
     /** Node-wide pre-decryption budget for sealed copies addressed to this node (per-link part in Link.budget). */
     private val openGate = SealedOpenGate()
-    /** v3 (sealed) is advertised only when an identity is available; never offered on v1/v2 links. */
+    /**
+     * v3 (sealed) is advertised only with a loaded identity, never offered on v1/v2 links. Without its keys a node
+     * could not tell the copies addressed to it, would carry them as a relay and never deliver them.
+     */
     private val versions = if (store.identity != null) WireVersion.WITH_SEALED else WireVersion.SUPPORTED
-    private val cooldown = PeerCooldown()
+    private val pauses = ReconnectPause()
+    /** Random label per neighbour address, only for fair shares: the address itself is never stored. */
+    private val labels = object : LinkedHashMap<String, String>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>) = size > 256
+    }
+    /**
+     * Devices connected to this phone that asked nothing of DropNet yet, with their MTU. Android reports here
+     * every connection, also those of other apps (watches, headsets): they are never closed from here.
+     */
+    private val waiting = object : LinkedHashMap<String, Int>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Int>) = size > 32
+    }
+    private var lastIncoming = -INCOMING_GRACE_MILLIS
+    /** Plaintext addressed to this node is a test feature: only test builds show their permanent ID to v1/v2 peers. */
+    private val plainInbox = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
     private var server: BluetoothGattServer? = null
     private var tx: BluetoothGattCharacteristic? = null
+    /** Participation wanted by the user; it survives Bluetooth being switched off. */
     var running = false
         private set
+    /** GATT server and scan are up. */
+    private var radio = false
+    val radioOff: Boolean get() = running && !radio
     private val schedule = ScanSchedule()
     private var scanGeneration = 0
     private val scanFilters = listOf(ScanFilter.Builder().setServiceUuid(ParcelUuid(SERVICE)).build())
@@ -75,11 +110,16 @@ class BleTransport(private val context: Context, private val store: NodeStore,
         val end = EncounterEnd()
         var inSync = false
         var highPriority = false
-        var snapshot = emptyList<Message>()
-        var sealedSnapshot = emptyList<SealedFrame>()
-        val candidates = ArrayDeque<Any>() // Message (v1/v2 DATA) or SealedFrame (v3 links only)
-        var offered = false
-        var pending: Any? = null
+        var snapshot = emptyList<NodeStore.Offer>()
+        var offers: OfferQueue<NodeStore.Offer>? = null
+        var pending: NodeStore.Offer? = null
+        var digestSeen = false
+        var peerReady = false
+        /** A new copy went either way; otherwise the next encounter can wait longer. */
+        var moved = false
+        var finishedOffers = false
+        var sentId: UUID = store.nodeId
+        val label = labels.getOrPut(device.address) { java.lang.Long.toHexString(random.nextLong()) }
         var transfer: BoundedTransfer? = null
         var wireBytes = 0L
         var receivedBytes = 0L
@@ -112,12 +152,13 @@ class BleTransport(private val context: Context, private val store: NodeStore,
             ready = true
             wire.lock() // No SELECT after subscription; v1 unless one was confirmed before.
             val includeSealed = wire.isV3
-            withStore({ store.queued() to if (includeSealed) store.queuedSealed() else emptyList() }) {
-                snapshot = it.first
-                sealedSnapshot = it.second
-                sendApp(byteArrayOf(HELLO.toByte()) + uuidBytes(store.nodeId))
+            // A new random ID on every link, so that HELLO cannot be used to follow a phone around.
+            sentId = if (includeSealed || !plainInbox) UUID.randomUUID() else store.nodeId
+            withStore({ store.offers(includeSealed) }) {
+                snapshot = it
+                sendApp(byteArrayOf(HELLO.toByte()) + uuidBytes(sentId))
+                handler.postDelayed({ if (!closed && peerId == null) close("HELLO non ricevuto") }, 8000)
             }
-            handler.postDelayed({ if (!closed && peerId == null) close("HELLO non ricevuto") }, 8000)
             handler.postDelayed({ if (!closed) close("Limite incontro: 90 secondi") }, 90000)
         }
 
@@ -192,30 +233,40 @@ class BleTransport(private val context: Context, private val store: NodeStore,
             if (kind == HELLO) {
                 require(body.size == 16 && peerId == null)
                 val id = readUuid(body)
-                require(id != store.nodeId)
+                require(id != store.nodeId && id != sentId)
                 peerId = id
-                update("Nodo vicino: ${id.toString().take(8)}; scambio attivo")
-                withStore({ store.inventory() }) { inventory ->
+                update("Vicino trovato; scambio attivo")
+                val v3 = wire.isV3
+                withStore({ store.inventory(includeSealed = v3) }) { inventory ->
                     if (wire.isV2) {
                         sendApp(byteArrayOf(DIGEST.toByte()) + CompactCodecV2.encodeDigest(inventory, random.nextLong()))
                     } else sendSummaries(inventory)
-                    // No summary is valid too: fallback must not wait indefinitely.
-                    handler.postDelayed({ if (!closed) beginOffers() }, 2000)
+                    // v3 peers say READY; without it, or without a summary, offers must not wait indefinitely.
+                    handler.postDelayed({ if (!closed) beginOffers() }, if (v3) 8000 else 2000)
                 }
                 return
             }
             require(peerId != null)
             when (kind) {
                 DIGEST -> {
-                    require(!inSync)
-                    withStore({ store.inventory() }) { inventory ->
-                        if (wire.digestMatches(body, inventory)) {
-                            if (offered) return@withStore
+                    require(wire.isV2 && !digestSeen)
+                    digestSeen = true
+                    val v3 = wire.isV3
+                    withStore({ store.inventory(includeSealed = v3) }) { inventory ->
+                        val same = wire.digestMatches(body, inventory)
+                        if (!same) sendSummaries(inventory)
+                        if (v3) sendApp(byteArrayOf(READY.toByte()))
+                        if (same && offers == null) {
                             inSync = true
                             update("Inventari identici: riepilogo saltato")
                             beginOffers()
-                        } else sendSummaries(inventory)
+                        }
                     }
+                }
+                READY -> {
+                    require(wire.isV3 && body.isEmpty() && !peerReady)
+                    peerReady = true
+                    beginOffers()
                 }
                 DONE -> {
                     require(wire.isV2 && body.isEmpty())
@@ -223,50 +274,30 @@ class BleTransport(private val context: Context, private val store: NodeStore,
                     maybeFinish()
                 }
                 SUMMARY -> {
-                    if (summaries.size < 2) summaries.add(wire.decodeSummary(body))
-                    // Allow the other bounded control copy to arrive before DATA.
+                    // Released v2 peers send at most two; the offers wait for the others on v3.
+                    if (summaries.size < wire.maxSummaries) summaries.add(wire.decodeSummary(body))
                 }
                 DATA -> {
                     if (!budget.onData()) { close("Limite incontro: troppi messaggi"); return }
-                    if (SealedFrame.isSealed(body)) { receiveSealed(wire.decodeSealed(body)); return }
-                    val message = wire.decodeData(body)
-                    require(message.hops > 0)
-                    // Per-link and node-wide relay quotas; copies for this node are always admitted.
-                    val canStore = budget.canStore
-                    withStore({
-                        // Node-wide quota belongs to the worker, even if the link closes mid-commit.
-                        val clock = SystemClock.elapsedRealtime()
-                        if (message.destination != store.nodeId && (!canStore || !relayRate.canStore(clock)))
-                            NodeStore.Acceptance.REJECTED
-                        else {
-                            val result = try { store.accept(message) }
-                                catch (_: android.database.SQLException) { NodeStore.Acceptance.REJECTED }
-                            if (result == NodeStore.Acceptance.RELAY) relayRate.onStored(clock)
-                            result
-                        }
-                    }) { result ->
-                        if (result == NodeStore.Acceptance.RELAY) budget.onStored()
-                        sendApp(byteArrayOf(ACK.toByte()) + uuidBytes(message.id) + byteArrayOf(result.wire.toByte()))
-                        update(when (result) {
-                            NodeStore.Acceptance.DELIVERED -> "Messaggio ricevuto da questo destinatario"
-                            NodeStore.Acceptance.RELAY -> "Messaggio salvato per inoltro"
-                            NodeStore.Acceptance.DUPLICATE -> "Copia già presente: nessuna nuova consegna"
-                            else -> "Messaggio rifiutato: memoria o scadenza"
-                        })
-                    }
+                    if (SealedFrame.isSealed(body)) receiveSealed(wire.decodeSealed(body)) else receivePlain(wire.decodeData(body))
                 }
                 ACK -> {
                     require(body.size == 17)
                     val id = readUuid(body.copyOfRange(0, 16))
                     val status = body[16].toInt() and 255
                     require(status in 0..3)
-                    val message = pending ?: return
-                    if (id != idOf(message)) return
-                    // Sealed recipients answer 1, never 2 (no recipient oracle for the previous hop).
-                    require(status != 2 || (message is Message && peerId == message.destination))
+                    val offer = pending ?: return
+                    if (id != idOf(offer.item)) return
+                    // "Delivered" is said only on v1/v2 links, and only about plaintext addressed to that peer.
+                    require(status != 2 || (!wire.isV3 && (offer.item as? Message)?.destination == peerId))
                     val currentTransfer = transfer ?: return
                     if (status == 0) currentTransfer.reject()
                     else currentTransfer.acknowledge(SystemClock.elapsedRealtime())
+                    offers?.answered(status != 0)
+                    if (status == 1 || status == 2) {
+                        moved = true
+                        if (offer.own) Participation.submit({ store.ownHandedOver(offer.key) }) {}
+                    }
                     if (status != 0 && !currentTransfer.succeeded) {
                         update("Conferma tardiva fuori dal limite; copia conservata")
                         pending = null; transfer = null
@@ -286,79 +317,111 @@ class BleTransport(private val context: Context, private val store: NodeStore,
             }
         }
 
+        fun receivePlain(message: Message) {
+            require(message.hops > 0)
+            admit(message.id.toString(), message.id, message.destination == store.nodeId, sealed = false) { store.accept(message, via = label) }
+        }
+
         /** Opaque relay under the same quotas; copies for our routing ID go through Sealed.open in the store. */
         fun receiveSealed(frame: SealedFrame) {
             require(frame.hops > 0)
             val mine = store.identity?.public?.routingId?.contentEquals(frame.dst) == true
-            val allowed = if (mine) openGate.tryOpen(budget, SystemClock.elapsedRealtime()) else budget.canStore
+            admit(frame.relayKey(), frame.id, mine, sealed = true) { store.acceptSealed(frame, via = label) }
+        }
+
+        /**
+         * Known copies are answered first and use no budget, so repeats cannot keep new messages out.
+         * The budgets belong to the database worker, even if the link closes mid-commit.
+         */
+        private fun admit(key: String, id: UUID, mine: Boolean, sealed: Boolean, accept: () -> NodeStore.Acceptance) {
             withStore({
                 val clock = SystemClock.elapsedRealtime()
-                if (!allowed || (!mine && !relayRate.canStore(clock))) NodeStore.Acceptance.REJECTED
-                else {
-                    val result = try { store.acceptSealed(frame) }
-                        catch (_: android.database.SQLException) { NodeStore.Acceptance.REJECTED }
-                    if (result == NodeStore.Acceptance.RELAY) relayRate.onStored(clock)
-                    result
+                when {
+                    store.knows(key) -> NodeStore.Acceptance.DUPLICATE
+                    mine && sealed && !openGate.tryOpen(budget, clock, label) -> NodeStore.Acceptance.LIMITED
+                    !mine && (!budget.canStore || !relayRate.canStore(clock, label)) -> NodeStore.Acceptance.LIMITED
+                    else -> {
+                        val result = try { accept() } catch (_: android.database.SQLException) { NodeStore.Acceptance.REJECTED }
+                        if (result == NodeStore.Acceptance.RELAY) { relayRate.onStored(clock, label); budget.onStored() }
+                        // Told even if the link closes before the answer: the message is already saved.
+                        if (sealed && result == NodeStore.Acceptance.DELIVERED) handler.post { delivered() }
+                        if (mine && sealed && result == NodeStore.Acceptance.REJECTED && store.knows(key)) NodeStore.Acceptance.UNREADABLE
+                        else result
+                    }
                 }
             }) { result ->
-                if (result == NodeStore.Acceptance.RELAY) budget.onStored()
-                // DELIVERED is reported as 1 so the previous hop does not learn who the recipient is.
-                val status = if (result == NodeStore.Acceptance.DELIVERED) NodeStore.Acceptance.RELAY else result
-                sendApp(byteArrayOf(ACK.toByte()) + uuidBytes(frame.id) + byteArrayOf(status.wire.toByte()))
+                if (result == NodeStore.Acceptance.RELAY || result == NodeStore.Acceptance.DELIVERED) moved = true
+                // Unless HELLO named the recipient, it answers like a relay, whether or not the copy opened.
+                val status = if (result == NodeStore.Acceptance.DELIVERED && sentId != store.nodeId) NodeStore.Acceptance.RELAY else result
+                sendApp(byteArrayOf(ACK.toByte()) + uuidBytes(id) + byteArrayOf(status.wire.toByte()))
                 update(when (result) {
-                    NodeStore.Acceptance.DELIVERED -> "Messaggio cifrato ricevuto da un contatto verificato"
-                    NodeStore.Acceptance.RELAY -> "Messaggio cifrato salvato per inoltro (contenuto illeggibile ai relay)"
-                    NodeStore.Acceptance.DUPLICATE -> "Copia cifrata già presente"
-                    else -> if (mine) "Messaggio cifrato scartato: mittente non verificato o non valido" else "Copia cifrata rifiutata: memoria o scadenza"
+                    NodeStore.Acceptance.DELIVERED -> if (sealed) "Messaggio cifrato ricevuto da un contatto verificato" else "Messaggio non cifrato ricevuto"
+                    NodeStore.Acceptance.RELAY -> if (sealed) "Messaggio cifrato di altri preso in carico: qui non è leggibile" else "Messaggio di altri preso in carico"
+                    NodeStore.Acceptance.DUPLICATE -> "Copia già conosciuta"
+                    NodeStore.Acceptance.LIMITED -> "Limite di copie raggiunto: il vicino la conserva e riproverà"
+                    NodeStore.Acceptance.UNREADABLE -> "Messaggio cifrato per te scartato: mittente non verificato o copia alterata"
+                    NodeStore.Acceptance.REJECTED -> "Copia rifiutata: memoria piena o scadenza passata"
                 })
             }
         }
 
         fun beginOffers() {
-            if (offered || closed || peerId == null) return
-            offered = true
-            if (!inSync) {
-                candidates.addAll(planOffers(snapshot, checkNotNull(peerId), summaries))
-                // HELLO carries the legacy UUID, not the sealed routing identity.
-                for (frame in sealedSnapshot) {
-                    val key = frame.relayKey()
-                    if (summaries.none { it(key) }) candidates.add(frame)
-                }
-            }
+            if (offers != null || closed || peerId == null) return
             // inSync: the peer's inventory digest equals ours, so it already holds every queued copy.
-            if (summaries.isEmpty() && !inSync) update("Riepilogo assente: inoltro normale, senza bloccare i dati")
+            val order = if (inSync) emptyList() else orderOffers(snapshot, peerId.takeUnless { wire.isV3 }, summaries, random)
+            offers = OfferQueue(order, { it.own })
             nextMessage()
         }
 
+        private var preparing = false
+
         fun nextMessage() {
-            if (closed || pending != null) return
-            while (candidates.isNotEmpty()) {
-                val message = candidates.removeFirst()
-                val now = System.currentTimeMillis()
-                // Sealed copies are only in the candidates of v3 links; encodeSealed re-checks it.
-                val encoded = runCatching {
-                    if (message is SealedFrame) wire.encodeSealed(message.forwarded(now))
-                    else wire.encodeData((message as Message).forwarded(now))
-                }.getOrNull() ?: continue
-                pending = message
-                val data = byteArrayOf(DATA.toByte()) + encoded
-                seq++
-                val pendingTransfer = BoundedTransfer(data, if (wire.isV2) seq and 0xFFFF else seq,
-                    wire.valueBytes, 2, 15000, 45000, wire.fragmentVersion)
-                transfer = pendingTransfer
-                setPriority(true)
-                enqueue(pendingTransfer.start(SystemClock.elapsedRealtime()))
-                pollTransfer(pendingTransfer)
-                return
+            val queue = offers ?: return
+            if (closed || pending != null || preparing) return
+            val offer = queue.next()
+            if (offer == null) { finishOffers(queue); return }
+            // The snapshot is as old as the encounter: ask the store again before each copy leaves.
+            preparing = true
+            Participation.submit({ store.stillOffered(offer) }, active = { !closed }) { result ->
+                preparing = false
+                if (!result.getOrDefault(false) || !send(offer)) nextMessage()
             }
+        }
+
+        /** False when this copy can no longer leave: expired or at its hop limit. */
+        private fun send(offer: NodeStore.Offer): Boolean {
+            val now = System.currentTimeMillis()
+            // Sealed copies are only in the snapshot of v3 links; encodeSealed re-checks it.
+            val encoded = runCatching {
+                val item = offer.item
+                if (item is SealedFrame) wire.encodeSealed(HopCover.outgoing(item, offer.own, offer.start, now, random))
+                else wire.encodeData((item as Message).forwarded(now))
+            }.getOrNull() ?: return false
+            pending = offer
+            val data = byteArrayOf(DATA.toByte()) + encoded
+            seq++
+            val pendingTransfer = BoundedTransfer(data, if (wire.isV2) seq and 0xFFFF else seq,
+                wire.valueBytes, 2, 15000, 45000, wire.fragmentVersion)
+            transfer = pendingTransfer
+            setPriority(true)
+            enqueue(pendingTransfer.start(SystemClock.elapsedRealtime()))
+            pollTransfer(pendingTransfer)
+            return true
+        }
+
+        private fun finishOffers(queue: OfferQueue<NodeStore.Offer>) {
             setPriority(false)
-            update("Incontro completato: copie locali conservate fino alla scadenza")
+            if (!finishedOffers) {
+                finishedOffers = true
+                val left = queue.undelivered + queue.remaining
+                update(if (left == 0) "Incontro completato: il vicino ha tutte le copie" else "Copie rimaste per un prossimo incontro: $left")
+            }
             if (wire.isV2 && end.markLocalDone()) sendApp(byteArrayOf(DONE.toByte()))
             maybeFinish()
         }
 
         fun sendSummaries(inventory: List<String>) {
-            wire.planSummaries(inventory, random.nextLong(), 128).forEach {
+            wire.planSummaries(inventory, random.nextLong()).forEach {
                 sendApp(byteArrayOf(SUMMARY.toByte()) + it)
             }
         }
@@ -387,8 +450,9 @@ class BleTransport(private val context: Context, private val store: NodeStore,
                     close("Limite trasferimento raggiunto; copia conservata")
                     return@postDelayed
                 }
-                if (idle) enqueue(retry)
+                if (idle && retry.isNotEmpty()) { offers?.retried(); enqueue(retry) }
                 if (expected.finished) {
+                    offers?.answered(false)
                     update("Nessuna conferma: copia conservata per un prossimo incontro")
                     transfer = null; pending = null
                     nextMessage()
@@ -401,12 +465,12 @@ class BleTransport(private val context: Context, private val store: NodeStore,
             closed = true
             transfer?.reject(); assembler.clearPeer(key); queue.clear(); deferredFragments.clear()
             links.remove(key)
+            if (radio) pauses.record(device.address, SystemClock.elapsedRealtime(), store.revision, when {
+                moved -> ReconnectPause.Outcome.MOVED
+                finishedOffers -> ReconnectPause.Outcome.IDLE
+                else -> ReconnectPause.Outcome.FAILED
+            }, random.nextInt(3000).toLong())
             scheduleScan()
-            if (running) {
-                val duration = 10000L + random.nextInt(3000)
-                cooldown.record(device.address, SystemClock.elapsedRealtime(), duration)
-                handler.postDelayed({ cooldown.expire(SystemClock.elapsedRealtime()) }, duration)
-            }
             if (outgoing) {
                 runCatching { gatt?.disconnect() }
                 runCatching { gatt?.close() }
@@ -422,12 +486,17 @@ class BleTransport(private val context: Context, private val store: NodeStore,
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             handler.post {
-                if (running) schedule.peerSeen(SystemClock.elapsedRealtime())
-                if (!running || links.isNotEmpty() || cooldown.contains(result.device.address, SystemClock.elapsedRealtime())) return@post
+                val now = SystemClock.elapsedRealtime()
+                if (!radio || pauses.blocked(result.device.address, now, store.revision)) return@post
+                schedule.peerSeen(now)
+                if (links.isNotEmpty() || now - lastIncoming < INCOMING_GRACE_MILLIS) return@post
                 val link = Link(result.device, true)
                 links[link.key] = link
                 scheduleScan()
-                link.gatt = result.device.connectGatt(context, false, clientCallback, BluetoothDevice.TRANSPORT_LE)
+                link.gatt = runCatching {
+                    result.device.connectGatt(context, false, clientCallback, BluetoothDevice.TRANSPORT_LE)
+                }.getOrNull()
+                if (link.gatt == null) { link.close("Connessione non avviata"); return@post }
                 handler.postDelayed({ if (!link.ready && !link.closed) link.close("Timeout connessione") }, 15000)
             }
         }
@@ -530,20 +599,21 @@ class BleTransport(private val context: Context, private val store: NodeStore,
 
     private val serverCallback = object : BluetoothGattServerCallback() {
         override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) { handler.post {
-            val key = device.address + "/server"
+            val address = device.address
             if (newState == BluetoothProfile.STATE_CONNECTED) {
-                if (!running || links.isNotEmpty()) server?.cancelConnection(device)
-                else {
-                    val link = Link(device, false); links[key] = link
-                    scheduleScan()
-                    handler.postDelayed({ if (!link.ready && !link.closed) link.close("Timeout sottoscrizione") }, 15000)
-                }
-            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) links[key]?.close("Vicino disconnesso; dati conservati")
+                // Two phones may connect to each other at once: then both links run over the same connection.
+                if (!radio || "$address/server" in links) return@post
+                if ("$address/client" !in links) lastIncoming = SystemClock.elapsedRealtime()
+                waiting[address] = 23
+            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                waiting.remove(address)
+                links["$address/server"]?.close("Vicino disconnesso; dati conservati")
+            }
         } }
         override fun onServiceAdded(status: Int, service: BluetoothGattService) { handler.post {
-            if (!running) return@post
+            if (!radio) return@post
             if (status != BluetoothGatt.GATT_SUCCESS) { update("Servizio GATT non disponibile"); return@post }
-            val advertiser = adapter.bluetoothLeAdvertiser
+            val advertiser = adapter?.bluetoothLeAdvertiser
             if (advertiser == null) { update("Advertising non supportato: questo nodo può solo cercare vicini"); return@post }
             advertiser.startAdvertising(
                 AdvertiseSettings.Builder().setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_POWER)
@@ -552,21 +622,23 @@ class BleTransport(private val context: Context, private val store: NodeStore,
         } }
         override fun onDescriptorWriteRequest(device: BluetoothDevice, requestId: Int, descriptor: BluetoothGattDescriptor,
             preparedWrite: Boolean, responseNeeded: Boolean, offset: Int, value: ByteArray) { handler.post {
-            val valid = descriptor.uuid == CCC && !preparedWrite && offset == 0 && value.contentEquals(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
-            if (responseNeeded) server?.sendResponse(device, requestId, if (valid) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_REQUEST_NOT_SUPPORTED, 0, null)
-            if (valid) links[device.address + "/server"]?.activate()
+            val link = if (descriptor.uuid == CCC && !preparedWrite && offset == 0 &&
+                value.contentEquals(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)) serverLink(device) else null
+            if (responseNeeded) server?.sendResponse(device, requestId, if (link != null) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_REQUEST_NOT_SUPPORTED, 0, null)
+            link?.activate()
         } }
         override fun onCharacteristicWriteRequest(device: BluetoothDevice, requestId: Int, characteristic: BluetoothGattCharacteristic,
             preparedWrite: Boolean, responseNeeded: Boolean, offset: Int, value: ByteArray) { handler.post {
-            val link = links[device.address + "/server"]
+            // A write that no link will process must fail, or the neighbour would believe it arrived.
+            val link = serverLink(device)
             val valid = if (characteristic.uuid == CAPS) {
                 // SELECT is accepted once, before subscription; later attempts are rejected.
                 link != null && !link.ready && !link.wire.locked && !preparedWrite && offset == 0 &&
                     runCatching { link.wire.selectVersion(GattCaps.decodeSelect(value, versions)) }.isSuccess
             } else {
                 // v1 links: 13..20 bytes; negotiated v2 links: 6..min(MTU-3, 512).
-                val ok = characteristic.uuid == RX && !preparedWrite && offset == 0 &&
-                    (link?.wire ?: LinkWire()).acceptsWrite(value.size)
+                val ok = link != null && characteristic.uuid == RX && !preparedWrite && offset == 0 &&
+                    link.wire.acceptsWrite(value.size)
                 if (ok) link?.receive(value.copyOf())
                 ok
             }
@@ -574,23 +646,66 @@ class BleTransport(private val context: Context, private val store: NodeStore,
         } }
         override fun onMtuChanged(device: BluetoothDevice, mtu: Int) { handler.post {
             links[device.address + "/server"]?.wire?.mtuChanged(mtu)
+            if (device.address in waiting) waiting[device.address] = mtu
         } }
         override fun onCharacteristicReadRequest(device: BluetoothDevice, requestId: Int, offset: Int,
             characteristic: BluetoothGattCharacteristic) { handler.post {
             val caps = GattCaps.encodeCaps(versions)
-            if (characteristic.uuid == CAPS && offset in 0..caps.size)
+            if (characteristic.uuid == CAPS && offset in 0..caps.size && serverLink(device) != null)
                 server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, caps.copyOfRange(offset, caps.size))
             else server?.sendResponse(device, requestId, BluetoothGatt.GATT_READ_NOT_PERMITTED, 0, null)
         } }
         override fun onNotificationSent(device: BluetoothDevice, status: Int) { handler.post { links[device.address + "/server"]?.sent(status) } }
     }
 
+    /** The incoming link starts with the first DropNet request, not with the bare connection. */
+    private fun serverLink(device: BluetoothDevice): Link? {
+        links[device.address + "/server"]?.let { return it }
+        val mtu = waiting[device.address] ?: return null
+        if (!radio || links.size >= MAX_LINKS) return null
+        waiting.remove(device.address)
+        val link = Link(device, false)
+        link.wire.mtuChanged(mtu)
+        links[link.key] = link
+        scheduleScan()
+        handler.postDelayed({ if (!link.ready && !link.closed) link.close("Timeout sottoscrizione") }, 15000)
+        return link
+    }
+
+    /** System broadcast, delivered on the main thread. */
+    private val bluetoothState = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
+                // The GATT service needs a moment after the adapter reports ready.
+                BluetoothAdapter.STATE_ON -> handler.postDelayed({ if (radioOff && adapter?.isEnabled == true) startRadio() }, 1000)
+                BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> if (running && radio) {
+                    stopRadio("Bluetooth spento")
+                    update("Bluetooth spento: l'inoltro riprende da solo quando lo riaccendi")
+                }
+            }
+        }
+    }
+
     fun start() {
         if (running) return
-        if (adapter == null || !adapter.isEnabled) { update("Attiva Bluetooth nelle impostazioni del dispositivo"); return }
+        if (adapter == null) { update("Questo dispositivo non ha il Bluetooth"); return }
         running = true
+        context.registerReceiver(bluetoothState, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
+        if (adapter?.isEnabled == true) startRadio()
+        else update("Bluetooth spento: l'inoltro parte da solo quando lo accendi")
+    }
+
+    private fun startRadio() {
+        radio = true
         try {
             server = manager.openGattServer(context, serverCallback)
+            if (server == null) {
+                // The system service can lag behind the adapter, e.g. after a restart.
+                stopRadio("Bluetooth non ancora pronto")
+                update("Bluetooth non ancora pronto; nuovo tentativo tra poco")
+                handler.postDelayed({ if (radioOff && adapter?.isEnabled == true) startRadio() }, 10000)
+                return
+            }
             val service = BluetoothGattService(SERVICE, BluetoothGattService.SERVICE_TYPE_PRIMARY)
             service.addCharacteristic(BluetoothGattCharacteristic(RX, BluetoothGattCharacteristic.PROPERTY_WRITE, BluetoothGattCharacteristic.PERMISSION_WRITE))
             tx = BluetoothGattCharacteristic(TX, BluetoothGattCharacteristic.PROPERTY_NOTIFY, BluetoothGattCharacteristic.PERMISSION_READ).apply {
@@ -603,27 +718,42 @@ class BleTransport(private val context: Context, private val store: NodeStore,
             if (server?.addService(service) != true) update("GATT server non disponibile; tentativo di sola scansione")
             schedule.reset()
             scheduleScan()
-            update("Partecipazione attiva; scansione filtrata a cicli")
+            update("Partecipazione attiva; ricerca di vicini a intervalli")
+            if (!locationReady()) update("Attiva la posizione: fino ad Android 11 il sistema la richiede per trovare vicini Bluetooth. DropNet non la legge.")
         } catch (failure: RuntimeException) { stop(); update("Bluetooth non disponibile: ${failure.javaClass.simpleName}") }
     }
 
-    fun stop() {
-        val wasRunning = running
-        running = false
-        cooldown.clear()
+    /** Up to Android 11 scans return nothing, without an error, while Location is off. */
+    private fun locationReady(): Boolean = when {
+        Build.VERSION.SDK_INT >= 31 -> true
+        Build.VERSION.SDK_INT >= 28 -> context.getSystemService(LocationManager::class.java)?.isLocationEnabled != false
+        else -> Settings.Secure.getInt(context.contentResolver, Settings.Secure.LOCATION_MODE, 1) != 0
+    }
+
+    private fun stopRadio(reason: String) {
+        radio = false
         scanGeneration++
-        links.values.toList().forEach { it.close("Partecipazione sospesa") }
+        links.values.toList().forEach { it.close(reason) }
+        waiting.clear()
         if (schedule.scanning) runCatching { adapter?.bluetoothLeScanner?.stopScan(scanCallback) }
         schedule.reset()
         runCatching { adapter?.bluetoothLeAdvertiser?.stopAdvertising(advertiseCallback) }
         runCatching { server?.close() }
         server = null; tx = null
+    }
+
+    fun stop() {
+        val wasRunning = running
+        running = false
+        if (wasRunning) runCatching { context.unregisterReceiver(bluetoothState) }
+        stopRadio("Partecipazione sospesa")
+        pauses.clear()
         if (wasRunning) update("In pausa; messaggi conservati localmente")
     }
 
     /** Runs one duty-cycle step now and arms the next one; older pending steps become no-ops. */
     private fun scheduleScan() {
-        if (!running) return
+        if (!radio) return
         val generation = ++scanGeneration
         val now = SystemClock.elapsedRealtime()
         val decision = schedule.tick(now, links.isNotEmpty())

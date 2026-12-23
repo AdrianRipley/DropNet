@@ -3,19 +3,33 @@ package org.dropnet.demo
 
 import android.app.Activity
 import android.app.Instrumentation
+import android.content.Intent
 import android.os.Bundle
 import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
 import org.dropnet.core.LocalIdentity
 import org.dropnet.core.Sealed
 import org.dropnet.core.Message
-import org.dropnet.core.planOffers
+import org.dropnet.core.AbuseLimits
+import java.io.File
+import java.security.KeyStore
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-/** Invoke with adb shell am instrument -w -r org.dropnet.demo.test/org.dropnet.demo.SelfTestInstrumentation; -r exposes the status field. */
+/**
+ * Invoke with adb shell am instrument -w -r org.dropnet.demo.test/org.dropnet.demo.SelfTestInstrumentation; -r exposes the status field.
+ * Add `-e disposable true` only on an emulator: it also destroys and replaces the identity of this installation.
+ */
 class SelfTestInstrumentation : Instrumentation() {
-    override fun onCreate(arguments: Bundle?) { super.onCreate(arguments); start() }
+    private var disposable = false
+    override fun onCreate(arguments: Bundle?) {
+        super.onCreate(arguments)
+        disposable = arguments?.getString("disposable") == "true"
+        start()
+    }
     override fun onStart() {
         val result = Bundle()
         try {
@@ -25,6 +39,10 @@ class SelfTestInstrumentation : Instrumentation() {
             verifyMixedMigration()
             for (markers in listOf("absent", "empty", "existing")) verifyMigration(markers)
             verifyOffers()
+            verifyShelfLife()
+            verifyFairShare()
+            verifyScreen()
+            if (disposable) verifyLostIdentity()
             result.putString("stream", RelaySelfTest.run(targetContext) + "\n")
             result.putString("dropnet_status", "passed")
             finish(Activity.RESULT_OK, result)
@@ -97,7 +115,7 @@ class SelfTestInstrumentation : Instrumentation() {
         val peer = LocalIdentity.generate().public
         val now = System.currentTimeMillis()
         val plain = Message(UUID.randomUUID(), node, peer.routingUuid, now, now + 60000, "legacy")
-        val sealed = Sealed.seal(sender, peer, UUID.randomUUID(), now, 60000, 8, "sealed")
+        val sealed = Sealed.seal(sender, peer, now, 60000, 8, "sealed")
         fun open() = NodeStore(targetContext, name, node, maxMessages = 2, identity = sender)
         try {
             open().use { store ->
@@ -193,11 +211,97 @@ class SelfTestInstrumentation : Instrumentation() {
                         it.toLong(), 1000, "relay", hops = 1)
                     check(store.accept(message, 100) == NodeStore.Acceptance.RELAY)
                 }
-                val snapshot = store.queued(100)
-                check(planOffers(snapshot, peer, emptyList()).first() == snapshot.last())
-                val partial = planOffers(snapshot, peer, listOf({ it == snapshot.first().id.toString() }))
-                check(partial.first() == snapshot.last() && partial.size == 64)
+                val snapshot = store.offers(includeSealed = false, now = 100)
+                val random = java.util.Random(1)
+                check(snapshot.size == 65 && snapshot.none { it.own })
+                check(orderOffers(snapshot, peer, emptyList(), random).first() === snapshot.last())
+                val partial = orderOffers(snapshot, peer, listOf({ it == snapshot.first().key }), random)
+                check(partial.first() === snapshot.last() && partial.size == 64)
+                check(orderOffers(snapshot, null, emptyList(), random).size == 65)
             }
         } finally { targetContext.deleteDatabase(name) }
+    }
+
+    /** Copies of others leave after two days, are not taken back, and keep their real expiry on air. */
+    private fun verifyShelfLife() {
+        val node = UUID.randomUUID()
+        val name = "stay-$node.sqlite"
+        val week = 7L * 24 * 3600 * 1000
+        val relayed = Message(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), 0, week, "relay", hops = 1)
+        val own = Message(UUID.randomUUID(), node, UUID.randomUUID(), 0, week, "own")
+        try {
+            NodeStore(targetContext, name, node).use { store ->
+                check(store.accept(relayed, 10) == NodeStore.Acceptance.RELAY)
+                check(store.acceptLocal(own, 10) == NodeStore.Acceptance.RELAY)
+                check(store.queued(10).first { it.id == relayed.id }.expires == week)
+                val later = 11 + AbuseLimits.RELAY_MAX_STAY_MILLIS
+                check(store.queued(later) == listOf(own))
+                check(store.accept(relayed, later) == NodeStore.Acceptance.DUPLICATE)
+            }
+        } finally { targetContext.deleteDatabase(name) }
+    }
+
+    /** A full store still has room for a second neighbour, at the expense of the one that filled it. */
+    private fun verifyFairShare() {
+        val node = UUID.randomUUID()
+        val name = "share-$node.sqlite"
+        fun relayed(index: Int) = Message(UUID(1, index.toLong()), UUID.randomUUID(), UUID.randomUUID(), 0, 1000, "relay", hops = 1)
+        try {
+            NodeStore(targetContext, name, node, maxMessages = 4).use { store ->
+                repeat(4) { check(store.accept(relayed(it), 10, via = "flood") == NodeStore.Acceptance.RELAY) }
+                check(store.accept(relayed(4), 10, via = "flood") == NodeStore.Acceptance.REJECTED)
+                check(store.accept(relayed(5), 10, via = "calm") == NodeStore.Acceptance.RELAY)
+                check(store.accept(relayed(6), 10, via = "flood") == NodeStore.Acceptance.REJECTED)
+                check(store.queued(10).size == 4 && store.queued(10).any { it.id == UUID(1, 5) })
+            }
+        } finally { targetContext.deleteDatabase(name) }
+    }
+
+    /** Opens the main screen as the user does: its identity comes from this device's own Keystore. */
+    private fun verifyScreen() {
+        fun texts(view: View): List<String> = when (view) {
+            is TextView -> listOf(view.text.toString())
+            is ViewGroup -> (0 until view.childCount).flatMap { texts(view.getChildAt(it)) }
+            else -> emptyList()
+        }
+        val screen = startActivitySync(Intent(targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        try {
+            var identity: LocalIdentity? = null
+            runOnMainSync { identity = Participation.store(targetContext).identity }
+            check(identity != null) { "No identity: ${Participation.identityError}" }
+            val code = identity!!.public.contactCode()
+            // "Memoria" is written last, after the store has answered from its own thread.
+            fun complete(): Boolean {
+                var shown = emptyList<String>()
+                runOnMainSync { shown = texts(screen.window.decorView) }
+                return code in shown && shown.any { it.startsWith("Memoria: ") }
+            }
+            var tries = 0
+            while (!complete()) { check(++tries < 100) { "Incomplete screen" }; Thread.sleep(100) }
+            check(IdentityStore.loadOrCreate(targetContext).public == identity!!.public)
+        } finally { runOnMainSync { screen.finish() } }
+    }
+
+    /** Emulator only. A lost identity is reported, replaced only on request, and a failed replacement can be repeated. */
+    private fun verifyLostIdentity() {
+        fun load(replaceLost: Boolean = false) = IdentityStore.loadOrCreate(targetContext, replaceLost).public
+        fun loseKey() = KeyStore.getInstance("AndroidKeyStore").run { load(null); deleteEntry("dropnet_identity_wrap_v1") }
+        val first = load()
+        check(runCatching { load(replaceLost = true) }.isFailure && load() == first)
+        loseKey()
+        repeat(2) { check(runCatching { load() }.exceptionOrNull() is IdentityStore.Lost) }
+        val second = load(replaceLost = true)
+        check(second != first && load() == second)
+        // The new file cannot be written, as on a full phone.
+        val obstacle = File(targetContext.noBackupFilesDir, "identity_v1.bin.tmp")
+        for (retry in listOf(true, false)) {
+            val before = load()
+            loseKey()
+            check(obstacle.mkdir())
+            try { check(runCatching { load(replaceLost = true) }.isFailure) } finally { obstacle.delete() }
+            // Either the user asks again or the app starts again: both create the identity already asked for.
+            val after = load(replaceLost = retry)
+            check(after != before && load() == after)
+        }
     }
 }

@@ -12,7 +12,8 @@ Emulator persistence tests are separate evidence from radio tests.
 1. Run the three-phone relay experiment using the same identified APK and synthetic text.
 2. Obtain independent reproduction of the Python demo and documented checks.
 3. Review message states: local save, relay acceptance, recipient receipt and expiry.
-4. Design identity verification and end-to-end protection in parallel, comparing existing components.
+4. Obtain an external review of the sealed messages and verified contacts in the unreleased
+   development version, see [docs/SECURITY_DESIGN.md](docs/SECURITY_DESIGN.md).
 5. Measure screen-off/background behavior and energy of the opt-in service on phones.
 
 See [TESTING.md](TESTING.md) for the first contribution and reporting checklist.

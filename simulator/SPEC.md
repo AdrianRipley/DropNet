@@ -157,9 +157,10 @@ Optional, **off by default** so every saved campaign is unchanged (`Store(..., l
 - `offer_shuffle_seed`: per-contact random candidate order from a separate RNG (the loss
   RNG is not consumed). Experimental; not used on Android.
 
-Android defaults (512 entries, 7-day TTL, hop limit 16, 64 DATA / 32 stored per link,
-128 stored per 10 min node-wide; the node-wide cap is not modelled here) are
-tabled in docs/ANDROID.md. None of this is authentication or Sybil resistance.
+Android defaults are tabled in docs/ANDROID.md. Since 2026-12-23 they differ from the options
+above: a full phone replaces relayed copies by neighbour share and local age, relayed copies stay at
+most 48 h, and pauses between encounters grow. The simulator models none of this; the Kotlin
+`DeliveryEngineTest` runs whole encounters with the real policies instead. None of this is authentication or Sybil resistance.
 Small flood scenario: `scripts/abuse_flood.py`, results in
 `research/20261209-abuse-limits/RESULTS.md`.
 
@@ -199,11 +200,12 @@ in `BleTransport.kt`. **Not verified on physical phones.**
 
 Unaudited, not verified on phones. Full construction and non-protections:
 `docs/SECURITY_DESIGN.md`; reference codec `dropnet/sealed.py` (optional `cryptography`
->= 46 with HPKE; tested with 51.0.1); Kotlin `android/core/.../Sealed.kt`. The simulator
+>= 47 with HPKE; tested with 51.0.1); Kotlin `android/core/.../Sealed.kt`. The simulator
 campaign does not import it and its outputs are unchanged.
 
-- DATA v3: `0xD3 | H | src[16]=0 | hops u8 | enc32 || ct || tag16`,
-  `H = 0x03 | dst16 | id16 | created varint ms | ttl varint ms (1..7 d) | hopLimit u8 (<=16)`.
+- DATA v3: `0xD3 | H | hops u8 | enc32 || ct || tag16`,
+  `H = 0x03 | dst16 | created varint ms | ttl varint ms (1 ms..7 d) | hopLimit u8 (<=16)`.
+  The ID is not transmitted: it is the first 16 bytes of `SHA-256("DropNet/id/3" || H || body)`.
 - Inner `senderRoutingID16 | len u16be | UTF-8`, Ed25519 over
   `"DropNet/sig/3" || H || recipientF || M`; padded to 128/256/464 bytes; text <= 382 bytes.
 - HPKE Base X25519/HKDF-SHA256/ChaCha20-Poly1305, `info = "DropNet/hpke/3" || H`.
@@ -218,5 +220,5 @@ campaign does not import it and its outputs are unchanged.
 - `sealed.receive` mirrors Kotlin `SealedReceive` (dedup by verified sender and id).
 - Executed: `python3 -m unittest discover -s tests` (sealed tests skip without
   `cryptography`; the key check runs without it) and the Kotlin JVM tests `:core:test`.
-  Only built, never run: the Android instrumentation APK, including `RelaySelfTest`'s sealed
-  path. Nothing is verified on phones; the cryptography is unaudited.
+  The Android instrumentation APK, including `RelaySelfTest`'s sealed path, runs on emulators in
+  the Android workflow: see its result. Nothing is verified on phones; the cryptography is unaudited.

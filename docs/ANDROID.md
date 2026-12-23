@@ -1,7 +1,8 @@
 # Android demonstration
 
-The native Android application is a **plaintext engineering demo**, not an
-emergency messenger or a private communications product. Use synthetic text.
+The native Android application is an **engineering demo**, not an emergency messenger or a
+private communications product. The released versions are plaintext only; the development
+version described here also seals messages to verified contacts. Use synthetic text.
 It implements a real BLE GATT transport path, but successful compilation and
 emulator tests do not establish interoperability, range or reliability on phones.
 The application has **no Internet permission**. An opt-in foreground service
@@ -56,12 +57,17 @@ adb shell am instrument -w -r org.dropnet.demo.test/org.dropnet.demo.SelfTestIns
 Raw output (`-r`) exposes `dropnet_status=passed` and a `PASS:` explanation;
 without `-r`, Android may display only the formatted stream and hide the status field.
 This runner is deliberately independent of AndroidX and tests the native SQLite
-and codec path. It also checks schema upgrades with missing, empty and populated
+and codec path. It opens the main screen once, as a user would, and checks that the
+identity shown there can be read back from the device's Keystore. It also checks schema upgrades with missing, empty and populated
 origin tables, direct delivery priority in a 65-message queue and ordered
 worker callbacks across a failed operation. It exercises an unreadable legacy
 row and a simulated disconnect during a real SQLite commit. It does not drive
 or emulate BLE. A test failure reports
 `dropnet_status=failed` and an error; do not infer success merely from process exit.
+
+The Android workflow adds `-e disposable true` on its Android 10 and 15 emulators. That option
+**destroys and replaces the identity of the installed app**, to check that a lost one is
+reported and replaced only on request. Never use it on a phone whose contacts matter.
 
 ## Foreground phone experiment
 
@@ -70,7 +76,7 @@ or later). No unmodified nearby device becomes a relay. On older Android version
 BLE scanning also depends on the system's location setting.
 
 1. Copy C's UUID from its app and enter it on A as the destination. Save a
-   synthetic message. The UI's initial TTL is 24 hours and hop limit is 8.
+   synthetic message. Plaintext test messages have a TTL of 24 hours and hop limit 8.
 2. Keep C out of range or paused. Start participation on A and B and keep their
    screens open. Wait for B's **saved for forwarding** status.
 3. Pause or turn off A. Restart B's app to exercise the real persisted queue.
@@ -86,8 +92,11 @@ explicit device/user choices.
 
 **Avvia in background (schermo spento)** starts `ParticipationService`, a foreground
 service of type `connectedDevice` with a persistent notification and a **Ferma**
-action. It is never started automatically, is not sticky (if Android kills it,
-participation stays off until the user restarts it) and does not start at boot.
+action. It never starts unless the user has started it once. If Android kills it, the system
+may restart it (`START_STICKY`) until the user presses **Ferma**. A separate switch, off by
+default, also starts it again after a reboot or an app update (`BootReceiver`), only if it was
+running and the Bluetooth permissions are still granted. When the user turns Bluetooth off and
+on again, forwarding resumes by itself.
 It requires `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE` and, on
 API 33+, the `POST_NOTIFICATIONS` runtime permission (if refused, the service runs
 but its notification may be hidden). The activity and the service share one
@@ -148,15 +157,13 @@ OEM stacks order MTU/discovery callbacks, and any throughput/energy gain are unk
 ## Sharing text into DropNet
 
 `ShareActivity` is an exported share target for `ACTION_SEND` with `text/plain`,
-so another app's Share menu can offer "DropNet demo". It only checks the text
-(non-empty, at most 512 UTF-8 bytes, the same limit as the core message) and
-opens the main screen with the composer pre-filled, after a toast saying that the
-app is a plaintext demo. Longer text is rejected, not truncated. It does **not**
-save, queue or transmit anything: you must still enter the destination UUID and
-tap **Salva per l'inoltro**. Only plain text is handled (no files or images), and
-it adds no permission or dependency. Any app can send such an intent, so treat
-shared text as untrusted input. Sharing from a private chat copies that text out
-of the chat into a plaintext, unauthenticated relay network.
+so another app's Share menu can offer DropNet. It only checks the text
+(non-empty, at most 382 UTF-8 bytes, the limit of a sealed message) and
+opens the main screen with the encrypted composer pre-filled. Longer text is
+rejected, not truncated. It does **not** save, queue or transmit anything: you
+must still choose a Verified contact and tap **Cifra e salva**. Only plain text
+is handled (no files or images), and it adds no permission or dependency. Any
+app can send such an intent, so treat shared text as untrusted input.
 
 ## Implemented transport and storage
 
@@ -167,14 +174,19 @@ of the chat into a plaintext, unauthenticated relay network.
   carry server-to-client fragments after CCC subscription. v1 links use a
   fixed ATT value size of 20 bytes; only negotiated v2 links use the reported MTU
   (see above). Characteristic callbacks pace the fragment queue.
-- A HELLO exchanges node UUIDs. Compact summaries use the shared Kotlin/Python
-  codec and a 128-byte raw summary quota per direction. A missing summary after
-  a two-second phase causes ordinary forwarding, not a failed whole contact.
-- After summary filtering, legacy messages addressed to the HELLO UUID go first.
-  Within each group, creation time and ID determine order. This also applies
-  when summaries are missing. The HELLO UUID does not identify a sealed recipient.
-  Sealed frames retain their separate v3-only offer order and content-based keys.
-  A busy peer may still run out of time for relays.
+- HELLO carries a random UUID, new on every link. Only test (debuggable) builds show
+  their permanent plaintext UUID, and only to v1/v2 peers, which need it for direct delivery.
+- v1 links keep the released 128-byte summary quota. On v2 and v3 links a node describes its
+  whole inventory in as many summary frames as needed: v3 peers read up to eight, released v2
+  peers read two and ignore the others. v3 peers then send READY (app kind 7, empty) and offers
+  start at once; without it they start after 8 s (v3) or 2 s (v1/v2). A missing summary
+  causes ordinary forwarding, not a failed contact.
+- Offer order (`orderOffers`, `mixOffers`): plaintext for this very peer, then the messages
+  written here shuffled together with at least eight sealed relay copies, then the other sealed
+  copies, then plaintext, all in random order. Before each copy leaves, the store confirms that it
+  is still queued and still allowed (the user may have cancelled it).
+- Messages written here leave with a random starting hop count (0-3) kept for the life of the
+  message, so the first neighbour does not see a tell-tale zero.
 - A single database worker serializes the shared node's SQLite operations.
   The main looper handles UI and Bluetooth state transitions.
 - The application envelope distinguishes HELLO, SUMMARY, DATA and ACK; shared
@@ -186,20 +198,23 @@ of the chat into a plaintext, unauthenticated relay network.
   Status 1 means relay acceptance, 2 direct destination acceptance, 3 a retained
   duplicate and 0 rejection. A relay ACK does not become an end-to-end receipt.
   The sender retains its copy until expiry; no global deletion receipt exists.
-- There is at most one active peer per device, a 90-second contact lifetime,
+- There is at most one outgoing link, and up to three links in total; a 90-second contact lifetime,
   64-KiB send and receive caps, at most 512 queued outgoing fragments and bounded
   incomplete reassembly. Individual GATT operations time out after ten seconds.
 - A DATA transfer has at most two whole-frame attempts, a 15-second ACK timeout
   from attempt enqueue and a 45-second total lifetime. Retry polling waits until
   the GATT output queue is idle. Errors/disconnection keep the durable message
   for another encounter. These are engineering defaults, not measured radio values.
-- The relay queue is capped at 65,536 actual encoded DATA bytes. Dedup entries
-  expire with the message and have a separate limit of 256; queued IDs also
-  suppress duplicates. The inbox retains the latest 100 messages independently.
+- The queue is capped at 512 copies and 327,680 encoded DATA bytes. Dedup entries
+  expire with the message and have a separate limit of 1,024; queued IDs also
+  suppress duplicates. The plaintext inbox retains the latest 100 messages, the sealed one 1,000.
   After dedup eviction a still-live message can be delivered again. SQLite file
   size and journal overhead are not equal to the logical queue limit.
 
-### Local abuse limits (v0.6, 2026-12-09)
+- Switching Bluetooth off does not end participation: the node starts again by itself when the
+  adapter returns. Connections of other apps that never ask for the DropNet service are left alone.
+
+### Local abuse limits (v0.6, revised 2026-12-23)
 
 Local resource bounds against a hostile or buggy peer. They are **not
 authentication and do not stop Sybil attacks**: UUIDs and message sources are
@@ -209,45 +224,47 @@ verified on physical phones**.
 
 | Limit | Value | Enforced in | Rationale |
 |---|---|---|---|
-| Relay queue bytes | 65,536 encoded DATA bytes | `NodeStore` + `EvictionPolicy` | unchanged since v0.1 |
-| Relay queue entries | 512 | `NodeStore` + `EvictionPolicy` | 65,536/128; bounds rows and per-admission decode work |
-| Max stored TTL | expiry clamped to now + 7 days | `AbuseLimits.clamp` in `NodeStore.accept` | peer expiry is not trusted; UI uses 24 h |
-| Max hop limit | 16 (lowered); copies with hops > 16 refused | `AbuseLimits.clamp` | UI uses 8; bounds onward spread of one copy |
+| Queue bytes | 327,680 encoded DATA bytes | `NodeStore` + `EvictionPolicy` | 512 copies of 640 bytes: the entry limit is reached first |
+| Queue entries | 512 | `NodeStore` + `EvictionPolicy` | bounds rows and per-admission decode work |
+| Stay of a relayed copy | at most 48 h; replaceable after 2 h | `NodeStore` + `EvictionPolicy` | a full phone keeps taking part; the copy's own expiry is unchanged on air |
+| Messages written here | 3 days, hop limit 11, last 200 listed (all those still travelling) | `NodeStore.sendSealed` | never evicted by relayed copies; the user can cancel them |
+| Max stored TTL | expiry clamped to now + 7 days | `AbuseLimits.clamp` in `NodeStore.accept` | peer expiry is not trusted; messages written here last 3 days |
+| Max hop limit | 16 (lowered); copies with hops > 16 refused | `AbuseLimits.clamp` | messages written here use 11; bounds onward spread of one copy |
+| Offers per link | 56; relay copies stop after 4 refusals in a row | `OfferQueue` | stays below the receiver's 64-frame limit; own messages are still tried |
 | DATA frames per link | 64, then the link closes | `BleTransport` + `EncounterBudget` | bounds SQLite admissions per link independently of message size (small DATA frames would otherwise allow ~800 under the 64-KiB receive cap) |
 | New relay copies stored per link | 32, then ACK 0 (sender keeps its copy) | `BleTransport` + `EncounterBudget` | one encounter can fill at most 1/16 of the queue entries; copies for this node are exempt |
-| New relay copies stored node-wide | 128 per 10 min, all links together | `BleTransport` + `RelayRateLimit` | reconnecting with a rotated BLE address does not reset it; at most 1/4 of the queue per window |
-| Dedup / inbox | 256 / 100 | `NodeStore` | unchanged |
+| New relay copies stored node-wide | 128 per 10 min, all links together, plus 8 for each neighbour beyond that, never more than 512 | `BleTransport` + `RelayRateLimit` | reconnecting with a rotated BLE address does not reset it; one busy neighbour cannot use up everyone's share |
+| Sealed copies opened | 64 per link, 256 per 10 min node-wide with a reserve per neighbour | `SealedOpenGate` | copies already known or already found unreadable are answered without opening them |
+| Dedup / plaintext inbox / sealed inbox / unreadable copies remembered | 1,024 / 100 / 1,000 / 512 | `NodeStore` | bounded rows |
 | Link receive / send bytes | 65,536 / 65,536 | `BleTransport` | unchanged |
 | Outgoing fragment queue | 512 | `BleTransport` | unchanged |
 | Fragments before subscription | 64 | `BleTransport` | unchanged |
-| Reconnection cooldown | 128 addresses | `PeerCooldown` | expire after 10–13 s, drop oldest at capacity and clear on stop |
+| Pause before meeting the same address again | 10 s after progress, doubling to 5 min when nothing moved, 60 s after a failure, plus up to 3 s | `ReconnectPause` | two idle phones side by side stop draining each other; a new message ends a long pause |
 | Fragments awaiting SQLite after subscription | 256 | `BleTransport` | the 65,536-byte link receive limit still applies |
 | Contact lifetime | 90 s (v2 may close earlier on DONE) | `BleTransport` | unchanged |
 | HELLO wait | 8 s | `BleTransport` | unchanged |
-| Summaries kept per link | 2 | `BleTransport` | unchanged; each <= 1,024-byte frame, so <= 126 v1 / 253 v2 tokens |
+| Summaries kept per link | 2 on v1/v2, 8 on v3 | `BleTransport` | each <= 1,024-byte frame, so <= 126 v1 / 253 v2 tokens |
 | Reassembly | 8 transfers, 2 per peer, 10 s, 1,024-byte frame, 128 fragments | `Reassembler`, `FragmentCodec` | unchanged |
 | DATA transfer | 2 attempts, 15 s ACK timeout, 45 s lifetime | `BoundedTransfer` | unchanged |
 | Text | 512 UTF-8 bytes; DEFLATE inflates at most expected+1 bytes | `Message`, `RawDeflate` | unchanged |
 
-Eviction (when the byte or entry cap would be exceeded) is not FIFO. A relayed
-copy is **rejected** when the queue is full; relayed copies never evict each other,
-because expiry, hops and ID are all chosen by the sender and a flooder would win any
-ranking (an earlier draft of this change ranked them; see
-research/20261209-abuse-limits/RESULTS.md). Only a message created on this node may
-displace relayed copies (soonest expiry, then most hops, then ID). Local origin is an
-explicit flag in `local_origin`. For new admissions only `NodeStore.acceptLocal`
-sets it. The network path rejects zero-hop copies. On the one-time schema
-upgrade from 1 to 2, the store verifies its identity and restores missing flags
-for queued zero-hop messages whose source matches this node. Existing flags
+Eviction (when the byte or entry cap would be exceeded) uses only facts this phone observed
+itself: which neighbour address handed over a copy, and for how long the copy has been here.
+Expiry, hops and IDs are chosen by the sender and are never used for ranking. A relayed
+newcomer takes a place from the neighbour that occupies most, if that neighbour holds more than
+its own; otherwise it replaces the oldest copy that has already had two hours to travel, or is
+refused. `DeliveryEngineTest` checks that a flooding neighbour cannot keep the others out.
+Addresses are replaced by random labels and are never stored. A message created on this node may
+displace relayed copies and is never evicted. Local origin is an explicit flag in `local_origin`;
+for new admissions only `NodeStore.acceptLocal` and `sendSealed` set it. The network path rejects
+zero-hop copies. On the one-time schema upgrade from 1 to 2, the store verifies its identity and
+restores missing flags for queued zero-hop messages whose source matches this node. Existing flags
 survive, including on installations that already have the table. The SQLite
 schema version is independent of the negotiated BLE wire version.
 A queued body that cannot be decoded stays on disk until expiry and counts
 toward both quotas. It is skipped for forwarding and ownership recovery.
-Local messages are never evicted. Messages for this node go to the
-inbox and never compete for the queue. Clamping changes only local residency and the
-onward hop budget of the stored copy; the message ID is unchanged. Trade-off: a flood
-that fills the queue blocks new relayed copies until its copies expire (at most
-7 days after admission); the per-link and node-wide quotas only slow the filling.
+Messages for this node go to the inbox and never compete for the queue. Clamping changes only
+local residency and the onward hop budget of the stored copy; the message ID is unchanged.
 
 The inbox (messages for this node) keeps the newest 100 entries, each at most
 586 encoded bytes (about 58.6 KB), in SQLite and across restarts and reconnects. A
@@ -269,10 +286,10 @@ index < count; HELLO body exactly 16 bytes; ACK body exactly 17 bytes.
   abstract second-based times. The summary byte format is shared; native DATA is
   a separately versioned wire format. See [PROTOCOL.md](PROTOCOL.md).
 
-The demo does not implement encryption, signatures, trusted contacts, source
-authentication, identity-based anti-abuse admission (only the local limits above), end-to-end receipt propagation, battery
-measurement or production-grade background operation. UUIDs and compact fingerprints
-are not authentication. A nearby malicious participant may lie about inventory
+The demo does not implement identity-based anti-abuse admission (only the local limits above),
+end-to-end receipt propagation, battery measurement or production-grade background operation.
+Encryption, signatures and verified contacts exist only for sealed messages (last section).
+UUIDs and compact fingerprints are not authentication. A nearby malicious participant may lie about inventory
 or acknowledgments; see [THREAT_MODEL.md](THREAT_MODEL.md).
 
 ## License and platform references
@@ -289,23 +306,26 @@ and [build configuration guide](https://developer.android.com/build).
 
 ## End-to-end identities and sealed messages (v3, unreleased, after v0.5.0-demo, unverified on phones)
 
-See `docs/SECURITY_DESIGN.md`. Unaudited cryptography; not exercised on physical phones or an
-emulator. On first start the app creates an Ed25519 + X25519 identity, wrapped with an Android
+See `docs/SECURITY_DESIGN.md`. Unaudited cryptography; exercised only on emulators (see the
+Android workflow), never on physical phones. On first start the app creates an Ed25519 + X25519 identity, wrapped with an Android
 Keystore AES-256-GCM key in `noBackupFilesDir` (`allowBackup="false"` is set). "La mia identità"
 shows a QR (ZXing core encoder), the copyable `dropnet:1:` code and the safety number. "Aggiungi
 contatto" takes a local petname and a pasted code; tapping a contact shows its safety number and
 "Coincide: verifica". Only Verified contacts appear in the encrypted composer (max 382 UTF-8
-bytes, 24 h, 8 hops). Camera scanning is not implemented (next step: it needs a camera
+bytes, 3 days, hop limit 11). The messages written here are listed until they expire, with the
+number of neighbours that took them and a Cancel button; cancelling removes the local copy only.
+Camera scanning is not implemented (next step: it needs a camera
 permission and a decoder without AndroidX).
 
 Sealed copies are offered only on links that negotiated v3 (CAPS bit 3) and are relayed
 opaquely under the v0.6 limits. Unverified/unknown senders, bad signatures, padding or
-decryption failures are dropped and counted ("Scartati" line). Legacy mode stays available for
-v1/v2 tests, labelled NON CIFRATO, and is blocked to and from contacts' routing IDs.
-Own plaintext still queued for a routing ID that later became a contact is never sent and is
-listed as "NON INVIATO: contatto ora cifrato". Sealed copies addressed to this node are
-decrypted at most 16 per link and 64 per 10 minutes node-wide; further copies get ACK 0 before
-any decryption (the sender keeps them). Adding a different key under the petname of a contact
+decryption failures are dropped and counted ("Scartati" line). Legacy plaintext mode is shown only
+in debuggable builds for v1/v2 tests, labelled NON CIFRATO, and is blocked to and from contacts'
+routing IDs.
+Own plaintext still queued for a routing ID that later became a contact is never sent. Sealed copies addressed to this node are
+decrypted at most 64 per link and 256 per 10 minutes node-wide; further copies get ACK 0 before
+any decryption (the sender keeps them). A copy that could not be opened is remembered and
+not decrypted again until the contacts change. Adding a different key under the petname of a contact
 that was never verified replaces it (still "In attesa"); only a Verified contact becomes
 "CHIAVE CAMBIATA". The "Scartati" line lists discard counters only (plus `clock_reset`);
 the clock high-water mark is stored separately.
@@ -318,4 +338,4 @@ message stays blocked while the sealed copy retains its local ownership flag.
 Release APK size, measured with `ls -l app/build/outputs/apk/release/app-release-unsigned.apk`
 after `sh gradlew :app:assembleRelease` (release build type, unsigned, R8 minify enabled):
 82,525 bytes before v3, 179,140 bytes with Bouncy Castle + ZXing (2026-12-09), 182,060 bytes
-after the 2026-12-16 review fixes. Debug APK sizes are not comparable.
+after the 2026-12-16 review fixes, 201,132 bytes for 0.6.0-dev (2026-12-23). Debug APK sizes are not comparable.
