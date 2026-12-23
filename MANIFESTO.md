@@ -36,8 +36,10 @@ Spam, multiple identities and malicious relays require explicit design work.
 ## Privacy demonstrated by evidence
 
 Encryption, authentication, metadata protection and anonymity are distinct
-properties. Each needs design and evaluation. The v0.4.0 demo, including the Android
-app, does not implement these protections and must use synthetic messages.
+properties. Each needs design and evaluation. The released demos do not implement
+these protections. The development version encrypts and authenticates messages but
+has not been reviewed outside the project and does not provide anonymity. Use
+synthetic messages only.
 
 ## Resistance with honest limits
 

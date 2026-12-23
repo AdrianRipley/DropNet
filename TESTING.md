@@ -1,61 +1,136 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# Help test the DropNet demo
+# Test DropNet on real devices
 
-Start with [v0.5.0-demo](https://github.com/AdrianRipley/DropNet/releases/tag/v0.5.0-demo),
-which provides a debug Android APK, source, checksums and validation reports.
-Use synthetic messages only: that release has no encryption or authentication. The app
-participates while its screen is open, or with its optional background service. It is not an
-emergency messenger.
+Nothing in 0.7.0-dev has been tried on real devices. Every attempt counts, **failures most of all**.
+Use invented messages and contacts only. DropNet is a test version: never use it for anything that
+matters. (The released [v0.5.0-demo](https://github.com/AdrianRipley/DropNet/releases/tag/v0.5.0-demo)
+sends plaintext and cannot take part in these tests; its instructions are in the files of that tag.)
 
-## Three-phone relay experiment
+## Before you start
 
-Use three compatible Android phones (Android 8/API 26 or later). Follow the
-[Android guide](docs/ANDROID.md), including permissions and device limitations.
+- Install the same commit on every device: [Android](docs/ANDROID.md),
+  [iPhone, iPad and Mac](apple/README.md), [computer and Raspberry Pi](node/README.md). Write down the commit.
+- Check date and time on every device.
+- In the test names below, **A** writes, **B** carries, **C** receives. Each can be any platform: mixed
+  pairs are the most interesting. A computer running without identity can only be B.
+- A and C add and verify each other (see the [guide](docs/GUIDE.md)). B needs no contacts.
+- Open Network and check that taking part is on and that Bluetooth or the local network is working.
+  Android uses Bluetooth and files; the local network is for Apple devices and computers.
+- A meeting may take a few minutes. Wait up to 10 before calling it a failure, then note the time you waited.
 
-1. Install the same identified release APK on A, B and C. Record its version/checksum.
-2. Keep C paused or unreachable. Create a synthetic message on A addressed to C.
-3. Start participation on A and B; wait for B's saved-for-forwarding status.
-4. Stop or turn off A. Restart B's app, then explicitly restart participation.
-5. Bring B and C together with both app screens open. Record whether C receives it.
-6. Repeat the encounter and observe duplicate suppression. Retention is bounded;
-   this does not establish exactly-once delivery forever.
+**Test report.** After each test, on every device, open Network and then **Test report**, read it and save
+or share it. It holds device model, system and app version, counters and recent radio events, without
+names, texts, keys, addresses or absolute times. Make it soon after the test: it keeps only the last 200
+events.
 
-Report each attempt, including failures. A relay acceptance ACK is not proof that
-C received the message. This experiment does not test a propagated final receipt
-back to A. A single success does not establish general compatibility or reliability.
+## The tests
 
-## Independent Python reproduction
+### 1. Two devices
+**Preparation:** A and C side by side, apps open.
+1. On A write to C.
+2. Wait without touching anything.
 
-On another computer, follow the public [README](README.md) and
-[simulator guide](simulator/README.md) for tests, local UDP demo and campaign.
-Record the source revision, OS, Python version, commands and outcomes. Use new
-output directories; preserve previous runs. No AI service or API key is required.
+**Expect:** the message on A goes from *Waiting* to *Travelling · taken by 1*; it appears once on C.
+**Note:** platforms, which state changes and when, time until it appears, Bluetooth or local network.
 
-## Report format
+### 2. Three devices: B carries
+**Preparation:** C switched off or out of reach and out of the local network. A and B near each other.
+1. On A write to C.
+2. Wait until A shows *Travelling · taken by 1*.
+3. Switch A off.
+4. Close and reopen the app on B (on a computer, stop and start the program).
+5. Bring B near C.
 
-Open an issue using the experiment template, or join [Discussions](https://github.com/AdrianRipley/DropNet/discussions).
-Include:
+**Expect:** C shows the message although A is off. B never shows it.
+**Note:** whether it arrived, the time after step 5, whether B's "messages of others" number was 1 or more
+before step 5.
 
-- Release/tag or commit and APK checksum if applicable.
-- Phone models, Android versions, role A/B/C, permissions and relevant settings;
-  for Python, OS and runtime version instead.
-- Exact steps, which devices were participating, and restart/stop timing.
-- Expected result and observed result for every attempt, including failures.
-- Repetition count, elapsed time and whether duplicate application copies appeared.
-- Minimal diagnostic evidence with synthetic content and personal identifiers removed.
+### 3. The receipt comes back to A
+**Preparation:** continue from test 2, with delivery confirmations on at C.
+1. Leave B and C together for at least 70 minutes: the receipt is released 10 to 60 minutes after arrival.
+2. Switch A on and bring it near B. Keep C away.
 
-If a value was not measured, say so. Application bytes, ATT fragments and total
-radio traffic are different quantities. Do not present simulation results as
-Bluetooth range or battery measurements. Follow [SECURITY.md](SECURITY.md) for
-non-public vulnerability reports.
+**Expect:** A shows *Delivered*. B's count of messages of others goes down.
+**Note:** times of each step and when the state changed. Repeat once with confirmations off at C: A should
+never show *Delivered*.
 
-## Other useful contributions
+### 4. Cancelling
+**Preparation:** C away. A and B near each other.
+1. On A write to C and wait for *Travelling*.
+2. On A cancel sending.
+3. Wait a few minutes, then switch A off.
+4. Bring C near B.
 
-Android/BLE developers can investigate reproducible discovery, transfer and
-persistence failures. UX contributors can check whether pause and delivery states
-are understandable. Security contributors can review [the threat model](docs/THREAT_MODEL.md)
-and the [sealed-message design](docs/SECURITY_DESIGN.md) of the development version, which nobody
-outside the project has reviewed. A proposed design or AI review is not a security certification.
+**Expect:** A shows *Cancelled* at once and keeps showing it. C receives nothing.
+**Note:** whether C received it, and whether B had been near A after step 2. If B had not, C may
+receive it: that is expected.
 
-Watch the repository for updates or follow [AdrianRipley](https://github.com/AdrianRipley).
-No purchase, donation, star or follow is required to contribute.
+### 5. A `.dropnet` file
+**Preparation:** taking part off on A and C, or the two far apart.
+1. On A write to C.
+2. On A export a file.
+3. Move the file with a USB stick, memory card or another means.
+4. On C import it.
+5. Import the same file again.
+
+**Expect:** C shows the message once. The second import reports it as already present.
+**Note:** the counts shown after each import, platforms, how the file travelled.
+
+### 6. Phone in a pocket
+**Preparation:** A and C as in test 1. On the phone under test (C) leave the app, lock the screen and put
+it away. On Android switch on "Keep running in the background"; on iPhone note whether "Stay active in the
+background" is on.
+1. Wait 30 minutes.
+2. On A, near C, write to C.
+3. Leave C untouched for 15 minutes, then look.
+
+**Expect:** unknown; this is what the test is for. Hoped: a notification without text or sender.
+**Note:** phone model, system version, battery saving settings, whether and when it arrived, whether the
+notification came. Repeat with C writing and A receiving, and after several hours in the pocket.
+
+### 7. iPhone with the app closed
+**Preparation:** iPhone as C; A an Android phone or computer. Repeat with A another iPhone.
+1. Close the app on C by swiping it away from the app switcher.
+2. Write on A and keep it near C for 15 minutes.
+3. Note whether anything arrives, then open the app on C.
+
+**Expect:** unknown. The design promises nothing for a closed app. After opening the app the message
+should arrive.
+**Note:** iOS version, what happened before and after opening. Repeat with the app left open in the
+background instead of closed, and after restarting the phone without opening the app.
+
+### 8. A fixed node
+**Preparation:** a computer or Raspberry Pi running without identity
+(see [its guide](node/README.md)) in one place. A and C never meet each other.
+1. A comes near the node, writes to C (or has written before), stays until *Travelling*, leaves.
+2. Hours later, C comes near the node and stays at least 70 minutes.
+3. Later, A comes back.
+
+**Expect:** C gets the message after step 2; A shows *Delivered* after step 3.
+**Note:** how long each phone stayed, how long until exchange, whether the node was restarted meanwhile.
+
+### 9. Battery
+**Preparation:** one phone, fully charged, same use as on a normal day.
+1. Day one: DropNet switched off. Note battery percentage at the start and after 8 hours.
+2. Day two: taking part on, in the background, near one other participating device. Same notes.
+3. Day three: same with no other device near.
+
+**Expect:** unknown.
+**Note:** percentages, screen time, the system's per-app battery figure, how many meetings the report
+counts. One phone over three days is an observation, not a measurement of DropNet in general.
+
+### 10. Distance
+**Preparation:** A and C, apps open, Wi-Fi off and Bluetooth on. Choose open air or indoors and say which.
+1. Place C. Move A away to 2, 5, 10, 20, 40 m.
+2. At each distance write one message and wait 5 minutes.
+3. Repeat through one wall, and with the phones in pockets.
+
+**Expect:** unknown.
+**Note:** for every distance: arrived or not, seconds taken, obstacles, device models.
+
+## Report
+
+Open an issue with the experiment template. Include: test number, commit, models and system versions,
+which device had which role, exact steps and times, what you expected and saw for **every** attempt, how
+many times you tried, and the test reports you chose to share. Read each file before posting it. If
+something was not measured, say so. Vulnerabilities go through [SECURITY.md](SECURITY.md) instead.

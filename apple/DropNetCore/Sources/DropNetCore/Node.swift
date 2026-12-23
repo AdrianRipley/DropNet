@@ -1,0 +1,301 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import Foundation
+
+public final class Node {
+    public static func open(database: String, identity: LocalIdentity?, vault: KeyVault,
+                            wall: @escaping () -> Int64, elapsed: @escaping () -> Int64) throws -> NodeAPI {
+        try Core(database, identity, vault, wall, elapsed)
+    }
+}
+
+final class Core: NodeAPI {
+    let db: Database
+    let identity: LocalIdentity?
+    let vault: KeyVault
+    let wall, elapsed: () -> Int64
+    var me: PublicIdentity? { identity?.publicIdentity }
+    var onChange: ((Change) -> Void)?
+    var budget = Budget()
+    var refused: [Data] = []
+    var deferred: [Arrival] = []
+    var delay: (ClosedRange<Int64>) -> Int64 = { Int64.random(in:$0) }
+    var random: (Int) -> Data = randomBytes
+    var shuffle: ([Data]) -> [Data] = { $0.shuffled() }
+    var capacity = 2048
+    var receiptCapacity = 4096
+    var deliveredCapacity = 100000
+    var senderCapacity = 10000
+    private var keys: [String: PublicIdentity] = [:]
+    var statistics = Statistics()
+    private var highest: Int64
+    private var enabled: Bool
+
+    init(_ path: String, _ identity: LocalIdentity?, _ vault: KeyVault,
+         _ wall: @escaping () -> Int64, _ elapsed: @escaping () -> Int64) throws {
+        db = try Database(path)
+        self.identity = identity
+        self.vault = vault
+        self.wall = wall
+        self.elapsed = elapsed
+        highest = try db.count("SELECT value n FROM meta WHERE name='clock'")
+        enabled = try db.count("SELECT value n FROM meta WHERE name='receipts'") == 1
+        guard (0..<(1 << 48)).contains(highest) else { throw StoreError.invalidDatabase }
+        _ = try maintain()
+    }
+
+    deinit { try? flushStatistics() }
+
+    var receipts: Bool {
+        get { enabled }
+        set {
+            if !newValue { enabled = false }
+            do {
+                try change {
+                    try write("UPDATE meta SET value=? WHERE name='receipts'", [newValue ? 1 : 0])
+                    if !newValue { try write("DELETE FROM due") }
+                }
+                enabled = newValue
+                onChange?(.other)
+            } catch { return } // A failed write must never enable receipts.
+        }
+    }
+
+    var clock: Int64 {
+        let value = min(max(0,wall()), (1 << 48)-1)
+        return value > highest || highest - value > 24*hourMS ? value : highest
+    }
+
+    func now() -> Int64 {
+        let value = clock
+        if value != highest {
+            statistics.clock = value
+            highest = value
+        }
+        return highest
+    }
+
+    func counters() throws -> [String: Int64] {
+        let names = ["encounters_done","encounters_broken","envelopes_stored","envelopes_known","envelopes_refused",
+                     "envelopes_taken","envelopes_evicted","envelopes_expired","messages_opened","receipts_learned",
+                     "receipts_released"]
+        var result = Dictionary(uniqueKeysWithValues: names.map { ($0, Int64(0)) })
+        for row in try db.rows("SELECT * FROM counter") {
+            let name = try row.string("name")
+            if result[name] != nil { result[name] = try row.int("value") }
+        }
+        for (name,amount) in statistics.counters { result[name,default:0] += amount }
+        return result
+    }
+
+    func overview() throws -> Overview {
+        let time = now()
+        let recent = try db.rows("""
+            SELECT via,time,skew FROM meeting WHERE done=1 AND time>? ORDER BY rowid
+            """, [time-24*hourMS]).map { row in
+                try Meeting(via:row.string("via"),time:row.int("time"),skew:row.int("skew") != 0)
+            } + statistics.meetings.filter { $0.time > time-24*hourMS }
+        var clocks: [String:Bool] = [:]
+        for meeting in recent { clocks[meeting.via] = meeting.skew }
+        let suspect = clocks.values.filter { $0 }.count
+        let last = try db.rows("SELECT max(time) t FROM meeting WHERE done=1").first
+        let previous = try last?.isNull("t") == true ? nil : last?.int("t")
+        return try Overview(
+            carried: Int(db.count("SELECT count(*) n FROM inventory WHERE tag=212 AND own=0 AND raw IS NOT NULL")),
+            travelling: Int(travelling()), capacity: capacity,
+            bytes: db.count("SELECT coalesce(sum(length(raw)),0) n FROM inventory"),
+            encounters: recent.filter { $0.time > time-hourMS }.count,
+            lastEncounter: [previous,statistics.meetings.map { $0.time }.max()].compactMap { $0 }.max(),
+            unread: Int(db.count("SELECT count(*) n FROM message WHERE unread=1")),
+            heldBack: Int(db.count("SELECT count(*) n FROM inventory WHERE opening=2 AND raw IS NOT NULL")),
+            clockSuspect: suspect >= 2 && 2*suspect > clocks.count)
+    }
+
+    private func travelling() throws -> Int64 {
+        try db.count("SELECT count(*) n FROM message WHERE state IN ('waiting','travelling')")
+    }
+
+    private func key(_ code: String) throws -> PublicIdentity {
+        if let key = keys[code] { return key }
+        let key = try PublicIdentity(code: code)
+        if keys.count >= 4096 { keys.removeAll() }
+        keys[code] = key
+        return key
+    }
+
+    func contacts() throws -> [Contact] {
+        try db.rows("SELECT * FROM contact ORDER BY name").map { row in
+            let pending = row.isNull("pending") ? nil : try key(row.string("pending"))
+            let verified = try row.int("verified") == 1
+            return try Contact(id: row.int("id"), name: row.string("name"), key: key(row.string("code")),
+                               state: pending != nil ? .keyChanged : verified ? .verified : .pending, pendingKey: pending)
+        }
+    }
+
+    private func clean(_ name: String) -> String? {
+        let value = name.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
+        return (1...40).contains(value.count) && value.utf8.count <= 512 ? value : nil
+    }
+
+    func addContact(name: String, code: String, inPerson: Bool) throws -> (AddResult, Contact?) {
+        guard let name = clean(name) else { return (.invalidName,nil) }
+        let code = code.trimmingCharacters(in: CharacterSet(charactersIn: " \t\r\n"))
+        guard let identity = try? key(code) else { return (.invalidCode,nil) }
+        guard identity != me else { return (.isSelf,nil) }
+        let all = try contacts()
+        guard !all.contains(where: { !sameName($0.name,name) && ($0.key == identity || $0.pendingKey == identity) })
+        else { return (.duplicateKey,nil) }
+        var result = AddResult.added
+        if let old = all.first(where: { sameName($0.name,name) }) {
+            if old.state == .pending {
+                result = old.key == identity ? .unchanged : .replaced
+                try write("UPDATE contact SET code=?, verified=? WHERE id=?", [code,inPerson ? 1 : 0,old.id])
+            } else if old.key == identity && old.state == .keyChanged {
+                result = .unchanged
+                try write("UPDATE contact SET pending=NULL WHERE id=?", [old.id])
+            } else if old.key == identity || old.pendingKey == identity { return (.unchanged,old) }
+            else {
+                result = .keyChanged
+                try write("UPDATE contact SET pending=? WHERE id=?", [code,old.id])
+            }
+        } else {
+            guard all.count < 4096 else { throw StoreError.tooManyRows }
+            try write("INSERT INTO contact(name,code,verified) VALUES(?,?,?)", [name,code,inPerson ? 1 : 0])
+        }
+        let contact = try contacts().first { sameName($0.name,name) }
+        if contact?.state == .verified { try retry(unknown: true) }
+        onChange?(.other)
+        return (result,contact)
+    }
+
+    func verify(contact: Int64, shown: PublicIdentity) throws -> Bool {
+        guard let old = try contacts().first(where: { $0.id == contact }), old.shownKey == shown else { return false }
+        try write("""
+            UPDATE contact SET code=?,verified=1,weekly=CASE WHEN code=? THEN weekly END,pending=NULL WHERE id=?
+            """, [shown.code,shown.code,contact])
+        try retry(unknown: true)
+        onChange?(.other)
+        return true
+    }
+
+    func rename(contact: Int64, name: String) throws -> AddResult {
+        guard let name = clean(name) else { return .invalidName }
+        let all = try contacts()
+        if all.contains(where: { sameName($0.name,name) && $0.id != contact }) { return .nameTaken }
+        guard all.contains(where: { $0.id == contact && $0.name != name }) else { return .unchanged }
+        try write("UPDATE contact SET name=? WHERE id=?", [name,contact])
+        onChange?(.other)
+        return .replaced
+    }
+
+    func removeContact(_ contact: Int64) throws {
+        let time = now()
+        let cancelled = try change {
+            let rows = try db.rows("SELECT * FROM message WHERE contact=? AND state IN ('waiting','travelling')", [contact])
+            for row in rows { _ = try stop(row, time) }
+            try write("DELETE FROM due WHERE id IN (SELECT eid FROM message WHERE contact=?)", [contact])
+            try write("DELETE FROM message WHERE contact=?", [contact])
+            try write("DELETE FROM contact WHERE id=?", [contact])
+            return !rows.isEmpty
+        }
+        try db.run("PRAGMA wal_checkpoint(TRUNCATE)")
+        onChange?(cancelled ? .offer : .other)
+    }
+
+    func messages(contact: Int64, limit: Int) throws -> [ChatMessage] {
+        let states: [String:MessageState] = ["received":.received,"waiting":.waiting,"travelling":.travelling,
+                                             "delivered":.delivered,"expired":.expired,"cancelled":.cancelled]
+        let rows = try db.rows("SELECT * FROM message WHERE contact=? ORDER BY received DESC, id DESC LIMIT ?",
+                               [contact,min(16384,max(0,limit))])
+        return try rows.reversed().map { r in
+            guard let state = states[try r.string("state")] else { throw StoreError.invalidDatabase }
+            return try ChatMessage(id: r.int("id"), contact: contact, text: r.string("text"), created: r.int("created"),
+                                   received: r.int("received"), expires: r.int("expires"), state: state,
+                                   takenBy: Int(r.int("taken")), unsupported: r.int("unsupported") == 1)
+        }
+    }
+
+    func chats() throws -> [Chat] {
+        var result: [Chat] = []
+        for c in try contacts() {
+            if let last = try messages(contact: c.id, limit: 1).first {
+                let unread = try db.count("SELECT count(*) n FROM message WHERE contact=? AND unread=1", [c.id])
+                result.append(Chat(contact: c, last: last, unread: Int(unread)))
+            }
+        }
+        return result.sorted { ($0.last.received,$0.last.id) > ($1.last.received,$1.last.id) }
+    }
+
+    func markRead(contact: Int64) throws {
+        guard try db.count("SELECT EXISTS(SELECT 1 FROM message WHERE contact=? AND unread=1) n", [contact]) == 1
+        else { return }
+        let modified = try write("UPDATE message SET unread=0 WHERE contact=? AND unread=1", [contact])
+        if modified > 0 { onChange?(.other) }
+    }
+
+    func send(contact: Int64, text: String, days: Int) throws -> SendResult {
+        guard let identity else { return .noIdentity }
+        guard [1,3,7].contains(days) else { throw StoreError.invalidLifetime }
+        guard let c = try contacts().first(where: { $0.id == contact && $0.state == .verified }) else { return .notVerified }
+        let whitespace = CharacterSet.whitespacesAndNewlines.subtracting(CharacterSet(charactersIn: "\u{feff}"))
+        let trimmed = text.trimmingCharacters(in: whitespace)
+        guard !trimmed.isEmpty else { return .empty }
+        guard trimmed.utf8.count <= 800 else { return .tooLong }
+        let time = now(), hour = time/hourMS
+        try expire(hour)
+        guard try travelling() < 200 else { return .full }
+        let destination = try destination(c, hour: hour)
+        var secret = randomBytes(16)
+        while !secret.contains(where: { $0 != 0 }) { secret = randomBytes(16) }
+        let delta: Int64 = days == 1 ? 6 : 12
+        let expiry = (time+hourMS-1)/hourMS + Int64(days*24) + Int64.random(in: -delta...delta)
+        let item = try Item.seal(trimmed, from: identity, to: c.key, key: destination, created: time,
+                                 expires: expiry, secret: secret, weekly: weekly(hour))
+        let saved = try change {
+            guard try store(item, via: nil, time: time) else { return false }
+            try write("""
+                INSERT INTO message(contact,eid,text,created,received,expires,state,secret)
+                VALUES(?,?,?,?,?,?,'waiting',?)
+                """, [contact,item.id,trimmed,time,time,expiry*hourMS,secret])
+            return true
+        }
+        if saved { onChange?(.offer) }
+        return saved ? .saved : .full
+    }
+
+    func destination(_ contact: Contact, hour: Int64) throws -> Data {
+        if let row = try db.rows("SELECT weekly FROM contact WHERE id=?", [contact.id]).first, !row.isNull("weekly") {
+            let key = try row.bytes("weekly")
+            if key.count == 36 && hour <= number(key.suffix(4)) && validX(key.prefix(32)) { return key.prefix(32) }
+        }
+        return contact.key.x
+    }
+
+    private func stop(_ row: Row, _ time: Int64) throws -> Bool {
+        let id = try row.bytes("eid")
+        guard let envelope = try lookup(id), !envelope.isReceipt else { return false }
+        let receipt = try envelope.receipt(row.bytes("secret"))
+        guard receipt.id == id else { throw StoreError.invalidDatabase }
+        try write("UPDATE message SET state='cancelled',secret=NULL WHERE eid=?", [id])
+        guard try replace(receipt, time) else { throw StoreError.invalidDatabase }
+        return true
+    }
+
+    func cancel(message: Int64) throws -> Bool {
+        let time = now()
+        let result = try change {
+            guard let row = try db.rows("SELECT * FROM message WHERE id=? AND state IN ('waiting','travelling')",
+                                        [message]).first, try row.int("expires") > time else { return false }
+            return try stop(row,time)
+        }
+        if result { onChange?(.offer) }
+        return result
+    }
+
+    func delete(message: Int64) throws -> Bool {
+        let removed = try write("DELETE FROM message WHERE id=? AND state NOT IN ('waiting','travelling')", [message])
+        guard removed > 0 else { return false }
+        try db.run("PRAGMA wal_checkpoint(TRUNCATE)")
+        onChange?(.other)
+        return true
+    }
+}

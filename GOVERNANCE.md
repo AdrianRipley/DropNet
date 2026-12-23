@@ -9,7 +9,7 @@ protocol goals do not imply that project administration is already distributed.
 ## Decisions
 
 Discuss ideas publicly before turning them into implementation tasks. Changes to
-the protocol, trust model or advertised guarantees need a written proposal with
+the [protocol](protocol/SPEC.md), trust model or advertised guarantees need a written proposal with
 alternatives, costs and a verification plan.
 
 Seek consensus and record objections. For non-urgent structural decisions, the

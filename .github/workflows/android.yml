@@ -3,13 +3,18 @@ name: Android build and SQLite relay test
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'work/**']
     tags: ['v*']
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
+
+# A newer push replaces the run of an older one, except on main.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_name != 'main' }}
 
 jobs:
   android:

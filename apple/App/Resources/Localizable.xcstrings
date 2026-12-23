@@ -1,0 +1,2048 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%lld unread messages" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld unread message"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld unread messages"
+                }
+              }
+            }
+          }
+        },
+        "it" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld messaggio non letto"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld messaggi non letti"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "1 day" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 giorno"
+          }
+        }
+      }
+    },
+    "3 days" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3 giorni"
+          }
+        }
+      }
+    },
+    "7 days" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "7 giorni"
+          }
+        }
+      }
+    },
+    "A .dropnet file holds the locked messages carried by this device. Move it to another device with a USB stick or in any other way." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un file .dropnet contiene i messaggi cifrati trasportati da questo dispositivo. Portalo su un altro dispositivo con una chiavetta USB o in qualsiasi altro modo."
+          }
+        }
+      }
+    },
+    "A code received in this way has to be verified: you will compare the safety number with your contact." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un codice ricevuto in questo modo va verificato: confronterai il numero di sicurezza con il tuo contatto."
+          }
+        }
+      }
+    },
+    "A different code came with this name. It can be a new installation of your contact, or somebody else." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con questo nome è arrivato un codice diverso. Può essere una nuova installazione del tuo contatto, oppure un’altra persona."
+          }
+        }
+      }
+    },
+    "Add" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiungi"
+          }
+        }
+      }
+    },
+    "Add a contact" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiungi un contatto"
+          }
+        }
+      }
+    },
+    "Add a contact, then write the first message." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiungi un contatto, poi scrivi il primo messaggio."
+          }
+        }
+      }
+    },
+    "Already in your contacts" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Già tra i tuoi contatti"
+          }
+        }
+      }
+    },
+    "Another contact already has this code." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un altro contatto ha già questo codice."
+          }
+        }
+      }
+    },
+    "Another contact has this name. Choose a different one." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un altro contatto ha già questo nome. Scegline uno diverso."
+          }
+        }
+      }
+    },
+    "Another file is being read. Try again when it has finished." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "È già in corso la lettura di un altro file. Riprova quando è finita."
+          }
+        }
+      }
+    },
+    "Are all 13 groups the same?" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tutti i 13 gruppi sono uguali?"
+          }
+        }
+      }
+    },
+    "Asks the devices that carry it to discard it. It may have arrived already." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiede ai dispositivi che lo trasportano di scartarlo. Può essere già arrivato."
+          }
+        }
+      }
+    },
+    "Best when you are together: open “My code” on the other device." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "È il modo migliore quando siete insieme: apri “Il mio codice” sull’altro dispositivo."
+          }
+        }
+      }
+    },
+    "Bluetooth" : {
+      "shouldTranslate" : false
+    },
+    "Bluetooth is switched off" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il Bluetooth è spento"
+          }
+        }
+      }
+    },
+    "Camera. Point it at the code." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotocamera. Inquadra il codice."
+          }
+        }
+      }
+    },
+    "Cancel" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annulla"
+          }
+        }
+      }
+    },
+    "Cancel sending" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annulla l’invio"
+          }
+        }
+      }
+    },
+    "Cancel sending?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annullare l’invio?"
+          }
+        }
+      }
+    },
+    "Cancelled" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annullato"
+          }
+        }
+      }
+    },
+    "Carried for others" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trasportati per altri"
+          }
+        }
+      }
+    },
+    "Change the name" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambia il nome"
+          }
+        }
+      }
+    },
+    "Chats" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conversazioni"
+          }
+        }
+      }
+    },
+    "Choose one from the list, or add a contact." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scegline una dall’elenco, oppure aggiungi un contatto."
+          }
+        }
+      }
+    },
+    "Close" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiudi"
+          }
+        }
+      }
+    },
+    "Code changed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codice cambiato"
+          }
+        }
+      }
+    },
+    "Compare the safety number before writing." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confronta il numero di sicurezza prima di scrivere."
+          }
+        }
+      }
+    },
+    "Contact added" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contatto aggiunto"
+          }
+        }
+      }
+    },
+    "Contact code" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codice del contatto"
+          }
+        }
+      }
+    },
+    "Contact details" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dettagli del contatto"
+          }
+        }
+      }
+    },
+    "Contacts" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contatti"
+          }
+        }
+      }
+    },
+    "Copy" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copia"
+          }
+        }
+      }
+    },
+    "Delete" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elimina"
+          }
+        }
+      }
+    },
+    "Delete from this device" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elimina da questo dispositivo"
+          }
+        }
+      }
+    },
+    "Delete this message?" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminare questo messaggio?"
+          }
+        }
+      }
+    },
+    "Delivered" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consegnato"
+          }
+        }
+      }
+    },
+    "Delivery confirmations" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conferme di consegna"
+          }
+        }
+      }
+    },
+    "Do not change" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non cambiare"
+          }
+        }
+      }
+    },
+    "DropNet" : {
+      "shouldTranslate" : false
+    },
+    "DropNet cannot open its data" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DropNet non riesce ad aprire i suoi dati"
+          }
+        }
+      }
+    },
+    "DropNet is free software under the GNU General Public License, version 3 or later. It comes without any warranty." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DropNet è software libero con licenza GNU General Public License, versione 3 o successiva. È fornito senza alcuna garanzia."
+          }
+        }
+      }
+    },
+    "DropNet is taking part" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DropNet partecipa"
+          }
+        }
+      }
+    },
+    "DropNet may not use the camera" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DropNet non può usare la fotocamera"
+          }
+        }
+      }
+    },
+    "Encounters in the last hour" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incontri nell’ultima ora"
+          }
+        }
+      }
+    },
+    "Erase everything" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancella tutto"
+          }
+        }
+      }
+    },
+    "Erase everything?" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancellare tutto?"
+          }
+        }
+      }
+    },
+    "Erase everything…" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancella tutto…"
+          }
+        }
+      }
+    },
+    "Expired" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scaduto"
+          }
+        }
+      }
+    },
+    "Export a file" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esporta un file"
+          }
+        }
+      }
+    },
+    "File" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "File"
+          }
+        }
+      }
+    },
+    "Finds others, but cannot be found" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trova altri dispositivi, ma loro non trovano questo"
+          }
+        }
+      }
+    },
+    "From now on you can exchange messages with %@." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "D’ora in poi puoi scambiare messaggi con %@."
+          }
+        }
+      }
+    },
+    "Go on" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avanti"
+          }
+        }
+      }
+    },
+    "Import a file" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importa un file"
+          }
+        }
+      }
+    },
+    "Is it the same person?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "È la stessa persona?"
+          }
+        }
+      }
+    },
+    "It is verified: you can write now." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "È verificato: ora puoi scrivere."
+          }
+        }
+      }
+    },
+    "It reached the other person's device. That does not mean it has been read." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "È arrivato sul dispositivo dell’altra persona. Non vuol dire che sia stato letto."
+          }
+        }
+      }
+    },
+    "Keep" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conserva"
+          }
+        }
+      }
+    },
+    "Keep it" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conserva"
+          }
+        }
+      }
+    },
+    "Last encounter" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ultimo incontro"
+          }
+        }
+      }
+    },
+    "Let the other person scan this code with DropNet, or send it to them. It holds no name." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fai leggere questo codice con DropNet all’altra persona, oppure invialo. Non contiene nomi."
+          }
+        }
+      }
+    },
+    "Licences" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Licenze"
+          }
+        }
+      }
+    },
+    "Local network" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rete locale"
+          }
+        }
+      }
+    },
+    "Make new keys" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crea nuove chiavi"
+          }
+        }
+      }
+    },
+    "Make new keys?" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Creare nuove chiavi?"
+          }
+        }
+      }
+    },
+    "Make new keys…" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crea nuove chiavi…"
+          }
+        }
+      }
+    },
+    "Message" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Messaggio"
+          }
+        }
+      }
+    },
+    "Message of a kind that this version cannot show" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Messaggio di un tipo che questa versione non può mostrare"
+          }
+        }
+      }
+    },
+    "Messages are locked for the key that you verified." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I messaggi vengono cifrati per la chiave che hai verificato."
+          }
+        }
+      }
+    },
+    "Messages held back: %lld" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Messaggi trattenuti: %lld"
+          }
+        }
+      }
+    },
+    "Messages pass from one nearby device to the next, without Internet, until they meet the person they are for. They may arrive late or not at all." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I messaggi passano da un dispositivo vicino all’altro, senza Internet, finché incontrano la persona a cui sono destinati. Possono arrivare tardi o non arrivare affatto."
+          }
+        }
+      }
+    },
+    "Messages, contacts, carried messages and keys are deleted from this device. This cannot be undone." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Messaggi, contatti, messaggi trasportati e chiavi vengono cancellati da questo dispositivo. Non si può annullare."
+          }
+        }
+      }
+    },
+    "Model, versions, counters and recent events. No names, texts, keys, addresses or places. Nothing is sent unless you share it." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modello, versioni, contatori ed eventi recenti. Nessun nome, testo, chiave, indirizzo o luogo. Non viene inviato nulla se non lo condividi tu."
+          }
+        }
+      }
+    },
+    "My code" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il mio codice"
+          }
+        }
+      }
+    },
+    "My safety number" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il mio numero di sicurezza"
+          }
+        }
+      }
+    },
+    "Name" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nome"
+          }
+        }
+      }
+    },
+    "Network" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rete"
+          }
+        }
+      }
+    },
+    "New: %lld. Already here: %lld. Left out: %lld." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nuovi: %lld. Già presenti: %lld. Rimasti fuori: %lld."
+          }
+        }
+      }
+    },
+    "No" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No"
+          }
+        }
+      }
+    },
+    "No camera" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessuna fotocamera"
+          }
+        }
+      }
+    },
+    "No contacts yet" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ancora nessun contatto"
+          }
+        }
+      }
+    },
+    "No conversation selected" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessuna conversazione selezionata"
+          }
+        }
+      }
+    },
+    "No conversations yet" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ancora nessuna conversazione"
+          }
+        }
+      }
+    },
+    "No messages" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun messaggio"
+          }
+        }
+      }
+    },
+    "No nearby device has taken it yet." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun dispositivo vicino lo ha ancora preso."
+          }
+        }
+      }
+    },
+    "None yet" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ancora nessuno"
+          }
+        }
+      }
+    },
+    "Not allowed in the settings of the system" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non consentito nelle impostazioni del sistema"
+          }
+        }
+      }
+    },
+    "Not available on this device" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non disponibile su questo dispositivo"
+          }
+        }
+      }
+    },
+    "Not available yet" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non ancora disponibile"
+          }
+        }
+      }
+    },
+    "Not everything could be erased. DropNet will try again at the next start." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è stato possibile cancellare tutto. DropNet riproverà al prossimo avvio."
+          }
+        }
+      }
+    },
+    "Not now" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non ora"
+          }
+        }
+      }
+    },
+    "Not working now, trying again" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ora non funziona, nuovo tentativo in corso"
+          }
+        }
+      }
+    },
+    "Nothing has been deleted. Check that there is free space on this device, then try again." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è stato cancellato nulla. Controlla che ci sia spazio libero su questo dispositivo, poi riprova."
+          }
+        }
+      }
+    },
+    "Nothing has been replaced. Unlock the device or start it again, then open DropNet." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è stato sostituito nulla. Sblocca il dispositivo o riavvialo, poi apri DropNet."
+          }
+        }
+      }
+    },
+    "Nothing has changed." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è cambiato nulla."
+          }
+        }
+      }
+    },
+    "Nothing is sent until you have verified this contact." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non viene inviato nulla finché non verifichi questo contatto."
+          }
+        }
+      }
+    },
+    "Now" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adesso"
+          }
+        }
+      }
+    },
+    "OK" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        }
+      }
+    },
+    "Off" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spento"
+          }
+        }
+      }
+    },
+    "Only while the app is open" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo con l’app aperta"
+          }
+        }
+      }
+    },
+    "Only you see this name. It never leaves this device." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo nome lo vedi solo tu. Non esce mai da questo dispositivo."
+          }
+        }
+      }
+    },
+    "Open Settings" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apri Impostazioni"
+          }
+        }
+      }
+    },
+    "Open the contact" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apri il contatto"
+          }
+        }
+      }
+    },
+    "Or paste a code" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oppure incolla un codice"
+          }
+        }
+      }
+    },
+    "Other devices carry it. This does not mean that it has arrived." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Altri dispositivi lo trasportano. Non vuol dire che sia arrivato."
+          }
+        }
+      }
+    },
+    "Paste" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incolla"
+          }
+        }
+      }
+    },
+    "Paste the code instead." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incolla il codice."
+          }
+        }
+      }
+    },
+    "Point the camera at the code" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inquadra il codice"
+          }
+        }
+      }
+    },
+    "QR code of my contact code" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codice QR del mio codice di contatto"
+          }
+        }
+      }
+    },
+    "Read it to a contact who received your code in another way." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leggilo a un contatto che ha ricevuto il tuo codice in un altro modo."
+          }
+        }
+      }
+    },
+    "Reading the file" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lettura del file in corso"
+          }
+        }
+      }
+    },
+    "Remove" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rimuovi"
+          }
+        }
+      }
+    },
+    "Remove this contact" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rimuovi questo contatto"
+          }
+        }
+      }
+    },
+    "Remove this contact?" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rimuovere questo contatto?"
+          }
+        }
+      }
+    },
+    "Safety number of this contact" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Numero di sicurezza di questo contatto"
+          }
+        }
+      }
+    },
+    "Same person, new device" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stessa persona, nuovo dispositivo"
+          }
+        }
+      }
+    },
+    "Save" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salva"
+          }
+        }
+      }
+    },
+    "Scan with the camera" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leggi con la fotocamera"
+          }
+        }
+      }
+    },
+    "Send" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invia"
+          }
+        }
+      }
+    },
+    "Share" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Condividi"
+          }
+        }
+      }
+    },
+    "Show earlier messages" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra i messaggi precedenti"
+          }
+        }
+      }
+    },
+    "Shows a Live Activity. From iOS 26 it lets DropNet use Bluetooth in the background as on screen. It uses more battery." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra un’attività in tempo reale. Da iOS 26 permette a DropNet di usare il Bluetooth in secondo piano come sullo schermo. Consuma più batteria."
+          }
+        }
+      }
+    },
+    "Some devices nearby have a different time. If the time of this device is right, change nothing." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alcuni dispositivi vicini hanno un’ora diversa. Se quella di questo dispositivo è giusta, non cambiare nulla."
+          }
+        }
+      }
+    },
+    "Somebody else" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un’altra persona"
+          }
+        }
+      }
+    },
+    "Space left: %lld" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spazio rimasto: %lld"
+          }
+        }
+      }
+    },
+    "Space used" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spazio usato"
+          }
+        }
+      }
+    },
+    "Start taking part" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inizia a partecipare"
+          }
+        }
+      }
+    },
+    "Starting" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avvio in corso"
+          }
+        }
+      }
+    },
+    "Stay active in the background" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resta attivo in secondo piano"
+          }
+        }
+      }
+    },
+    "Take part" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partecipa"
+          }
+        }
+      }
+    },
+    "Taking part needs Bluetooth and the local network. The camera is only used to scan a contact code. You will be asked when each one is needed." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per partecipare servono il Bluetooth e la rete locale. La fotocamera serve solo a leggere il codice di un contatto. Ogni permesso ti sarà chiesto quando serve."
+          }
+        }
+      }
+    },
+    "Test report" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rapporto di prova"
+          }
+        }
+      }
+    },
+    "The code of this contact has changed. Nothing is sent until you verify it again." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il codice di questo contatto è cambiato. Non viene inviato nulla finché non lo verifichi di nuovo."
+          }
+        }
+      }
+    },
+    "The code was on the screen of this person, who is here with me" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il codice era sullo schermo di questa persona, che è qui con me"
+          }
+        }
+      }
+    },
+    "The contact changed meanwhile. Compare the number shown now." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nel frattempo il contatto è cambiato. Confronta il numero mostrato ora."
+          }
+        }
+      }
+    },
+    "The contact could not be removed." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è stato possibile rimuovere il contatto."
+          }
+        }
+      }
+    },
+    "The contact could not be saved." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è stato possibile salvare il contatto."
+          }
+        }
+      }
+    },
+    "The conversation is deleted too. Messages still on their way to %@ are cancelled, but some may still arrive." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si cancella anche la conversazione. I messaggi ancora in viaggio per %@ vengono annullati, ma qualcuno può arrivare lo stesso."
+          }
+        }
+      }
+    },
+    "The end of the file is damaged." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La fine del file è danneggiata."
+          }
+        }
+      }
+    },
+    "The file could not be made." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è stato possibile creare il file."
+          }
+        }
+      }
+    },
+    "The file could not be saved." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è stato possibile salvare il file."
+          }
+        }
+      }
+    },
+    "The import stopped before the end. To go on, import the same file again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’importazione si è fermata prima della fine. Per andare avanti, importa di nuovo lo stesso file."
+          }
+        }
+      }
+    },
+    "The keys of this device are gone" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le chiavi di questo dispositivo non ci sono più"
+          }
+        }
+      }
+    },
+    "The keys of this device cannot be read now" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le chiavi di questo dispositivo ora non si possono leggere"
+          }
+        }
+      }
+    },
+    "The keys of this device cannot be used now. See Network." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le chiavi di questo dispositivo ora non si possono usare. Vedi Rete."
+          }
+        }
+      }
+    },
+    "The message could not be saved. It has not been sent." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è stato possibile salvare il messaggio. Non è stato inviato."
+          }
+        }
+      }
+    },
+    "The message is removed only here, not from the device of your contact." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il messaggio viene eliminato solo qui, non dal dispositivo del tuo contatto."
+          }
+        }
+      }
+    },
+    "The message is too long." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il messaggio è troppo lungo."
+          }
+        }
+      }
+    },
+    "The message travels for" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il messaggio viaggia per"
+          }
+        }
+      }
+    },
+    "The name could not be changed." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è stato possibile cambiare il nome."
+          }
+        }
+      }
+    },
+    "The numbers are the same" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I numeri sono uguali"
+          }
+        }
+      }
+    },
+    "The time is over without a confirmation. It may have arrived all the same." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il tempo è finito senza una conferma. Potrebbe essere arrivato lo stesso."
+          }
+        }
+      }
+    },
+    "Then the contact is verified at once. Otherwise you compare the safety number later." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Così il contatto è subito verificato. Altrimenti confronterai il numero di sicurezza più tardi."
+          }
+        }
+      }
+    },
+    "There is a new message." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "C’è un nuovo messaggio."
+          }
+        }
+      }
+    },
+    "There is nothing to export yet." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non c’è ancora nulla da esportare."
+          }
+        }
+      }
+    },
+    "They are for you, but their sender is not one of your verified contacts." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sono per te, ma chi li ha inviati non è tra i tuoi contatti verificati."
+          }
+        }
+      }
+    },
+    "This Mac takes part while DropNet is running, also with the window closed, but not while the Mac sleeps." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo Mac partecipa mentre DropNet è in funzione, anche con la finestra chiusa, ma non quando il Mac è in stop."
+          }
+        }
+      }
+    },
+    "This app uses only its own code and the libraries of the system." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa app usa solo il proprio codice e le librerie del sistema."
+          }
+        }
+      }
+    },
+    "This code arrived in a way that others could have changed. Compare the safety number before writing." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo codice è arrivato in un modo che altri avrebbero potuto alterare. Confronta il numero di sicurezza prima di scrivere."
+          }
+        }
+      }
+    },
+    "This file could not be read." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è stato possibile leggere questo file."
+          }
+        }
+      }
+    },
+    "This is a different code" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo è un codice diverso"
+          }
+        }
+      }
+    },
+    "This is a test version that no outside expert has reviewed. Do not use it for emergencies or for secrets." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa è una versione di prova che nessun esperto esterno ha controllato. Non usarla per le emergenze o per i segreti."
+          }
+        }
+      }
+    },
+    "This is not a DropNet code." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo non è un codice DropNet."
+          }
+        }
+      }
+    },
+    "This is your own code." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo è il tuo codice."
+          }
+        }
+      }
+    },
+    "This link is not a DropNet code." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo link non è un codice DropNet."
+          }
+        }
+      }
+    },
+    "This message can no longer be changed." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo messaggio non si può più modificare."
+          }
+        }
+      }
+    },
+    "This name cannot be used." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo nome non si può usare."
+          }
+        }
+      }
+    },
+    "To be verified" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Da verificare"
+          }
+        }
+      }
+    },
+    "Too long" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Troppo lungo"
+          }
+        }
+      }
+    },
+    "Too many of your messages are still travelling. Cancel one or wait." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Troppi tuoi messaggi sono ancora in viaggio. Annullane uno o aspetta."
+          }
+        }
+      }
+    },
+    "Travelling · taken by %lld" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In viaggio · preso da %lld"
+          }
+        }
+      }
+    },
+    "Travels for %lld days" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Travels for %lld day"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Travels for %lld days"
+                }
+              }
+            }
+          }
+        },
+        "it" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Viaggia per %lld giorno"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Viaggia per %lld giorni"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Try again" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riprova"
+          }
+        }
+      }
+    },
+    "Unlock this device, then try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sblocca questo dispositivo, poi riprova."
+          }
+        }
+      }
+    },
+    "Verified" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verificato"
+          }
+        }
+      }
+    },
+    "Verify" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verifica"
+          }
+        }
+      }
+    },
+    "Version" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Versione"
+          }
+        }
+      }
+    },
+    "Waiting" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In attesa"
+          }
+        }
+      }
+    },
+    "What was left out had expired or found no space. To go on with it, import the same file again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ciò che è rimasto fuori era scaduto o non ha trovato spazio. Per andare avanti, importa di nuovo lo stesso file."
+          }
+        }
+      }
+    },
+    "What you write here is locked for your contact and carried by nearby devices." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ciò che scrivi qui viene cifrato per il tuo contatto e trasportato dai dispositivi vicini."
+          }
+        }
+      }
+    },
+    "When DropNet is not on the screen, an iPhone or iPad takes part less: iOS slows Bluetooth down, stops the local network, and only Apple devices that are looking for it can find it. If you close the app by swiping it away, it stops until you open it again. For a good exchange, keep DropNet open near other people." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando DropNet non è sullo schermo, un iPhone o un iPad partecipa meno: iOS rallenta il Bluetooth, ferma la rete locale e solo i dispositivi Apple che lo stanno cercando possono trovarlo. Se chiudi l’app facendola scorrere via, si ferma finché non la riapri. Per scambiare bene, tieni DropNet aperta vicino ad altre persone."
+          }
+        }
+      }
+    },
+    "Working" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Funziona"
+          }
+        }
+      }
+    },
+    "Write a message" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scrivi un messaggio"
+          }
+        }
+      }
+    },
+    "Write something first." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prima scrivi qualcosa."
+          }
+        }
+      }
+    },
+    "Yes, verify this contact" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sì, verifica questo contatto"
+          }
+        }
+      }
+    },
+    "You already have a contact named %@, with another code. The same person has a new code after changing device or installing DropNet again. Somebody else needs another name." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hai già un contatto di nome %@, con un altro codice. La stessa persona ha un codice nuovo se cambia dispositivo o installa di nuovo DropNet. A un’altra persona serve un altro nome."
+          }
+        }
+      }
+    },
+    "You already have a contact with this name and another code. Compare the safety number again before writing." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hai già un contatto con questo nome e un altro codice. Confronta di nuovo il numero di sicurezza prima di scrivere."
+          }
+        }
+      }
+    },
+    "You can allow it in the settings of the system, or paste the code instead." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puoi consentirlo nelle impostazioni del sistema, oppure incollare il codice."
+          }
+        }
+      }
+    },
+    "You can still carry messages of others. To write and receive, new keys are needed." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puoi ancora trasportare i messaggi di altri. Per scrivere e ricevere servono nuove chiavi."
+          }
+        }
+      }
+    },
+    "Your contact finds it in “My code”. Compare it in person or on a call in which you recognise the voice." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il tuo contatto lo trova in “Il mio codice”. Confrontatelo di persona o in una chiamata in cui riconosci la voce."
+          }
+        }
+      }
+    },
+    "Your contacts learn that their message has reached your device, not whether you have read it. Without confirmations, copies travel until they expire." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I tuoi contatti sanno che il loro messaggio è arrivato sul tuo dispositivo, non se lo hai letto. Senza conferme, le copie viaggiano fino alla scadenza."
+          }
+        }
+      }
+    },
+    "Your contacts will have to scan and verify your new code. Messages locked for the old keys can no longer be opened." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I tuoi contatti dovranno leggere e verificare il tuo nuovo codice. I messaggi cifrati per le vecchie chiavi non si potranno più aprire."
+          }
+        }
+      }
+    },
+    "Your messages travelling" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tuoi messaggi in viaggio"
+          }
+        }
+      }
+    },
+    "dropnet:1:…" : {
+      "shouldTranslate" : false
+    }
+  },
+  "version" : "1.0"
+}

@@ -201,6 +201,12 @@ shows total bytes divided by total delivered across all runs. Peak queue bytes
 is the maximum over nodes of each node's historical peak. None of these results
 predict real-world coverage, battery life or emergency reliability.
 
+## Network design study
+
+[NETWORK_DESIGN_STUDY.md](NETWORK_DESIGN_STUDY.md) compares choices for the next network (hop limit, receipts,
+queue sizes, fixed nodes, load, iPhones) in a simulated town. It uses its own modules, `dropnet/town.py` and
+`dropnet/netdesign.py`; the campaigns described here are unchanged. Model output, not radio measurements.
+
 ## Interpretazione italiana
 
 L'esperimento verifica la logica di memorizzazione, trasporto e inoltro in una

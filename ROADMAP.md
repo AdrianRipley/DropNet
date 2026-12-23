@@ -2,23 +2,21 @@
 
 Milestones describe results to work toward, not release dates or completed work.
 
-## Current priorities after v0.5.0-demo
+## Current priorities
 
-The [demo release](https://github.com/AdrianRipley/DropNet/releases/tag/v0.5.0-demo)
-now includes Android APK, source and validation reports. The foreground BLE path
-is implemented; physical-phone interoperability, range and energy remain unverified.
-Emulator persistence tests are separate evidence from radio tests.
+The development version 0.7.0-dev has an Android app, an Apple app and a computer program that speak
+[protocol 4](protocol/SPEC.md). None of them has been tried on real devices. The published release is
+still [v0.5.0-demo](https://github.com/AdrianRipley/DropNet/releases/tag/v0.5.0-demo), plaintext and
+Android only.
 
-1. Run the three-phone relay experiment using the same identified APK and synthetic text.
-2. Obtain independent reproduction of the Python demo and documented checks.
-3. Review message states: local save, relay acceptance, recipient receipt and expiry.
-4. Obtain an external review of the sealed messages and verified contacts in the unreleased
-   development version, see [docs/SECURITY_DESIGN.md](docs/SECURITY_DESIGN.md).
-5. Measure screen-off/background behavior and energy of the opt-in service on phones.
+1. Run the [real-device tests](TESTING.md) on Android, Apple and computers, and publish failures too.
+2. Build the Apple app with Xcode and install it on devices.
+3. Obtain an external review of the [security design](docs/SECURITY_DESIGN.md) and the code.
+4. Measure background operation, range and energy.
+5. Obtain independent reproduction of the documented checks.
 
-See [TESTING.md](TESTING.md) for the first contribution and reporting checklist.
-Local diagnostics should use explicit units and a separate schema from simulated
-traffic; the simulator validator does not validate physical BLE measurements.
+Local diagnostics should use explicit units and stay separate from simulated traffic; the simulator
+validator does not validate radio measurements.
 
 ## 1. Reproducible source release
 
@@ -42,24 +40,24 @@ Completion means a justified choice of components and a list of unresolved quest
 ## 3. Demonstrate a persistent relay on devices
 
 A creates a message for C while only B is reachable. B stores it. A goes offline,
-B restarts, and a later encounter between B and C delivers the message.
+B restarts, and a later encounter between B and C delivers the message. The receipt
+then returns to A. [TESTING.md](TESTING.md) gives the steps.
 
 Record compatible devices, operating systems, permissions, delivery evidence,
 actual transferred bytes and timing. Extend the experiment to background operation
-and energy measurement. Use synthetic content while protections are incomplete.
+and energy measurement. Use synthetic content.
 
-## 4. Design and review protections
+## 4. Review the protections
 
-Specify adversaries, keys and contact verification, metadata exposure, spam limits
-and behaviour after device loss. Use established cryptographic components.
-Security work can begin alongside the earlier milestones; protected personal
-communication requires implemented and reviewed protections.
+Protocol 4 specifies contact verification, encryption, metadata exposure, limits
+against spam and behaviour after device loss. It needs review by people outside the
+project; protected personal communication requires reviewed protections.
 
 ## 5. Organize small local pilots
 
 Once a device prototype is usable, recruit groups able to meet physically.
 Document participation and pause controls, diagnostic collection and test procedures.
-Separate message creation, relay receipt, confirmed recipient delivery and expiry.
+Separate message creation, taking by a neighbour, confirmed delivery and expiry.
 
 Completion means repeatable reports from independent groups, including failures
 and limitations, rather than download or follower counts alone.

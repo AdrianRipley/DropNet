@@ -1,0 +1,447 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package org.dropnet.demo
+
+import android.annotation.SuppressLint
+import android.content.ClipboardManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
+import android.os.Bundle
+import android.text.InputFilter
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.inputmethod.EditorInfo
+import android.widget.Button
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import org.dropnet.core.AddResult
+import org.dropnet.core.Contact
+import org.dropnet.core.ContactRules
+import org.dropnet.core.ContactState
+import org.dropnet.core.PublicIdentity
+
+private fun ScreenActivity.nameField(name: String) = EditText(this).apply {
+    id = R.id.name_field
+    setText(name)
+    setHint(R.string.name_hint)
+    setHintTextColor(getColor(R.color.ink_soft))
+    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PERSON_NAME or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+    imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+    importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+    filters = arrayOf(InputFilter.LengthFilter(ContactRules.MAX_NAME))
+    minimumHeight = dp(48)
+}
+
+/** The safety number in its 13 groups, in short lines that two people can compare one after the other. */
+@SuppressLint("ViewConstructor")
+class SafetyNumber(private val ui: ScreenActivity) : LinearLayout(ui) {
+    init {
+        orientation = VERTICAL
+        setBackgroundResource(R.drawable.panel)
+        setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12))
+    }
+
+    fun show(key: PublicIdentity) {
+        val number = key.safetyNumber()
+        if (tag == number) return
+        tag = number
+        removeAllViews()
+        // Every line has the same groups on every phone; only very large letters need shorter lines.
+        val perLine = if (resources.configuration.fontScale > 1.4f && resources.configuration.screenWidthDp < 600) 2 else 3
+        for (groups in number.split(" ").chunked(perLine)) addView(TextView(ui).apply {
+            setTextAppearance(R.style.Words_Number)
+            text = groups.joinToString("  ")
+            gravity = Gravity.CENTER
+            contentDescription = groups.joinToString(", ", transform = Words::spelled)
+        }, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+    }
+}
+
+/** One contact: whether the key is the right one, and what can be done about it. */
+class ContactScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
+    private val who = args.getLong(CONTACT)
+    private var contact: Contact? = null
+    private lateinit var bar: Bar
+    private lateinit var page: WideScroll
+    private lateinit var note: TextView
+    private lateinit var state: TextView
+    private lateinit var write: Button
+    private lateinit var explanation: TextView
+    private lateinit var how: TextView
+    private lateinit var number: SafetyNumber
+    private lateinit var answers: Column
+    override val lowerEdge: View get() = page
+
+    override fun create(): View {
+        bar = Bar(ui, "", true)
+        page = ui.page {
+            note = words("", above = 8).apply {
+                setBackgroundResource(R.drawable.pill)
+                setTextColor(ui.getColor(R.color.on_tint))
+                setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12))
+                visibility = View.GONE
+            }
+            state = words("", above = 12)
+            write = button(R.string.message_write, icon = R.drawable.ic_edit, above = 16) { ui.showChat(who) }
+            row(R.drawable.ic_qr, R.string.my_code_show, R.string.my_code_show_why) { ui.open(Place.MY_CODE) }
+
+            section(R.string.number_title)
+            explanation = words("")
+            how = words("")
+            number = put(SafetyNumber(ui), 16)
+            answers = put(Column(ui)).apply {
+                button(R.string.number_same, icon = R.drawable.ic_check, above = 16) { confirm() }
+                button(R.string.number_different, R.style.Action_Quiet) { different() }
+            }
+
+            space(20)
+            row(R.drawable.ic_edit, R.string.rename) { rename() }
+            row(R.drawable.ic_trash, R.string.remove, color = R.color.danger) { remove() }
+        }
+        return stacked(bar, page)
+    }
+
+    override fun refresh() = load({ node -> node.contacts().firstOrNull { it.id == who } }, ::show)
+
+    private fun show(found: Contact?) {
+        val person = found ?: return ui.close(this)
+        val old = contact
+        contact = person
+        if (old != null && old.shownKey != person.shownKey) ui.say(R.string.number_new)
+        bar.title.text = person.name
+        val verified = person.state == ContactState.VERIFIED
+        note.visibility = args.getString(ADDED)?.let {
+            note.text = Words.added(ui, AddResult.valueOf(it), person)
+            View.VISIBLE
+        } ?: View.GONE
+        state.setText(Words.contactState(person.state))
+        state.sign(Words.contactSign(person.state), if (person.state == ContactState.KEY_CHANGED) R.color.danger else R.color.accent)
+        write.visibility = if (verified) View.VISIBLE else View.GONE
+        explanation.text = text(when (person.state) {
+            ContactState.VERIFIED -> R.string.number_verified
+            ContactState.PENDING -> R.string.number_pending
+            ContactState.KEY_CHANGED -> R.string.number_changed
+        }, person.name)
+        how.visibility = if (verified) View.GONE else View.VISIBLE
+        how.text = text(R.string.number_how, person.name)
+        number.show(person.shownKey)
+        answers.visibility = if (verified) View.GONE else View.VISIBLE
+    }
+
+    /** The answer counts for the number that is on the screen, whatever happened to the contact meanwhile. */
+    private fun confirm() {
+        val shown = contact ?: return
+        ui.ask {
+            setTitle(text(R.string.confirm_title, shown.name))
+            setMessage(R.string.confirm_text)
+            setPositiveButton(R.string.confirm_yes) { _, _ ->
+                ask({ it.verify(who, shown.shownKey) }) { done ->
+                    if (done) args.remove(ADDED)
+                    ui.say(if (done) R.string.confirm_done else R.string.number_new)
+                    refresh()
+                }
+            }
+            setNegativeButton(R.string.not_yet, null)
+        }
+    }
+
+    private fun different() = ui.ask {
+        setTitle(R.string.number_different)
+        setMessage(R.string.number_different_text)
+        setPositiveButton(R.string.ok, null)
+    }
+
+    private fun rename() {
+        val person = contact ?: return
+        val field = ui.nameField(person.name)
+        field.setSelection(field.length())
+        ui.ask {
+            setTitle(R.string.rename)
+            setMessage(R.string.name_local)
+            setView(FrameLayout(ui).apply { setPadding(ui.dp(20), 0, ui.dp(20), 0); addView(field) })
+            setPositiveButton(R.string.save) { _, _ ->
+                val name = field.text.toString()
+                ask({ it.rename(who, name) }) { result ->
+                    if (result == AddResult.NAME_TAKEN) ui.say(R.string.name_taken)
+                    else if (result == AddResult.INVALID_NAME) ui.say(R.string.added_bad_name)
+                    refresh()
+                }
+            }
+            setNegativeButton(R.string.not_now, null)
+        }
+    }
+
+    private fun remove() {
+        val person = contact ?: return
+        ui.ask {
+            setTitle(text(R.string.remove_title, person.name))
+            setMessage(text(R.string.remove_text, person.name))
+            setPositiveButton(R.string.remove) { _, _ ->
+                Memory.drafts.remove(who)
+                ask({ it.removeContact(who) }) { refresh() }
+            }
+            setNegativeButton(R.string.leave_it, null)
+        }
+    }
+
+    companion object {
+        private const val CONTACT = "contact"
+        private const val ADDED = "added"
+        fun args(contact: Long, added: AddResult? = null) = Bundle().apply {
+            putLong(CONTACT, contact)
+            added?.let { putString(ADDED, it.name) }
+        }
+    }
+}
+
+/** A new contact: first the code, from the camera, the clipboard or a link, then the name. */
+class AddScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
+    private lateinit var page: WideScroll
+    private lateinit var first: Column
+    private lateinit var second: Column
+    private lateinit var origin: TextView
+    private lateinit var name: EditText
+    private lateinit var save: Button
+    private lateinit var problem: TextView
+    private var saving = false
+    override val lowerEdge: View get() = page
+
+    /** Null until there is one that can be read. */
+    private var code: String?
+        get() = args.getString(CODE)
+        set(value) = args.putString(CODE, value)
+
+    /** The camera of this phone read it just now. Only then the question whether the person is here makes sense. */
+    private var scanned: Boolean
+        get() = args.getBoolean(SCANNED)
+        set(value) = args.putBoolean(SCANNED, value)
+
+    override fun create(): View {
+        page = ui.page {
+            problem = words("", R.style.Words_Problem).apply {
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE
+                visibility = View.GONE
+            }
+            first = put(Column(ui)).apply {
+                section(R.string.add_together, 16)
+                words(R.string.add_together_text)
+                if (ui.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY))
+                    button(R.string.scan, icon = R.drawable.ic_scan, above = 16) { scan() }
+                else words(R.string.scan_no_camera, R.style.Words_Soft)
+                section(R.string.add_apart, 36)
+                words(R.string.add_apart_text)
+                button(R.string.paste, R.style.Action_Quiet, R.drawable.ic_paste, 16) { paste() }
+            }
+            second = put(Column(ui)).apply {
+                origin = point(R.drawable.ic_check, "")
+                section(R.string.name_label)
+                name = put(ui.nameField(""), 4)
+                words(R.string.name_local, R.style.Words_Soft, 4)
+                save = button(R.string.add, above = 24) { save(false) }
+                button(R.string.add_other_code, R.style.Action_Quiet) { code = null; say(null); refresh() }
+            }
+        }
+        if (args.getBoolean(SCAN_FIRST)) { args.remove(SCAN_FIRST); page.post(::scan) }
+        args.getString(GIVEN)?.let { args.remove(GIVEN); take(it, false) }
+        return stacked(Bar(ui, ui.getText(R.string.contact_add), true), page)
+    }
+
+    override fun refresh() {
+        first.visibility = if (code == null) View.VISIBLE else View.GONE
+        second.visibility = if (code == null) View.GONE else View.VISIBLE
+        origin.setText(if (scanned) R.string.code_scanned else R.string.code_received)
+        save.isEnabled = !saving
+        shown()
+    }
+
+    private fun scan() = ui.start(Intent(ui, ScanActivity::class.java), SCAN)
+
+    override fun result(request: Int, data: Intent?) {
+        if (request == SCAN) data?.getStringExtra(ScanActivity.EXTRA_TEXT)?.let { take(it, true) }
+    }
+
+    private fun paste() {
+        val clip = ui.getSystemService(ClipboardManager::class.java).primaryClip
+        val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ui)?.toString()
+        if (text.isNullOrBlank()) say(text(R.string.paste_empty)) else take(text, false)
+    }
+
+    /** Keeps the code only if it is one: a problem with it is told now, not after the name was written. */
+    private fun take(text: String, live: Boolean) {
+        val found = Words.code(text)
+        ask({ node ->
+            val key = runCatching { PublicIdentity.parse(found) }.getOrNull()
+            if (key == null) AddResult.INVALID_CODE else if (key == node.me) AddResult.SELF else null
+        }) { wrong ->
+            code = if (wrong == null) found else null
+            scanned = live && wrong == null
+            say(wrong?.let { Words.added(ui, it, null) })
+            refresh()
+            if (wrong == null) name.requestFocus()
+        }
+    }
+
+    private fun say(text: String?) {
+        problem.text = text.orEmpty()
+        problem.visibility = if (text == null) View.GONE else View.VISIBLE
+        if (text != null) page.smoothScrollTo(0, 0)
+    }
+
+    /** [samePerson]: the user knows that a contact with this name gets another code. */
+    private fun save(samePerson: Boolean) {
+        val code = code ?: return
+        val called = ContactRules.normalize(name.text.toString()) ?: return say(text(R.string.added_bad_name))
+        say(null)
+        ask({ node -> node.contacts().firstOrNull { ContactRules.sameName(it.name, called) }?.takeIf { it.key != PublicIdentity.parse(code) && it.pendingKey != PublicIdentity.parse(code) } }) { other ->
+            when {
+                other != null && !samePerson -> askSamePerson(called)
+                scanned -> askInPerson(called)
+                else -> add(called, false)
+            }
+        }
+    }
+
+    /** Two people with the same name are common; a new code must not block the wrong one. */
+    private fun askSamePerson(called: String) = ui.ask {
+        setTitle(text(R.string.same_name_title, called))
+        setMessage(text(R.string.same_name_text, called))
+        setPositiveButton(R.string.same_name_yes) { _, _ -> save(true) }
+        setNegativeButton(R.string.same_name_no) { _, _ -> name.requestFocus() }
+    }
+
+    private fun askInPerson(called: String) = ui.ask {
+        setTitle(text(R.string.in_person_title, called))
+        setMessage(R.string.in_person_text)
+        setPositiveButton(R.string.in_person_yes) { _, _ -> add(called, true) }
+        setNegativeButton(R.string.in_person_no) { _, _ -> add(called, false) }
+    }
+
+    private fun add(called: String, inPerson: Boolean) {
+        val code = code ?: return
+        if (saving) return
+        saving = true
+        refresh()
+        ask({ it.addContact(called, code, inPerson) }) { added ->
+            saving = false
+            refresh()
+            val contact = added.contact
+            when (added.result) {
+                AddResult.ADDED, AddResult.UNCHANGED, AddResult.REPLACED, AddResult.KEY_CHANGED ->
+                    if (contact != null) ui.replace(this, Place.CONTACT, ContactScreen.args(contact.id, added.result)) else ui.close(this)
+                AddResult.DUPLICATE_KEY, AddResult.SELF, AddResult.INVALID_CODE, AddResult.INVALID_NAME, AddResult.NAME_TAKEN ->
+                    say(Words.added(ui, added.result, null))
+            }
+        }
+    }
+
+    companion object {
+        private const val SCAN = 10
+        private const val CODE = "code"
+        private const val SCANNED = "scanned"
+        private const val SCAN_FIRST = "scan"
+        private const val GIVEN = "given"
+        fun scanning() = Bundle().apply { putBoolean(SCAN_FIRST, true) }
+
+        /** A code from outside, for example a link: never more than "received in another way". */
+        fun given(text: String) = Bundle().apply { putString(GIVEN, text) }
+    }
+}
+
+/** What the other person scans, and the number they may ask for. */
+class MyCodeScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
+    private lateinit var page: WideScroll
+    private lateinit var content: Column
+    private lateinit var none: Column
+    private lateinit var picture: ImageView
+    private lateinit var number: SafetyNumber
+    private var code = ""
+    override val lowerEdge: View get() = page
+
+    override fun create(): View {
+        page = ui.page {
+            none = put(Column(ui)).apply {
+                words(R.string.send_no_identity)
+                button(R.string.explain) { ui.open(Place.IDENTITY) }
+                visibility = View.GONE
+            }
+            content = put(Column(ui)).apply {
+                // Always dark on white: many cameras do not read a light code on a dark ground.
+                picture = ImageView(ui).apply {
+                    setBackgroundResource(R.drawable.paper)
+                    contentDescription = ui.getString(R.string.my_code_picture)
+                    scaleType = ImageView.ScaleType.CENTER
+                }
+                addView(picture, LinearLayout.LayoutParams(side(), side()).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = ui.dp(4) })
+                words(R.string.my_code_text, above = 16)
+                if (ui.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY))
+                    button(R.string.scan_other, icon = R.drawable.ic_scan, above = 20) { ui.open(Place.ADD, AddScreen.scanning()) }
+                button(R.string.my_code_share, R.style.Action_Quiet, R.drawable.ic_share) { ui.shareText(text(R.string.my_code_message, code)) }
+                button(R.string.my_code_copy, R.style.Action_Quiet, R.drawable.ic_copy) { ui.copy(code) }
+                section(R.string.my_number_title)
+                words(R.string.my_number_text)
+                number = put(SafetyNumber(ui), 16)
+            }
+        }
+        return stacked(Bar(ui, ui.getText(R.string.my_code_title), true), page)
+    }
+
+    /** As large as fits without scrolling, in every orientation. */
+    private fun side(): Int = ui.resources.configuration.let { ui.dp(minOf(it.screenWidthDp - 40, it.screenHeightDp - 120, 360).coerceAtLeast(180)) }
+
+    override fun refresh() = load({ node -> node.me?.let { it to it.contactCode() } }) { mine ->
+        content.visibility = if (mine == null) View.GONE else View.VISIBLE
+        none.visibility = if (mine == null) View.VISIBLE else View.GONE
+        if (mine != null && code != mine.second) {
+            code = mine.second
+            number.show(mine.first)
+            val size = side() - ui.dp(16)
+            Aside.run({ Qr.bitmap(mine.second, size) }) { bitmap: Bitmap? ->
+                picture.setImageDrawable(bitmap?.let { BitmapDrawable(ui.resources, it) })
+            }
+        }
+    }
+}
+
+/** The keys of this installation cannot be used. */
+class IdentityScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
+    private lateinit var page: WideScroll
+    private lateinit var title: TextView
+    private lateinit var text: TextView
+    private lateinit var replace: Button
+    override val lowerEdge: View get() = page
+
+    override fun create(): View {
+        page = ui.page {
+            title = words("", R.style.Words_Title, 8).also(::heading)
+            text = words("", above = 12)
+            replace = button(R.string.identity_new, icon = R.drawable.ic_lock, above = 24) { confirm() }
+        }
+        return stacked(Bar(ui, ui.getText(R.string.identity_title), true), page)
+    }
+
+    override fun refresh() {
+        val problem = ui.host.identityProblem ?: return ui.close(this)
+        val lost = problem == Host.IdentityProblem.LOST
+        title.setText(if (lost) R.string.identity_lost_title else R.string.identity_unreadable_title)
+        text.setText(if (lost) R.string.identity_lost_text else R.string.identity_unreadable_text)
+        replace.visibility = if (lost) View.VISIBLE else View.GONE
+        shown()
+    }
+
+    private fun confirm() = ui.ask {
+        setTitle(R.string.identity_new_title)
+        setMessage(R.string.identity_new_text)
+        setPositiveButton(R.string.identity_new) { _, _ ->
+            ui.say(if (ui.host.replaceIdentity()) R.string.identity_new_done else R.string.identity_new_failed)
+            refresh()
+        }
+        setNegativeButton(R.string.not_now, null)
+    }
+}

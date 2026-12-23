@@ -1,114 +1,147 @@
-# Security design: identities and sealed messages (wire v3)
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+# Security design of protocol 4
 
-Status (2026-12-23; unreleased, development version 0.6.0-dev): **unaudited, not verified on physical phones.** Interoperability is
-tested only between the Kotlin core (JVM) and the Python reference (`simulator/dropnet/sealed.py`).
-Do not rely on it for anything sensitive.
+> **No outside expert has examined this design or its code.** It was reviewed inside the project only
+> and never tried on real devices. Do not rely on it for anything sensitive.
 
-## Construction
+This page explains the choices in plain terms. The exact bytes and rules are in
+[protocol/SPEC.md](../protocol/SPEC.md). What is *not* protected is listed in
+[THREAT_MODEL.md](THREAT_MODEL.md).
 
-- **Libraries, no custom primitives.** Android: Bouncy Castle `bcprov-jdk18on` 1.87,
-  lightweight API only (`HPKE`, `Ed25519Signer`, `X25519PrivateKeyParameters`); the JCA provider
-  is never registered. Python: `cryptography` 51.0.1 (`hazmat.primitives.hpke`, OpenSSL).
-- **Keys.** Per install, independent Ed25519 (signing) and X25519 (HPKE receive) key pairs.
-  `F = SHA-256("DropNet/contact/1" || EdPub || XPub)`; routing ID = `F[0:16]`.
-  No rotation: a key change is a new identity and requires re-pairing.
-- **Header** `H = 0x03 || dst16 || created varint(ms) || ttl varint(ms) || hopLimit u8`
-  (canonical LEB128 as in wire v2; ttl 1 ms..7 days, hopLimit <= 16).
-  Frame: `0xD3 || H || hops u8 || enc32 || ciphertext+tag16`.
-- **Inner** `M = senderRoutingID16 || utf8Len u16be || UTF-8`;
-  `sig = Ed25519("DropNet/sig/3" || H || recipientF || M)`;
-  plaintext `M || sig || zeros`, padded to the smallest of 128 / 256 / 464 bytes.
-  Max text: **382 UTF-8 bytes**; max frame 582 bytes (within the 586-byte DATA v2 bound).
-  No compression (it would leak length).
-- **Encryption.** HPKE Base (RFC 9180), DHKEM(X25519, HKDF-SHA256) / HKDF-SHA256 /
-  ChaCha20-Poly1305, `info = "DropNet/hpke/3" || H`, empty AAD, fresh encapsulation per message.
-  A test-only hook (Kotlin `ephemeralIkm`) fixes the ephemeral key for vectors.
-- **Receive order.** Reject malformed, expired, or `created > now + 5 min`; decrypt; require the
-  smallest bucket and zero padding; verify the signature against the **pinned key of a Verified
-  contact** whose routing ID equals the inner sender; only then insert into the inbox and record
-  `(sender, id)` until expiry + 5 min, in one SQLite transaction (policy: core `SealedReceive`).
-  Before any decryption, copies addressed to this node pass `SealedOpenGate`: at most 64 per
-  link and 256 per 10 minutes node-wide (monotonic clock), with a small reserve for each neighbour,
-  charged per attempt; over budget they get ACK 0 and are not decrypted. Copies already known, or
-  already found unreadable with the present contacts, are answered without using that budget. Failures are counted in a
-  diagnostics table and never reserve inbox rows.
-- **Relays** see the frame as opaque bytes, apply the existing queue/per-link/node-wide quotas and
-  dedup by `id`, and change only `hops`. Because `H` is authenticated, TTL and hop limits are
-  enforced as hard limits at decode time instead of being clamped.
-- **Wire.** v3 is a bit in the existing GATT CAPS bitmap, selected only when both sides advertise
-  it (nodes without an identity advertise v1/v2 only). Sealed frames are offered and accepted only
-  on v3 links and are never converted to v1/v2. Recipients ACK sealed copies with status 1, whether
-  or not they opened, exactly like a relay that stores them. The first hop count is random (0-3).
-- **Contacts.** Pending / Verified / Key changed; only Verified enables send and receive.
-  A different key under the petname of a never-verified Pending contact replaces it (still
-  Pending: nothing was pinned); only a Verified contact moves to Key changed, keeping the old pin
-  until the user re-verifies the new safety number (core `ContactRules`). Pairing
-  by QR or pasted text `dropnet:1:` + base64url-nopad(EdPub || XPub); safety number = `F` as
-  unpadded Base32 in groups of four. Petnames are local only.
-- **Plaintext rule.** Legacy v1/v2 mode stays, labelled NON CIFRATO. The app refuses plaintext to
-  any contact's routing ID, never sends own plaintext already queued for it, and drops incoming
-  plaintext whose source claims a contact's routing ID.
-- **Storage.** The 64-byte private key blob is wrapped with an Android Keystore AES-256-GCM key
-  (not user-authentication bound, so background receive works), fresh IV per write, stored in
-  `noBackupFilesDir`; `allowBackup="false"` in the manifest. An unreadable blob disables sealed
-  messaging; it is never silently replaced.
+## What the design aims at
 
-## Threat model
+Devices carry messages for strangers. So the design aims at this, against the people named:
 
-Protects message **content and sender authenticity** against relays and BLE observers, and
-against forged, replayed, re-addressed or tampered envelopes, provided both endpoints are intact
-and the contact was verified correctly.
+| Aim | Against whom |
+|---|---|
+| Only the recipient can read the text | devices that carry the message, people who listen to the radio or local network, people who copy a `.dropnet` file |
+| The message names no sender and no recipient | the same |
+| A recipient knows which verified contact wrote it | anyone who forges, alters or re-addresses a message |
+| Carrying a message and receiving it look alike to a neighbour | a device that exchanges messages with you |
+| A limit on what junk can fill | one neighbour that floods; not an attacker with many devices |
 
-## Explicit non-protections
+All of this assumes that both devices are not compromised and that the contact was verified correctly.
 
-- **Metadata:** `dst` is a stable routing ID (recipient linkable across messages), plus the locally derived `id`,
-  timing, created/ttl/hops and the size bucket are visible to relays.
-- **BLE presence:** advertising reveals a DropNet node, its proximity and radio addresses.
-- **No forward secrecy:** static X25519 keys; a later key compromise reveals recorded traffic.
-- **Compromised device:** root, malware, an unlocked phone or the Keystore itself expose keys
-  and messages; the attacker can impersonate the user.
-- **No deniability:** the recipient holds a transferable Ed25519 signature.
-- **Sybil / spam:** relays cannot read content; sealed spam and fake identities are limited only
-  by existing quotas. Recipients drop unknown senders, after an HPKE decryption each; that cost
-  is bounded by the open budget, which a flooder can also exhaust to delay genuine messages
-  (they stay queued at the sender and are retried on later links).
-- **QR substitution / wrong pairing:** pasting or scanning the wrong code pins the wrong key;
-  only the safety-number comparison protects against it.
-- **Delivery:** relays can drop or delay; no receipts. Post-quantum attacks, groups and
-  plaintext mode are out of scope.
+## Keys
 
-## Review hardening (2026-12-09)
+Implementations use maintained libraries for Ed25519, X25519, HPKE (RFC 9180), HKDF, SHA-256 and
+ChaCha20-Poly1305. They do not contain their own versions of these.
 
-- **Key validation at import:** Ed25519 keys must pass Bouncy Castle `validatePublicKeyFull`
-  (canonical encoding, on curve, not small order, prime-order subgroup). X25519 keys must be
-  canonical (u < p, top bit clear) and not of small order. Invalid codes are refused with an
-  error; stored rows that fail validation are skipped, and any library error during `open` maps
-  to `BAD_SIGNATURE` or a counted `sealed_error`, never a crash. Since 2026-12-16 the Python
-  reference applies the same Ed25519 rule with a small pure-Python check
-  (`simulator/dropnet/ed25519_check.py`: RFC 8032 decoding, reject the neutral point, require
-  [L]P = neutral); both suites reject the shared list `invalid_public_keys.txt`.
-- **Test-only ephemeral hook** is `internal` (`Sealed.sealWith`); the public `seal` always uses a
-  fresh encapsulation.
-- **Relay dedup by content:** each node derives the ID from the first 16 bytes of
-  `SHA-256("DropNet/id/3" || H || body)`, interpreted as a big-endian UUID with
-  all bits preserved. The relay key is `s:<lowercase UUID>`. Forwarding changes
-  only the hop count, outside the hash. Recipients dedup by verified `(sender, id)`.
-- **Clock rollback (revised 2026-12-16):** sealed admission uses max(wall clock, persisted
-  high-water mark) for expiry/future checks and relay-queue expiry (core `SealedClock`). The mark
-  is stored in its own table, never in the discard counters. It may lead the wall clock by at
-  most 24 h: if it leads by more, the jump is treated as a glitch, the mark is reset to the wall
-  clock and `clock_reset` is counted, so one bad forward jump cannot block reception
-  permanently. Replay records are kept until 24 h after `expiry + 5 min`, so a jump within the
-  bound neither blocks reception for longer than the jump nor erases records early.
-  **Trade-off:** after a forward jump of more than 24 h that is later corrected, replay records
-  pruned while the clock was ahead are gone, so a captured copy that is live again by the
-  corrected clock could be delivered once more. A rollback of more than 24 h below the mark is
-  likewise accepted as the new time. We prefer bounded recovery over fail-closed blocking;
-  `SystemClock.elapsedRealtime` was not used because it resets at reboot and would not survive
-  a restart.
-- **Immutability:** keys, fingerprints, routing IDs, frame `dst`/`body` and the opened sender ID
-  are returned as copies.
-- **No plaintext fallback:** malformed sealed bytes and stripped capabilities (v2 or v1 links)
-  make sealed frames fail; no path re-encodes them as v1/v2 (tested in `SealedHardeningTest`).
-- **Not done:** an RFC 9180 appendix test vector for the BC suite was not added, because the exact
-  vector bytes were not available offline. Interop is checked only against OpenSSL through Python.
+| Key or secret | Used for | Who has the private part |
+|---|---|---|
+| Identity signing key (Ed25519) | signing own messages | this device |
+| Identity encryption key (X25519) | opening messages sent to the permanent key | this device |
+| Weekly receive keys (X25519) | opening messages sent to a recent key | this device, at most four |
+| Message secret (16 random bytes) | cancelling; checking a receipt | the sender; the recipient gets it inside the message if a receipt is asked for |
+
+The public parts of the two identity keys form the **contact code** (`dropnet:1:…`, also shown as a
+QR code). The **safety number** is a fingerprint of the same two keys, shown as 13 groups of four
+characters.
+
+### Where the keys are
+
+| Platform | Private keys |
+|---|---|
+| Android | encrypted with a key of the Android Keystore, in a folder that is not backed up |
+| iPhone, iPad, Mac | in the Keychain, not synchronized, tied to this device |
+| Computer program | in a file that only the user account can read. **The file is not encrypted.** |
+
+Message texts and contacts are in a database on the device. DropNet does not encrypt that database;
+the protection of the operating system is what keeps others out.
+
+An identity cannot be moved to another device. A new device or a new installation means new keys, and
+contacts have to verify them again. If stored keys can no longer be read, DropNet says so and does not
+replace them silently.
+
+## Adding a contact
+
+A contact is *pending*, *verified* or *key changed*. Only verified contacts can send and receive.
+
+- **Scanned with the camera, in person:** you confirm that the code was on that person's screen, and the
+  contact is verified.
+- **Received any other way:** the contact stays pending until you both compare the safety number, in
+  person or over a channel you already trust.
+- **A different key for a verified name:** sending stops until you verify the new key.
+
+Each of the two people has to add and verify the other. Names stay on the device.
+
+## What happens to a message
+
+**Writing.** The device signs the text together with the recipient's identity and the expiry, pads it to
+one of two fixed sizes and encrypts it to the recipient. The result is an *envelope*. The sender draws
+the message secret and puts its hash on the envelope.
+
+**Carrying.** Devices that meet compare what they have and pass on what the other lacks. An envelope
+never changes while it travels: all copies are identical. A carrier cannot open it. It drops it when it
+expires.
+
+**Opening.** No address says who an envelope is for, so every device with an identity tries to open
+every envelope it has not met before. The one that succeeds then checks the content, that the sender is
+a verified contact and that the signature is right. It shows the message once. It keeps carrying the
+envelope like everyone else, and answers its neighbour the same way whether the envelope was for it or
+not. A message from someone who is not a verified contact is held back and tried again when contacts
+change.
+
+**Confirming.** If the message asked for it and the recipient allows receipts, the recipient publishes a
+*receipt* after a random delay of 10 to 60 minutes. The receipt contains the message secret, which only
+the sender and whoever opened the envelope knew before. Any carrier can check that it matches an
+envelope, replaces its copy with the receipt and passes the receipt on. When it reaches the sender, the
+message shows as delivered. This means that the recipient's device opened it, not that a person read it.
+
+**Cancelling.** The sender publishes the secret itself. Carriers cannot tell this from a receipt and
+drop their copies when it reaches them. It may arrive too late: the message may already have been read.
+
+## What a carrier or a listener sees
+
+- That a DropNet device is near, and the radio address or local host that it uses at that moment.
+- For each envelope: that it is DropNet, one of two sizes, the expiry hour, the hash of the message
+  secret, and encrypted bytes.
+- For each receipt: the expiry hour, a hash of the envelope's encrypted part and the message secret. Not
+  who made it.
+- During a meeting: the hour of the other device's clock, roughly how many entries it knows, how much it
+  is ready to take and which envelopes are compared.
+- When it first saw an envelope or a receipt, and at which neighbour.
+
+It does not see the text, the sender, the recipient, the time of writing or how far the envelope has
+come. It can still learn things by watching one device over time: see the
+[threat model](THREAT_MODEL.md).
+
+The meeting itself is not encrypted. Its first frame holds nothing that identifies the device.
+
+## Weekly receive keys
+
+Every carrier keeps copies of other people's envelopes. If the permanent key of a phone is stolen later,
+copies encrypted to it can be opened. To limit this, each device makes a new receive key every 7 days
+and sends the newest public one inside every message.
+
+- A contact encrypts to that key for up to 14 days after its creation.
+- The owner deletes the private key 8 days after that, so no envelope that used it is still travelling.
+  A clock that jumps forward must not delete it early, so deletion waits until the device has seen twice,
+  at least an hour apart, that the key is due.
+
+The limit works only for envelopes encrypted to a key that has really been deleted. It does not cover
+texts stored on the device, or messages sent to the permanent key: the first one, or any after two weeks
+without a message from the other side.
+
+## Choices, reasons and discarded alternatives
+
+| Choice | Instead of | Reason | Cost |
+|---|---|---|---|
+| No address on the envelope | a destination identifier, as in format 3 | with an identifier, carriers could tell which messages are for the same person | every device tries to open every new envelope; a limit on tries bounds what a flood can cost |
+| No hop count | a counter that each carrier raises | it tells how far a copy has come; expiry and storage limits already bound travel | travel is bounded by time and space only |
+| Recipient behaves like a carrier | stopping the copy, or answering "delivered" at once | a neighbour would learn who the recipient is | the envelope keeps travelling until a receipt catches up |
+| Receipt made from a shared secret, delayed | a signed receipt sent at once | carriers can check it without keys and it names nobody; the delay makes the recipient harder to spot | the sender learns of delivery later; whoever opened the envelope can make it |
+| Expiry only, with a random offset | a creation time on the envelope | the time of writing stays private | the lifetime is approximate |
+| Two sizes with padding, no compression | the exact length | length tells something about the text | a text is at most 800 bytes of UTF-8; short texts carry padding |
+| Sender and signature inside the encryption | outside | carriers would see who writes | a forged envelope is noticed only after decryption |
+| Only verified contacts | accepting any code at first use | a swapped code would go unnoticed | two people must do a step before the first message |
+| Weekly keys | one permanent key only | limits what a stolen device reveals | protects only in the cases above |
+| Encrypted envelopes only | keeping the plaintext mode of the demo | no message can fall back to readable | does not talk to older versions |
+| No server, account or phone number | a central directory or relay | it must work without Internet | you exchange codes yourself; nothing can be recovered |
+
+## Checks
+
+The implementations share the [test vectors](../protocol/vectors/README.md), and whole nodes in different
+languages can be run [against each other](../protocol/interop/README.md). These checks show that the
+programs agree with each other and with the specification. They do not show that the design is sound.
+Criticism is welcome; see [SECURITY.md](../SECURITY.md).

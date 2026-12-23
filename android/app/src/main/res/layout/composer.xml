@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent"
+    android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="4dp"
+    android:paddingVertical="6dp">
+    <TextView android:id="@+id/room" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:accessibilityLiveRegion="polite" android:paddingHorizontal="16dp" android:paddingBottom="6dp"
+        android:textAppearance="@style/Words.Soft" android:visibility="gone" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="bottom"
+        android:orientation="horizontal">
+        <ImageButton android:id="@+id/lifetime" style="@style/IconButton" android:layout_width="48dp"
+            android:layout_height="48dp" android:contentDescription="@string/lifetime_title" android:src="@drawable/ic_clock" />
+        <EditText android:id="@+id/field" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:background="@drawable/field" android:gravity="center_vertical"
+            android:hint="@string/message_hint_short" android:imeOptions="flagNoPersonalizedLearning|actionNone"
+            android:importantForAutofill="no" android:inputType="textCapSentences|textMultiLine" android:maxLines="5"
+            android:minHeight="48dp" android:paddingHorizontal="16dp" android:paddingVertical="10dp" android:saveEnabled="false"
+            android:textColorHint="@color/ink_soft" android:textAppearance="@style/Words" />
+        <ImageButton android:id="@+id/send" style="@style/IconButton" android:layout_width="48dp" android:layout_height="48dp"
+            android:contentDescription="@string/send" android:src="@drawable/ic_send" />
+    </LinearLayout>
+</LinearLayout>

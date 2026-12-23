@@ -157,68 +157,16 @@ Optional, **off by default** so every saved campaign is unchanged (`Store(..., l
 - `offer_shuffle_seed`: per-contact random candidate order from a separate RNG (the loss
   RNG is not consumed). Experimental; not used on Android.
 
-Android defaults are tabled in docs/ANDROID.md. Since 2026-12-23 they differ from the options
-above: a full phone replaces relayed copies by neighbour share and local age, relayed copies stay at
-most 48 h, and pauses between encounters grow. The simulator models none of this; the Kotlin
-`DeliveryEngineTest` runs whole encounters with the real policies instead. None of this is authentication or Sybil resistance.
+The nodes of protocol 4 differ from the options above: a full phone replaces carried envelopes by neighbour
+share and local age, and pauses between encounters depend on how the last one ended. The town model of
+[NETWORK_DESIGN_STUDY.md](NETWORK_DESIGN_STUDY.md) includes these rules but no attacker; the tests of each
+implementation run whole encounters with the real policies. None of this is authentication or Sybil resistance.
 Small flood scenario: `scripts/abuse_flood.py`, results in
 `research/20261209-abuse-limits/RESULTS.md`.
 
-## v0.4 compact wire v2 (2026-12-07)
+## Encoded formats
 
-Opt-in, negotiated binary formats in `dropnet/wire.py` and `android/core/.../WireV2.kt`:
-DATA v2 (tag 0xD2, varint times/length, optional bounded raw DEFLATE), DNCS v2 summaries
-(4-byte tokens), inventory digest (0xC3) and 5-byte fragment header (0xF2). v1 formats, vectors,
-the `compact` policy and all campaign fixtures are unchanged; decoders dispatch on the first byte.
-Shared vectors: `tests/fixtures/wire_v2_vectors.txt`. Layout, collision math and measurements:
-`research/20261207-compact-wire/RESULTS.md`. Not measured on BLE hardware.
-
-### Wire v2 over GATT: negotiation (2026-12-08, Android only)
-
-Smallest safe mechanism, implemented in `android/core/.../GattLink.kt` (JVM-tested) and wired
-in `BleTransport.kt`. **Not verified on physical phones.**
-
-- A v2-capable GATT server adds characteristic `73ead004-…` (CAPS, read+write). Reading it
-  returns `CA <bitmap>` (bit0 = v1, bit1 = v2; unknown bits ignored).
-- The client, after connect, calls `requestMtu(517)` (3-s fallback to MTU 23), discovers,
-  reads CAPS and writes `CB <version>` (write-with-response) **before** subscribing to TX.
-  v2 is used only after the server confirms that write. The server accepts one SELECT per
-  link, before subscription.
-- Default is v1: a v0.4.0-demo server has no CAPS characteristic, a v0.4.0-demo client never
-  writes it, and malformed/unreadable CAPS falls back to v1. v1 links keep v1 frames,
-  20-byte `DF` fragments and the 13..20-byte server write check.
-- On v2 links: fragments `F2` sized `min(MTU-3, 512)` (20 bytes until a larger MTU is
-  reported); server writes accepted only in `6..min(MTU-3, 512)`; DATA `D2`; summaries `C2`.
-  After HELLO each side sends app kind 5 (DIGEST, frame `C3`). A receiver whose own inventory
-  digest under the peer's salt matches skips summaries and offers nothing; otherwise it sends
-  its v2 summaries. Each side sends app kind 6 (DONE, empty) after its last offer; when both
-  sides are done and no output/ACK is pending the link closes immediately (v1 links keep the
-  90-s contact limit). Digest collision is safe: the other side still sends summaries or
-  offers, and duplicates are acknowledged as such.
-
-## Wire v3 sealed messages (2026-12-09; unreleased, after v0.5.0-demo)
-
-Unaudited, not verified on phones. Full construction and non-protections:
-`docs/SECURITY_DESIGN.md`; reference codec `dropnet/sealed.py` (optional `cryptography`
->= 47 with HPKE; tested with 51.0.1); Kotlin `android/core/.../Sealed.kt`. The simulator
-campaign does not import it and its outputs are unchanged.
-
-- DATA v3: `0xD3 | H | hops u8 | enc32 || ct || tag16`,
-  `H = 0x03 | dst16 | created varint ms | ttl varint ms (1 ms..7 d) | hopLimit u8 (<=16)`.
-  The ID is not transmitted: it is the first 16 bytes of `SHA-256("DropNet/id/3" || H || body)`.
-- Inner `senderRoutingID16 | len u16be | UTF-8`, Ed25519 over
-  `"DropNet/sig/3" || H || recipientF || M`; padded to 128/256/464 bytes; text <= 382 bytes.
-- HPKE Base X25519/HKDF-SHA256/ChaCha20-Poly1305, `info = "DropNet/hpke/3" || H`.
-- Negotiated as CAPS bit 3; only on v3 links; relays: opaque, same quotas, dedup by id,
-  TTL/hop limits enforced as hard limits (header is authenticated, so never clamped).
-- Shared vectors `tests/fixtures/sealed_v3_vectors.txt` (identical Android copy): k2p is
-  sealed by Kotlin with a fixed test ephemeral key and opened by Python; p2k is sealed by
-  Python and opened by Kotlin. Regenerate with `scripts/gen_sealed_vectors.py`.
-- Shared `tests/fixtures/invalid_public_keys.txt` (identical Android copy): Ed25519 and X25519
-  public keys both implementations must reject (small order, mixed order, non-canonical, off
-  curve). Python checks Ed25519 with the pure-Python `dropnet/ed25519_check.py`.
-- `sealed.receive` mirrors Kotlin `SealedReceive` (dedup by verified sender and id).
-- Executed: `python3 -m unittest discover -s tests` (sealed tests skip without
-  `cryptography`; the key check runs without it) and the Kotlin JVM tests `:core:test`.
-  The Android instrumentation APK, including `RelaySelfTest`'s sealed path, runs on emulators in
-  the Android workflow: see its result. Nothing is verified on phones; the cryptography is unaudited.
+The simulator counts bytes with its own fixed header and does not import any codec used on the air.
+The devices use protocol 4: [../protocol/SPEC.md](../protocol/SPEC.md). The codecs of the formats
+that it replaced were here until 0.7.0-dev; format 2, its vectors and its measuring script are in the
+tag `v0.5.0-demo`.

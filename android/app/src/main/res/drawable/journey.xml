@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Three phones; an envelope goes from one to the next along the dashed way. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="200dp" android:height="92dp" android:viewportWidth="280" android:viewportHeight="128">
+    <path android:fillColor="@color/tint" android:pathData="M20,24 H52 A8,8 0 0 1 60,32 V104 A8,8 0 0 1 52,112 H20 A8,8 0 0 1 12,104 V32 A8,8 0 0 1 20,24 Z" />
+    <path android:fillColor="@color/tint" android:pathData="M124,8 H156 A8,8 0 0 1 164,16 V88 A8,8 0 0 1 156,96 H124 A8,8 0 0 1 116,88 V16 A8,8 0 0 1 124,8 Z" />
+    <path android:fillColor="@color/tint" android:pathData="M228,24 H260 A8,8 0 0 1 268,32 V104 A8,8 0 0 1 260,112 H228 A8,8 0 0 1 220,104 V32 A8,8 0 0 1 228,24 Z" />
+    <path android:strokeColor="@color/accent" android:strokeWidth="2.5" android:strokeLineCap="round"
+        android:pathData="M68,66 L72,64.4 M80,61.2 L84,59.6 M92,56.4 L96,54.8 M104,51.6 L108,50 M172,50 L176,51.6 M184,54.8 L188,56.4 M196,59.6 L200,61.2 M208,64.4 L212,66" />
+    <path android:strokeColor="@color/accent" android:strokeWidth="2.5" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:fillColor="@color/surface" android:pathData="M124,40 H156 V62 H124 Z M124,42 L140,53 L156,42" />
+    <path android:strokeColor="@color/accent" android:strokeWidth="2.5" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M26,60 H46 M26,68 H40 M236,69 L242,75 L253,62" />
+</vector>

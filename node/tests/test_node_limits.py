@@ -1,0 +1,288 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Limits across encounters, files and restarts."""
+import io
+import random
+import sqlite3
+import tempfile
+import unittest
+from dataclasses import replace
+from pathlib import Path
+from unittest.mock import patch
+
+from dropnet_node import envelope as e, frames as f
+from dropnet_node.api import AddResult, ContactState, LinkKind, Outcome
+from dropnet_node.encounter import digest
+from dropnet_node.node import ALWAYS_ON, PHONE, Node
+from dropnet_node.policy import HOUR, WINDOW
+from memory import fake_envelope
+from test_node import START, contents, exchange, load
+
+
+class LimitsTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.wall, self.elapsed = START * HOUR, 0
+        self.rng = random.Random(37)
+
+    def node(self, name='node', **kwargs):
+        node = Node(self.root / name, wall=lambda: self.wall, elapsed=lambda: self.elapsed,
+                    rng=random.Random(44), **kwargs)
+        self.addCleanup(node.close)
+        return node
+
+    def fake(self, expires=START + 72):
+        return fake_envelope(self.rng, bytes(16), expires)
+
+    def link(self, node, label='a', hour=START):
+        session = node.open(False, label, LinkKind.NETWORK)
+        session.start()
+        session.received(f.Hello(bytes(8), hour, 0, 0, digest(bytes(8), session.inventory())).encode())
+        return session
+
+    def test_idle_end_does_not_write(self):
+        n = self.node()
+        before = n._db.total_changes
+        with sqlite3.connect(self.root / 'node' / 'node.db') as reader:
+            version = reader.execute('PRAGMA data_version').fetchone()
+            for i in range(1000):
+                self.wall += 1
+                n.open(False, str(i), LinkKind.NETWORK).end()
+            self.assertEqual(before, n._db.total_changes)
+            self.assertEqual(version, reader.execute('PRAGMA data_version').fetchone())
+            self.assertEqual(1000, n.counters()['encounters_broken'])
+            self.assertEqual(0, n._store.scalar("SELECT n FROM counter WHERE name='encounters_broken'"))
+        reader.close()
+        n.close()
+        reopened = self.node()
+        self.assertEqual(1000, reopened.counters()['encounters_broken'])
+        self.assertEqual(self.wall, reopened._store.scalar('SELECT highest FROM meta'))
+
+    def test_only_completed_links_count_for_clock_and_stats_flush(self):
+        n = self.node()
+        before = n._db.total_changes
+        for label in ('a', 'b'):
+            self.link(n, label, START - 3).end()
+        self.assertFalse(n.overview().clock_suspect)
+        self.assertIsNone(n.overview().last_encounter)
+        for label in ('a', 'b'):
+            s = self.link(n, label, START - 3)
+            s.received(f.Done().encode())
+            s.end()
+        self.assertTrue(n.overview().clock_suspect)
+        self.assertEqual(self.wall, n.overview().last_encounter)
+        self.assertEqual(2, n.overview().encounters)
+        self.assertEqual(2, n.counters()['encounters_done'])
+        self.elapsed = 59_999
+        self.wall += self.elapsed
+        n.maintain()
+        self.assertEqual(before, n._db.total_changes)
+        self.elapsed += 1
+        n.maintain()
+        self.assertEqual(2, n._store.scalar('SELECT count(*) FROM met'))
+        self.assertTrue(n.overview().clock_suspect)
+        self.wall += 24 * HOUR
+        n.maintain()
+        self.assertEqual(0, n._store.scalar('SELECT count(*) FROM met'))
+        self.assertFalse(n.overview().clock_suspect)
+
+    def test_stats_flush_with_content_and_not_known_data(self):
+        n = self.node(carrier=True)
+        env = self.fake()
+        load(n, [env])
+        before = n._db.total_changes
+        self.link(n).end()
+        s = self.link(n)
+        s.received(f.Data(env).encode())
+        s.end()
+        self.assertEqual(before, n._db.total_changes)
+        load(n, [self.fake()])
+        self.assertEqual(2, n._store.scalar("SELECT n FROM counter WHERE name='encounters_broken'"))
+        self.assertEqual(1, n._store.scalar("SELECT n FROM counter WHERE name='envelopes_known'"))
+
+    def test_reserved_outgoing_links_and_transport_limits(self):
+        for limits, incoming, total in ((PHONE, 2, 3), (ALWAYS_ON, 12, 16)):
+            n = self.node(str(total), limits=limits)
+            for i in range(incoming):
+                s = n.open(False, str(i), LinkKind.BLUETOOTH)
+                self.assertEqual((10240, 90), (s.engine.limits.listed, s.engine.limits.total_seconds))
+            self.assertIsNone(n.open(False, 'more', LinkKind.NETWORK))
+            for i in range(total - incoming):
+                s = n.open(True, str(i), LinkKind.NETWORK)
+                self.assertEqual((100000, 300), (s.engine.limits.listed, s.engine.limits.total_seconds))
+            self.assertIsNone(n.open(True, 'extra', LinkKind.BLUETOOTH))
+
+    def test_reserved_room_is_also_per_neighbour(self):
+        n = self.node(limits=replace(PHONE, peer_tries=12))
+        a = n.open(False, 'a', LinkKind.NETWORK)
+        b = n.open(False, 'a', LinkKind.NETWORK)
+        self.assertEqual((8, 4), (a.remaining, b.remaining))
+        self.assertEqual(0, n.open(True, 'a', LinkKind.NETWORK).remaining)
+        a.end()
+        self.assertEqual(8, n.open(False, 'a', LinkKind.NETWORK).remaining)
+
+    def test_receipt_window_is_shared_and_one_frame_is_atomic(self):
+        n = self.node(limits=replace(PHONE, new_receipts=2))
+        old, one, two, three = [self.fake(h).receipt(bytes(16)) for h in (START, START + 1, START + 2, START + 3)]
+        s = self.link(n)
+        log = []
+        n._db.set_trace_callback(log.append)
+        s.received(f.Receipts((old, one, one, two, three)).encode())
+        n._db.set_trace_callback(None)
+        self.assertEqual(1, log.count('COMMIT'))
+        self.assertEqual(Outcome.MOVED, s.end())
+        self.assertEqual({one.id, two.id}, {r.id for r in contents(n)})
+        for elapsed, count in ((WINDOW - 1, 2), (WINDOW, 3)):
+            self.elapsed = elapsed
+            s = self.link(n, 'b')
+            s.received(f.Receipts((three,)).encode())
+            s.end()
+            self.assertEqual(count, n.counters()['receipts_learned'])
+        self.assertEqual(1, load(n, [self.fake().receipt(bytes(16))]).stored)
+
+    def test_receipt_window_is_preserved_on_failed_commit(self):
+        n = self.node()
+        n._db.executescript("""
+            CREATE TABLE failure(x INTEGER REFERENCES contact(id) DEFERRABLE INITIALLY DEFERRED);
+            CREATE TRIGGER fail AFTER INSERT ON receipt BEGIN INSERT INTO failure VALUES(-1); END;
+        """)
+        s = self.link(n)
+        s.received(f.Receipts(tuple(self.fake().receipt(bytes(16)) for _ in range(3))).encode())
+        self.assertEqual(Outcome.FAILED, s.end())
+        self.assertEqual(0, n.counters()['receipts_learned'])
+        self.assertEqual([], contents(n))
+        self.assertFalse(n._budget.receipts)
+
+    def test_receipts_must_still_be_live_when_sent(self):
+        a, b = self.node('a'), self.node('b')
+        load(a, [self.fake(START + 1).receipt(bytes(16))])
+        self.assertEqual((Outcome.MOVED, Outcome.MOVED), exchange(a, b)[1])
+        s = a.open(False, 'x', LinkKind.NETWORK)
+        s.start()
+        s.received(f.Hello(bytes(8), START, 0, 0, bytes(8)).encode())
+        s.received(f.Sketch((1,)).encode())
+        s.received(f.List(f.END, ()).encode())
+        self.assertTrue(any(raw[0] == 8 for raw in s.engine.outbox))
+        self.wall += HOUR
+        while raw := s.poll():
+            self.assertNotEqual(8, raw[0])
+        self.assertFalse(s.moved)
+
+    def test_remembered_and_refused_are_bounded(self):
+        n = self.node(limits=replace(PHONE, envelopes=2, remembered=1))
+        load(n, [self.fake(), self.fake()])
+        self.assertEqual(1, load(n, [self.fake()]).stored)
+        self.wall += 2 * HOUR
+        self.assertEqual(1, load(n, [self.fake()]).stored)
+        self.assertEqual(1, n._store.scalar('SELECT count(*) FROM remembered'))
+        other = self.node('tiny', limits=replace(PHONE, tries=2, envelopes=0))
+        envs = [self.fake() for _ in range(4)]
+        self.assertEqual(4, load(other, envs).refused)
+        self.assertEqual([x.id for x in envs[-2:]], list(other._refused))
+        self.assertEqual(1, other._store.scalar('SELECT batch FROM meta'))
+
+    def test_known_not_opened_again(self):
+        n = self.node()
+        env = self.fake()
+        load(n, [env])
+        with patch('dropnet_node.node.open_envelope', side_effect=AssertionError):
+            s = self.link(n)
+            s.received(f.Data(env).encode())
+            s.end()
+        self.assertFalse(n._budget.attempts)
+
+    def test_random_delay_and_equivalent_names(self):
+        a, b, c = self.node('a'), self.node('b'), self.node('c')
+        to_a = b.add_contact('Straße', a.me.code(), True)[1].id
+        to_c = b.add_contact('Else', c.me.code(), True)[1].id
+        self.assertEqual(AddResult.NAME_TAKEN, b.rename(to_c, ' STRASSE '))
+        self.assertEqual(AddResult.DUPLICATE_KEY, b.add_contact('Ｓtrasse', c.me.code(), True)[0])
+        b.remove_contact(to_c)
+        self.assertEqual(AddResult.KEY_CHANGED, b.add_contact('Ｓtrasse', c.me.code(), True)[0])
+        result, contact = b.add_contact('STRASSE', a.me.code(), True)
+        self.assertEqual((AddResult.UNCHANGED, ContactState.VERIFIED, to_a, 'Straße'),
+                         (result, contact.state, contact.id, contact.name))
+        a.send(a.add_contact('b', b.me.code(), True)[1].id, 'hello')
+        with patch('dropnet_node.node.secrets.randbelow', return_value=12345) as random_delay:
+            exchange(a, b)
+        random_delay.assert_called_once_with(3_000_001)
+        self.assertEqual(self.wall + 612345, b._store.scalar('SELECT release FROM due'))
+
+    def test_import_steps_and_resume(self):
+        n = self.node(carrier=True, limits=replace(PHONE, file_items=17))
+        items = [self.fake() for _ in range(37)]
+        data = f.write_file(items)
+        stream = io.BytesIO(data)
+        steps = n.import_steps(stream)
+        for i, totals in enumerate(((16, 0), (17, 15), (17, 20)), 1):
+            result = next(steps)
+            self.assertLessEqual(stream.tell(), 8 + 503 * 16 * i)
+            self.assertEqual(totals, (result.stored, result.refused))
+            self.assertFalse(n._db.in_transaction)
+        self.assertEqual([], list(steps))
+        for totals in ((17, 17, 3), (3, 34, 0)):
+            r = n.import_(io.BytesIO(data))
+            self.assertEqual(totals, (r.stored, r.known, r.refused))
+        self.assertEqual(37, len(contents(n)))
+
+    def test_import_scan_cap_and_export_order(self):
+        n = self.node(carrier=True)
+        stream = io.BytesIO(f.FILE_MAGIC + b'\x00\x01z' * 100_000 + f.write_file([self.fake()])[8:])
+        self.assertEqual(6250, len(list(n.import_steps(stream))))
+        self.assertEqual(300_008, stream.tell())
+        items = [self.fake() for _ in range(12)]
+        load(n, [self.fake().receipt(bytes(16)), *items])
+        first, second = contents(n), contents(n)
+        self.assertIsInstance(first[-1], e.Receipt)
+        self.assertEqual({x.id for x in items}, {x.id for x in first[:-1]})
+        self.assertNotEqual([x.id for x in first], [x.id for x in second])
+
+    def test_inventory_shared_until_store_or_clock_changes(self):
+        n = self.node()
+        env = self.fake(START + 1)
+        load(n, [env])
+        old = n._store.inventory(START)
+        self.assertIs(old, n._store.inventory(START))
+        self.assertEqual({}, n._store.inventory(START + 1))
+        self.assertEqual(e.ENVELOPE, n._store.inventory(START)[env.id][0])
+        load(n, [env.receipt(bytes(16))])
+        self.assertEqual(e.RECEIPT, n._store.inventory(START)[env.id][0])
+        self.assertEqual(e.ENVELOPE, old[env.id][0])
+
+    def test_delivery_memory_is_per_sender_and_survives_contact_removal(self):
+        n = self.node()
+        first, second = e.LocalIdentity.generate(), e.LocalIdentity.generate()
+        old = n.add_contact('one', first.public.code(), True)[1]
+        other = n.add_contact('two', second.public.code(), True)[1]
+        secret = e.new_secret()
+
+        def sealed(sender):
+            return e.seal(sender, n.me, 'text', self.wall, START + 10, secret,
+                          ext={1: sender.public.x + (START + 12).to_bytes(4, 'big')})
+
+        load(n, [sealed(first), sealed(second)])
+        self.assertEqual(2, n.overview().unread)
+        self.assertEqual(1, len(n.messages(other.id, 9)))
+        n.remove_contact(old.id)
+        n.close()
+        n = self.node()
+        new = n.add_contact('one', first.public.code(), True)[1]
+        self.assertEqual(1, load(n, [sealed(first)]).stored)
+        self.assertFalse(n.messages(new.id, 9))
+        self.assertIsNone(n._store.scalar('SELECT weekly FROM contact WHERE id=?', (new.id,)))
+        self.assertEqual(2, n._store.scalar('SELECT count(*) FROM due'))
+
+    def test_damaged_receipts_do_not_block_the_rest(self):
+        n = self.node()
+        one, two = [self.fake().receipt(bytes(16)) for _ in range(2)]
+        with n._db:
+            n._db.executemany('INSERT INTO due VALUES (?,?,?,?)',
+                              [(one.id, two.raw, one.expires, self.wall), (two.id, two.raw, two.expires, self.wall)])
+        n.maintain()
+        self.assertEqual([two.id], [r.id for r in contents(n)])
+        with n._db:
+            n._db.execute('UPDATE receipt SET raw=?', (one.raw,))
+        self.assertEqual([], contents(n))
+        self.assertEqual(2, n._store.scalar('SELECT damaged FROM meta'))
+        self.assertFalse(n._store.inventory(START))

@@ -1,5 +1,8 @@
 # Compact wire v2: measurements (2026-12-07)
 
+> Historical record. Protocol 4 replaced this format; the code, the vectors and the script named
+> below are in the tag `v0.5.0-demo`.
+
 Source: `simulator/scripts/measure_wire.py --sim --json research/20261207-compact-wire/measurements.json`
 (base commit 641681a plus this change). Every byte count below is an exact serialized length from
 `simulator/dropnet/wire.py`, which is byte-identical to `android/core` (shared vectors in

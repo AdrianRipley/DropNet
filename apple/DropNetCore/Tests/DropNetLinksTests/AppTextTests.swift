@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import Foundation
+import XCTest
+#if canImport(AppKit)
+import AppKit
+#endif
+
+/// The app cannot be built without a Mac, but its texts can be compared with their translations anywhere.
+final class AppTextTests: XCTestCase {
+    private let apple = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+
+    private struct Catalog: Decodable {
+        struct Entry: Decodable { var shouldTranslate: Bool?; var localizations: [String: Words]? }
+        struct Words: Decodable { var stringUnit: Unit?; var variations: Variations? }
+        struct Variations: Decodable { var plural: [String: Words] }
+        struct Unit: Decodable { var value: String }
+        var strings: [String: Entry]
+    }
+
+    private func catalog(_ name: String) throws -> Catalog {
+        try JSONDecoder().decode(Catalog.self, from: Data(contentsOf: apple.appending(path: "App/Resources/\(name).xcstrings")))
+    }
+
+    /// Without the files that show nothing: their words are for the test report, which is in English.
+    private func sources() throws -> [String] {
+        var texts: [String] = []
+        for folder in ["App/Sources", "App/LiveActivity"] {
+            let files = try XCTUnwrap(FileManager.default.enumerator(at: apple.appending(path: folder), includingPropertiesForKeys: nil))
+            for case let file as URL in files where file.pathExtension == "swift"
+                && !["FakeNode.swift", "BluetoothLinks.swift", "NetworkLinks.swift"].contains(file.lastPathComponent) {
+                texts.append(try String(contentsOf: file, encoding: .utf8))
+            }
+        }
+        XCTAssertGreaterThan(texts.count, 15)
+        return texts
+    }
+
+    /// The string literals of a file, with "%" in place of each value.
+    private func literals(_ source: String) -> [(before: String, text: String)] {
+        var found: [(String, String)] = []
+        for line in source.split(separator: "\n") where !line.drop(while: { $0 == " " }).hasPrefix("//") {
+            let line = Array(line)
+            var at = 0, before = ""
+            while at < line.count {
+                guard line[at] == "\"" else { before.append(line[at]); at += 1; continue }
+                var text = ""
+                at += 1
+                while at < line.count, line[at] != "\"" {
+                    guard line[at] == "\\", at + 1 < line.count else { text.append(line[at]); at += 1; continue }
+                    at += 2
+                    guard line[at - 1] == "(" else { continue }
+                    var depth = 1
+                    while at < line.count, depth > 0 {
+                        if line[at] == "(" { depth += 1 } else if line[at] == ")" { depth -= 1 }
+                        at += 1
+                    }
+                    text.append("%")
+                }
+                at += 1
+                found.append((before, text))
+                before = ""
+            }
+        }
+        return found
+    }
+
+    private func plain(_ key: String) -> String {
+        key.replacingOccurrences(of: "%lld", with: "%").replacingOccurrences(of: "%@", with: "%")
+    }
+
+    func testEveryTextOfTheAppIsTranslated() throws {
+        let keys = Set(try catalog("Localizable").strings.keys.map(plain))
+        var used: Set<String> = []
+        for (before, text) in try sources().flatMap(literals) {
+            if keys.contains(text) { used.insert(text); continue }
+            // The rest is not shown, or shown as it is.
+            let words = text.first.map { $0.isUppercase || $0.isNumber } == true || text.contains { $0.isLetter } && text.contains(" ")
+            let technical = text.hasPrefix("macOS %") || ["verbatim: ", "header = [", "Self.system, ", "log.add(", "reason: ", "forResource: ", "correctionLevel = ",
+                             ".lastPathComponent == ", "appending(path: ", "?? "].contains { before.hasSuffix($0) }
+            XCTAssertTrue(!words || technical, "not in the catalog: \(before)\"\(text)\"")
+        }
+        XCTAssertEqual(keys.subtracting(used), [], "no longer used")
+    }
+
+    func testTranslationsAreCompleteAndTakeTheSameValues() throws {
+        func values(_ text: String) -> [String] {
+            text.split(separator: "%").dropFirst().map { $0.hasPrefix("lld") ? "lld" : String($0.prefix(1)) }
+        }
+        for (key, entry) in try catalog("Localizable").strings where entry.shouldTranslate != false {
+            let italian = try XCTUnwrap(entry.localizations?["it"], key)
+            let texts = italian.stringUnit.map { [$0.value] } ?? italian.variations?.plural.values.compactMap(\.stringUnit?.value) ?? []
+            XCTAssertFalse(texts.isEmpty, key)
+            for text in texts {
+                XCTAssertFalse(text.isEmpty, key)
+                XCTAssertEqual(values("." + text), values("." + key), key)
+            }
+        }
+    }
+
+    func testPermissionsAreExplainedInBothLanguages() throws {
+        let project = try String(contentsOf: apple.appending(path: "project.yml"), encoding: .utf8)
+        let strings = try catalog("InfoPlist").strings
+        for permission in ["NSBluetoothAlwaysUsageDescription", "NSLocalNetworkUsageDescription", "NSCameraUsageDescription"] {
+            let words = try XCTUnwrap(strings[permission]?.localizations)
+            let english = try XCTUnwrap(words["en"]?.stringUnit?.value), italian = try XCTUnwrap(words["it"]?.stringUnit?.value)
+            XCTAssertTrue(project.contains("\(permission): \(english)\n"), permission)
+            XCTAssertNotEqual(english, italian)
+        }
+    }
+
+    /// Names of symbols of the system: written after a label, or chosen by a property. File names look the same.
+    private func symbols(_ source: String) -> Set<String> {
+        Set(literals(source).filter { before, text in
+            if before.hasSuffix("systemImage: ") || before.hasSuffix("systemName: ") { return true }
+            return text.contains(".") && !text.contains("dropnet") && !before.hasSuffix("appendingPathComponent(")
+                && !before.hasSuffix("appending(path: ") && text.allSatisfy { $0.isLowercase || $0.isNumber || $0 == "." }
+        }.map(\.text))
+    }
+
+    func testFileNamesAreNotSymbols() throws {
+        XCTAssertEqual(symbols(#"folder.appendingPathComponent("identity.txt"); Label("Off", systemImage: "circle"); return "lock.slash""#),
+                       ["circle", "lock.slash"])
+        let found = try sources().map(symbols).reduce(into: Set()) { $0.formUnion($1) }
+        XCTAssertTrue(found.isSuperset(of: ["checkmark.circle", "arrow.triangle.branch", "exclamationmark.shield", "person.2"]))
+        for name in found { XCTAssertFalse([".txt", ".sqlite", ".swift"].contains { name.hasSuffix($0) }, name) }
+    }
+
+    #if canImport(AppKit)
+    func testSymbolsExist() throws {
+        for name in try sources().map(symbols).reduce(into: Set(), { $0.formUnion($1) }) {
+            XCTAssertNotNil(NSImage(systemSymbolName: name, accessibilityDescription: nil), name)
+        }
+    }
+    #endif
+}

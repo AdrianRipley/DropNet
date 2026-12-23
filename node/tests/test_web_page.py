@@ -1,0 +1,170 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Rules of the static page that can be checked without a browser."""
+import json
+import re
+import unittest
+from pathlib import Path
+
+import dropnet_node.web
+from dropnet_node.api import AddResult, ContactState, LinkKind, MessageState, SendResult
+
+STATIC = Path(dropnet_node.web.__file__).parent / 'static'
+HTML, SCRIPT, STYLE = ((STATIC / name).read_text('utf-8') for name in ('index.html', 'app.js', 'style.css'))
+STRINGS = json.loads((STATIC / 'strings.json').read_text('utf-8'))
+LINK_STATES = ('off', 'on', 'scan_only', 'no_adapter', 'denied', 'unsupported', 'unavailable', 'failed')
+
+
+class Markup(unittest.TestCase):
+    def test_no_inline_code_or_outside_resources(self):
+        for script in re.findall(r'<script\b([^>]*)>(.*?)</script>', HTML, re.S):
+            self.assertIn('src="/', script[0])
+            self.assertEqual('', script[1].strip())
+        self.assertIsNone(re.search(r'<style\b|\sstyle=|\son[a-z]+=|javascript:', HTML))
+        self.assertIsNone(re.search(r'(src|href)="(?!/)', HTML))
+        self.assertNotIn('//', STYLE.replace('/*', '').replace('*/', ''))
+        self.assertNotIn('@import', STYLE)
+        self.assertEqual(['http://www.w3.org/2000/svg'], re.findall(r'https?://[^\'"`\s)]+', SCRIPT))
+
+    def test_texts_of_others_never_become_markup(self):
+        self.assertIsNone(re.search(r'innerHTML|outerHTML|insertAdjacent|document\.write|\beval\(|new Function|'
+                                    r'createContextualFragment|DOMParser|srcdoc', SCRIPT))
+
+    def test_the_ticket_leaves_the_address_bar_before_it_is_used(self):
+        start = SCRIPT[SCRIPT.index('async function start()'):]
+        self.assertLess(start.index('history.replaceState'), start.index('await login(hash)'))
+
+    def test_the_page_knows_nothing_of_the_secret_of_the_terminal(self):
+        self.assertNotIn('secret', SCRIPT + HTML)
+        self.assertIn('JSON.stringify({ ticket })', SCRIPT)
+
+    def test_a_refused_address_is_explained(self):
+        self.assertIn('if (!await login(hash)) { gate(true); return; }', SCRIPT)
+        self.assertIn("if (used) notice('gate', 'gate.title', 'gate.used', 'gate.usedWho')", SCRIPT)
+        for lang, other in (('it', 'un altro programma o un\'altra persona'), ('en', 'another program or another person')):
+            self.assertIn('dropnet open', STRINGS[lang]['gate.used'])
+            self.assertIn(other, STRINGS[lang]['gate.usedWho'])
+            self.assertIn(STRINGS[lang]['net.lock'], STRINGS[lang]['gate.usedWho'])
+        self.assertIn("act('lock', {})", SCRIPT)
+
+    def test_a_file_goes_as_it_is(self):
+        self.assertIn("'Content-Type': 'application/octet-stream' }, body }", SCRIPT)
+        self.assertIn("act('import', chosen)", SCRIPT)
+        self.assertIsNone(re.search(r'FileReader|readAsDataURL|arrayBuffer|btoa', SCRIPT))
+
+    def test_what_stays_out_of_an_import_is_said(self):
+        self.assertIn("answer.refused ? t('net.partial', answer) : ''", SCRIPT)
+        for lang, again in (('it', 'importa di nuovo lo stesso file'), ('en', 'import the same file again')):
+            self.assertIn('{refused}', STRINGS[lang]['net.partial'])
+            self.assertIn(again, STRINGS[lang]['net.partial'])
+            self.assertNotIn('{refused}', STRINGS[lang]['net.imported'])
+
+    def test_read_is_asked_only_for_what_is_shown(self):
+        self.assertEqual(1, SCRIPT.count("act('read'"))
+        self.assertIn('const asked = { contact: id, shown: limit, last: shown[shown.length - 1].id };', SCRIPT)
+        self.assertIn('if (!unread || further ||', SCRIPT)
+        self.assertIn('unreadOlder.hidden = !further', SCRIPT)
+
+    def test_a_name_that_exists_is_asked_about(self):
+        self.assertIn("if (answer.result === 'same_name')", SCRIPT)
+        self.assertIn("confirm('same.title', 'same.text', 'same.yes', () => { yes = true; add(answer.contact); }", SCRIPT)
+        self.assertNotIn('code.value.trim()', SCRIPT)  # the node alone decides what may surround a code
+        self.assertIn('`add.${answer.result}`));', SCRIPT)  # a name that is taken is said as such
+
+    def test_a_contact_is_confirmed_explicitly(self):
+        self.assertIn("class: 'primary', disabled: true", SCRIPT)
+        self.assertIn('button.disabled = !check.checked', SCRIPT)
+        self.assertIn("act('verify', { contact: id, key: shownCode })", SCRIPT)
+
+    def test_arrivals_are_announced(self):
+        self.assertRegex(HTML, r'aria-live="polite"')
+        self.assertIn("say(t('app.newFrom'", SCRIPT)
+
+
+class Words(unittest.TestCase):
+    def test_both_languages_say_the_same_things(self):
+        self.assertEqual(set(STRINGS['it']), set(STRINGS['en']))
+        for key, english in STRINGS['en'].items():
+            italian = STRINGS['it'][key]
+            self.assertTrue(english.strip() and italian.strip(), key)
+            self.assertEqual(sorted(re.findall(r'\{\w+\}', english)), sorted(re.findall(r'\{\w+\}', italian)), key)
+
+    def test_every_answer_and_state_has_words(self):
+        wanted = [f'{prefix}.{value.value}' for prefix, values in (
+            ('add', AddResult), ('send', SendResult), ('state', MessageState), ('contact', ContactState),
+            ('link', LinkKind)) for value in values]
+        wanted += [f'link.{state}' for state in LINK_STATES]
+        wanted += [f'chat.days.{days}' for days in (1, 3, 7)]
+        wanted += [f'nav.{name}' for name in ('chats', 'contacts', 'network')]
+        wanted += re.findall(r"""\bt\('([\w.]+)'""", SCRIPT)
+        wanted += re.findall(r"""'((?:net|chat|detail|gate|stopped|banner|same)\.\w+)'""", SCRIPT)
+        for key in wanted:
+            self.assertIn(key, STRINGS['en'])
+
+    def test_italian_does_not_assign_a_gender_to_who_reads(self):
+        for key, value in STRINGS['it'].items():
+            self.assertIsNone(re.search(r'\b(benvenut[oa]|sei (pront|sicur|stat|conness|registrat|collegat)[oa])\b',
+                                        value, re.I), key)
+
+    def test_the_limits_of_a_test_version_are_said_at_the_start(self):
+        self.assertIn('emergenze', STRINGS['it']['intro.not'])
+        self.assertIn('emergencies', STRINGS['en']['intro.not'])
+
+    def test_the_common_words_of_all_versions(self):
+        """The table of docs/ARCHITECTURE.md, section 7."""
+        delivered = ("È arrivato sul dispositivo dell'altra persona. Non vuol dire che sia stato letto.",
+                     'It reached the other person\'s device. That does not mean it has been read.')
+        cancelled = ('Chiede ai dispositivi che lo trasportano di scartarlo. Può essere già arrivato.',
+                     'Asks the devices that carry it to discard it. It may have arrived already.')
+        clock = ("Alcuni dispositivi vicini hanno un'ora diversa. Se quella di questo dispositivo è giusta, non "
+                 'cambiare nulla.',
+                 'Some devices nearby have a different time. If the time of this device is right, change nothing.')
+        names = {'nav.chats': ('Conversazioni', 'Chats'), 'contact.pending': ('Da verificare', 'To be verified'),
+                 'contact.key_changed': ('Codice cambiato', 'Code changed'),
+                 'chat.cancel': ("Annulla l'invio", 'Cancel sending'),
+                 'net.receiptsTitle': ('Conferme di consegna', 'Delivery confirmations'),
+                 'net.import': ('Importa un file', 'Import a file'), 'net.export': ('Esporta un file', 'Export a file'),
+                 'banner.clock': clock, 'chat.cancelText': cancelled}
+        for at, lang in enumerate(('it', 'en')):
+            words = STRINGS[lang]
+            for key, value in names.items():
+                self.assertEqual(value[at], words[key], key)
+            legend = words['chat.legend'].lower()
+            self.assertIn(delivered[at].lower(), legend)
+            self.assertIn(cancelled[at].lower(), legend)
+            self.assertIn(('Incontri', 'Encounters')[at], words['net.encounters'])
+            # Delivered never means opened, and the clock warning never blames this computer.
+            for key in ('chat.legend', 'net.receiptsText', 'state.delivered'):
+                self.assertIsNone(re.search(r'apert|opened', words[key]), key)
+            self.assertIsNone(re.search(r'sbagliat|wrong|controlla|check', words['banner.clock'], re.I))
+
+
+def luminance(colour):
+    channels = [int(colour[at:at + 2], 16) / 255 for at in (1, 3, 5)]
+    r, g, b = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+class Colours(unittest.TestCase):
+    PAIRS = (('text', 'bg'), ('text', 'surface'), ('text', 'mine'), ('muted', 'bg'), ('muted', 'surface'),
+             ('muted', 'mine'), ('accent', 'bg'), ('accent', 'surface'), ('on-accent', 'accent'),
+             ('danger', 'bg'), ('danger', 'surface'), ('danger', 'mine'), ('good', 'bg'), ('good', 'surface'),
+             ('on-warn', 'warn'), ('bg', 'text'))
+
+    def test_contrast_in_both_themes(self):
+        blocks = re.findall(r':root\s*\{(.*?)\}', STYLE, re.S)
+        self.assertEqual(2, len(blocks))
+        light, dark = (dict(re.findall(r'--([\w-]+):\s*(#[0-9a-f]{6});', block)) for block in blocks)
+        self.assertEqual(set(light), set(dark))
+        for theme in (light, dark):
+            for front, back in self.PAIRS:
+                high, low = sorted((luminance(theme[front]), luminance(theme[back])), reverse=True)
+                self.assertGreaterEqual((high + 0.05) / (low + 0.05), 4.5, (front, back, theme[front], theme[back]))
+
+    def test_narrow_and_still(self):
+        self.assertIn('prefers-color-scheme: dark', STYLE)
+        self.assertIn('width=device-width', HTML)
+        self.assertIsNone(re.search(r'\banimation\b|\btransition\b|@keyframes', STYLE))
+
+
+if __name__ == '__main__':
+    unittest.main()

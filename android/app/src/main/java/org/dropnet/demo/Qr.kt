@@ -8,8 +8,9 @@ import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 
-/** Renders a contact code as a QR bitmap (ZXing core encoder only; scanning is not implemented). */
+/** Draws a contact code as a QR code. */
 object Qr {
+    /** A square of [size] pixels; every module has the same whole number of pixels. */
     fun bitmap(text: String, size: Int): Bitmap {
         val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size,
             mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M, EncodeHintType.MARGIN to 2))

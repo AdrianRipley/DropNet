@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <color name="ground">#F6F8F9</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="ink">#14232B</color>
+    <color name="ink_soft">#4A5C66</color>
+    <color name="line">#D3DDE2</color>
+    <color name="outline">#6B7F8A</color>
+    <color name="accent">#0B5C7A</color>
+    <color name="on_accent">#FFFFFF</color>
+    <color name="tint">#D8EAF2</color>
+    <color name="on_tint">#0A3D52</color>
+    <color name="mine">#CDE6F1</color>
+    <color name="theirs">#E8EDF0</color>
+    <color name="danger">#A8201A</color>
+    <color name="on_danger">#FFFFFF</color>
+    <color name="warning">#FFF0CF</color>
+    <color name="on_warning">#4A3300</color>
+    <color name="disabled">#DCE3E7</color>
+    <color name="on_disabled">#5E6E77</color>
+    <color name="ripple">#330B5C7A</color>
+    <bool name="light">true</bool>
+</resources>

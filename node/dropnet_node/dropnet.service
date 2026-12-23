@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Written by `dropnet service install`, which fills in what is between two @.
+[Unit]
+Description=DropNet, encrypted messages from device to device
+
+[Service]
+ExecStart=@COMMAND@
+Restart=on-failure
+RestartSec=30
+# 3: this folder is in use, damaged or of somebody else. Trying again would not help.
+RestartPreventExitStatus=3
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+TasksMax=64
+MemoryMax=512M
+LimitNOFILE=512
+
+# Of the home folder the program sees only its data and itself. This part needs namespaces, which some
+# systems do not allow to the services of a user: it is left out if a trial with it fails.
+PrivateUsers=yes
+ProtectSystem=strict
+ProtectHome=tmpfs
+BindPaths=@FOLDER@
+BindReadOnlyPaths=@PROGRAM@
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=default.target

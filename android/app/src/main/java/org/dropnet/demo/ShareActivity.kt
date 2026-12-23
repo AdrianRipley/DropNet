@@ -1,36 +1,36 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package org.dropnet.demo
 
-import android.app.Activity
+import android.content.ContentResolver
 import android.content.Intent
-import android.os.Bundle
-import android.widget.Toast
+import android.net.Uri
+import android.os.Build
 
-/**
- * ACTION_SEND text/plain target. It only validates the shared text and hands it to
- * MainActivity, which pre-fills the composer; the user still selects a verified contact
- * and taps save. Nothing is stored or transmitted from here.
- */
-class ShareActivity : Activity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        val text = if (intent?.action == Intent.ACTION_SEND) intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() else null
-        when {
-            text.isNullOrBlank() -> toast("Nessun testo da condividere")
-            text.toByteArray(Charsets.UTF_8).size > MAX_TEXT_BYTES ->
-                toast("Testo troppo lungo: massimo $MAX_TEXT_BYTES byte UTF-8. Non importato.")
-            else -> {
-                toast("Scegli un contatto verificato per cifrare e salvare il testo.")
-                startActivity(Intent(this, MainActivity::class.java).putExtra(EXTRA_SHARED_TEXT, text))
-            }
-        }
+/** Receives a text or a .dropnet file from another app; the user still chooses what happens with it. */
+class ShareActivity : ScreenActivity() {
+    override fun first(intent: Intent): List<Screen> {
+        val file = file(intent)
+        val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.take(MAX_TEXT)
+        return listOf(when {
+            file != null -> make(Place.IMPORT, ImportScreen.args(file))
+            !text.isNullOrBlank() -> make(Place.PICK, PickScreen.args(text))
+            else -> make(Place.IMPORT)
+        })
+    }
+
+    /** Only files that another app offers: a path could point to the private files of this app. */
+    private fun file(intent: Intent): Uri? {
+        @Suppress("DEPRECATION") // The typed variant exists only from Android 13.
+        val uri = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            else intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
+        return uri?.takeIf { it.scheme == ContentResolver.SCHEME_CONTENT }
+    }
+
+    override fun showChat(contact: Long) {
+        startActivity(MainActivity.chat(this, contact).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         finish()
     }
 
-    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-
-    companion object {
-        const val EXTRA_SHARED_TEXT = "org.dropnet.demo.SHARED_TEXT"
-        const val MAX_TEXT_BYTES = org.dropnet.core.Sealed.MAX_TEXT_BYTES
-    }
+    /** Far more than a message holds, so that the user can still choose what to keep. */
+    private companion object { const val MAX_TEXT = 4000 }
 }

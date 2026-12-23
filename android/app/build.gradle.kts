@@ -9,8 +9,8 @@ android {
         applicationId = "org.dropnet.demo"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.6.0-dev"
+        versionCode = 4
+        versionName = "0.7.0-dev"
         testInstrumentationRunner = "org.dropnet.demo.SelfTestInstrumentation"
     }
     compileOptions {
@@ -27,6 +27,6 @@ android {
 }
 dependencies {
     implementation(project(":core"))
-    // QR encoder only (no camera, no AndroidX). Apache-2.0.
+    // QR codes, writing and reading. Apache-2.0.
     implementation("com.google.zxing:core:3.5.4")
 }

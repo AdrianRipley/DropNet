@@ -1,0 +1,123 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Makes DropNet.xcodeproj and App/Info.plist with XcodeGen; see README.md. Neither is kept in the repository.
+name: DropNet
+
+options:
+  bundleIdPrefix: org.dropnet
+  developmentLanguage: en
+  createIntermediateGroups: true
+  deploymentTarget:
+    iOS: "17.0"
+    macOS: "14.0"
+
+settings:
+  base:
+    MARKETING_VERSION: 0.7.0
+    CURRENT_PROJECT_VERSION: 4
+    SWIFT_VERSION: "5.0"
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+    ENABLE_HARDENED_RUNTIME: YES
+
+packages:
+  DropNetCore:
+    path: DropNetCore
+
+targets:
+  DropNet:
+    type: application
+    supportedDestinations: [iOS, macOS]
+    sources:
+      - App/Sources
+      - App/Resources
+      - path: ../LICENSE
+        buildPhase: resources
+    dependencies:
+      - package: DropNetCore
+        product: DropNetCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.dropnet.app
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: Apple Development
+        # Without an Apple account the Mac app is signed only for the computer that builds it.
+        "CODE_SIGN_IDENTITY[sdk=macosx*]": "-"
+        "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": App/DropNet-macOS.entitlements
+        "LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]": ["$(inherited)", "@executable_path/../Frameworks"]
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: DropNet
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleLocalizations: [en, it]
+        LSApplicationCategoryType: public.app-category.social-networking
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        # The texts in both languages are in App/Resources/InfoPlist.xcstrings.
+        NSBluetoothAlwaysUsageDescription: DropNet finds nearby devices with Bluetooth and exchanges locked messages with them.
+        NSLocalNetworkUsageDescription: DropNet exchanges locked messages with devices on the same local network. It does not use the Internet.
+        NSCameraUsageDescription: The camera scans the code of a contact. No image is kept.
+        NSBonjourServices: [_dropnet._tcp]
+        UIBackgroundModes: [bluetooth-central, bluetooth-peripheral]
+        # False means "no encryption that needs export documents". DropNet encrypts messages, but only with CryptoKit,
+        # which is part of the system, and Apple exempts apps limited to the encryption of the system. Decide again if
+        # the app ever brings its own encryption, and before publishing in the App Store.
+        ITSAppUsesNonExemptEncryption: false
+        CFBundleURLTypes:
+          - CFBundleURLName: org.dropnet.code
+            CFBundleTypeRole: Viewer
+            CFBundleURLSchemes: [dropnet]
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: org.dropnet.bundle
+            UTTypeDescription: DropNet messages
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [dropnet]
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: DropNet messages
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Owner
+            LSItemContentTypes: [org.dropnet.bundle]
+        # Files are read where they are: no copies are left in the app.
+        LSSupportsOpeningDocumentsInPlace: true
+
+  DropNetUITests:
+    type: bundle.ui-testing
+    supportedDestinations: [iOS, macOS]
+    sources: [App/UITests]
+    dependencies:
+      - target: DropNet
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.dropnet.app.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        "CODE_SIGN_IDENTITY[sdk=macosx*]": "-"
+        "LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]": ["$(inherited)", "@executable_path/../Frameworks", "@loader_path/../Frameworks"]
+
+schemes:
+  DropNet:
+    build:
+      targets:
+        DropNet: all
+        DropNetUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets: [DropNetUITests]
+    archive:
+      config: Release

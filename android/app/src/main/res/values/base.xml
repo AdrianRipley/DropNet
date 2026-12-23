@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <style name="Base" parent="@android:style/Theme.Material.Light.NoActionBar" />
+    <style name="BaseQuestion" parent="@android:style/Theme.Material.Light.Dialog.Alert" />
+    <!-- Android 8.0 cannot draw dark buttons on a light navigation bar. -->
+    <color name="navigation_bar">#000000</color>
+</resources>

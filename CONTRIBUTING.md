@@ -10,11 +10,15 @@ Read the [manifesto](MANIFESTO.md) and [roadmap](ROADMAP.md). Open an issue desc
 the problem, who encounters it, possible alternatives and a way to compare them.
 Technical criticism and suggestions to reuse existing projects are welcome.
 
-Useful contributions include physical Android/BLE experiments, independent Python
-reproduction, protocol comparisons, threat-model review, interface proposals and
-documentation. Start with [TESTING.md](TESTING.md) for a bounded task and report
-format. The Android implementation exists; successful phone-to-phone behavior
-still needs evidence.
+Useful contributions include experiments on real Android, Apple and computer
+devices, review of the protocol and threat model, independent reproduction of the
+checks, interface proposals and documentation. Start with [TESTING.md](TESTING.md)
+for a bounded task and report format. The implementations exist; behaviour between
+real devices still needs evidence.
+
+A change of behaviour must keep [protocol/SPEC.md](protocol/SPEC.md), the shared
+[vectors](protocol/vectors/README.md) and all implementations in agreement;
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) says how a node is built.
 
 ## Propose changes
 
@@ -25,7 +29,7 @@ what you tested from what remains hypothetical.
 Do not silently change units, expiry rules, traffic limits, message selection,
 loss assumptions or delivery criteria. Preserve original experimental inputs and
 outputs. Implementation contributions must include reproducible validation instructions
-and relevant regression tests. Run the commands in README.md before proposing a release.
+and relevant regression tests. Run the commands in [README.md](README.md) before proposing a release.
 
 ## Report an experiment
 
@@ -33,7 +37,7 @@ Record the exact version, devices or runtime, steps, expected outcome and observ
 result. Use synthetic messages. Remove personal paths, identifiers and private
 content from diagnostic material before posting it.
 
-Receipt by an intermediate relay does not demonstrate delivery to the recipient.
+A neighbour taking a message does not demonstrate delivery to the recipient.
 Simulation outcomes do not establish radio range, battery life or real-world safety.
 
 ## Collaboration

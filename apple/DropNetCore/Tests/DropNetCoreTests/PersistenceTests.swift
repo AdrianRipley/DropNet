@@ -1,0 +1,221 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import XCTest
+@testable import DropNetCore
+
+final class PersistenceTests: XCTestCase {
+    let time = Time()
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    override func tearDown() { try? FileManager.default.removeItem(at:file) }
+
+    func testNoWritesForEmptyLinksAndFlushOnClose() throws {
+        try Data().write(to:file)
+        do {
+            let node = try time.node(path:file.path)
+            let observer = try Database(file.path)
+            let version = try observer.count("PRAGMA data_version",key:"data_version")
+            let changes = node.db.totalChanges
+            for i in 0..<1000 {
+                time.ms += 1
+                let session = try XCTUnwrap(node.open(initiator:false,neighbour:String(i),link:.network))
+                session.start()
+                XCTAssertEqual(session.end(),.failed)
+            }
+            XCTAssertEqual(try node.counters()["encounters_broken"],1000)
+            XCTAssertEqual(try node.overview().encounters,0)
+            XCTAssertEqual(node.db.totalChanges,changes)
+            XCTAssertEqual(try observer.count("PRAGMA data_version",key:"data_version"),version)
+        }
+        let reopened = try time.node(path:file.path)
+        XCTAssertEqual(try reopened.counters()["encounters_broken"],1000)
+        XCTAssertEqual(try reopened.db.count("SELECT value n FROM meta WHERE name='clock'"),time.ms)
+    }
+
+    func testStatisticsContentMinuteAndSkew() throws {
+        let n = try time.node(), other = Time()
+        other.ms += 2*hourMS
+        let peer = try other.node()
+        for via in ["a","b"] {
+            let i = try XCTUnwrap(peer.open(initiator:true,neighbour:via,link:.bluetooth))
+            let r = try XCTUnwrap(n.open(initiator:false,neighbour:via,link:.bluetooth))
+            i.start()
+            r.start()
+            r.received(try XCTUnwrap(i.poll()))
+            XCTAssertEqual(r.end(),.failed)
+            _ = i.end()
+        }
+        XCTAssertFalse(try n.overview().clockSuspect)
+        XCTAssertNil(try n.overview().lastEncounter)
+        try meet(peer,n,via:"a")
+        try meet(peer,n,via:"b")
+        XCTAssertTrue(try n.overview().clockSuspect)
+        XCTAssertEqual(try n.overview().lastEncounter,time.ms)
+        XCTAssertEqual(try n.overview().encounters,2)
+        time.mono = 59999
+        _ = try n.maintain()
+        XCTAssertEqual(try n.db.count("SELECT count(*) n FROM meeting"),0)
+        time.mono += 1
+        _ = try n.maintain()
+        XCTAssertEqual(try n.db.count("SELECT count(*) n FROM meeting"),2)
+        try meet(peer,n,via:"c")
+        _ = try n.maintain()
+        XCTAssertEqual(try n.db.count("SELECT count(*) n FROM meeting"),2)
+        _ = try n.importFile(writeFile([pseudo(1).0]))
+        XCTAssertEqual(try n.db.count("SELECT count(*) n FROM meeting"),3)
+        XCTAssertEqual(try n.db.count("SELECT value n FROM counter WHERE name='encounters_done'"),3)
+        time.ms += 24*hourMS
+        XCTAssertFalse(try n.overview().clockSuspect)
+        var stats = Statistics()
+        for i in 0..<20000 { stats.record(Meeting(via:String(i),time:1,skew:false)) }
+        XCTAssertLessThanOrEqual(stats.meetings.count,16384)
+    }
+
+    func testDamagedRowsDoNotStopTheNode() throws {
+        let n = try time.node(LocalIdentity()), source = try time.node(LocalIdentity())
+        let peer = try source.add(n)
+        _ = try n.add(source)
+        let items = try (1...4).map { try pseudo(Int64($0)).0 }
+        _ = try n.importFile(writeFile(items))
+        try n.db.run("UPDATE inventory SET raw=?,opening=0 WHERE id=?", [items[1].raw,items[0].id])
+        try n.db.run("UPDATE inventory SET expires=expires+1 WHERE id=?", [items[1].id])
+        try n.db.run("UPDATE inventory SET tag=100 WHERE id=?", [items[2].id])
+        try n.db.run("UPDATE inventory SET raw=? WHERE id=?", [Data([0]),items[3].id])
+        XCTAssertNil(try n.lookup(items[1].id))
+        _ = try n.maintain()
+        XCTAssertNil(try n.lookup(items[0].id))
+        XCTAssertEqual(try n.inventory(time.ms/hourMS).count,1)
+        XCTAssertEqual(try n.export().1,0)
+        XCTAssertEqual(try n.overview().bytes,0)
+        XCTAssertEqual(try source.send(contact:peer,text:"still here",days:1),.saved)
+        try meet(source,n)
+        XCTAssertEqual(try n.chats().first?.last.text,"still here")
+        try n.db.run("UPDATE due SET raw=?,release=0", [Data([0])])
+        _ = try n.maintain()
+        XCTAssertEqual(try n.db.count("SELECT count(*) n FROM due"),0)
+    }
+
+    func testRefusalAndWriteFailureOnRestart() throws {
+        let owner = try LocalIdentity(), vault = Vault(), a = try time.node(LocalIdentity())
+        do {
+            let b = try time.node(owner,path:file.path,vault:vault)
+            _ = try b.add(a)
+            let peer = try a.add(b)
+            XCTAssertEqual(try a.send(contact:peer,text:"readable",days:1),.saved)
+            try b.db.run("CREATE TRIGGER broken BEFORE INSERT ON inventory BEGIN SELECT RAISE(ABORT,'full'); END")
+            let log = try meet(a,b)
+            XCTAssertEqual(log.first { $0.first == 7 }?.last,0)
+            XCTAssertEqual(b.refused.count,1)
+            XCTAssertEqual(try b.chats().first?.last.text,"readable")
+            XCTAssertEqual(try b.export().1,0)
+            try b.db.run("DROP TRIGGER broken")
+            try b.db.run("CREATE TRIGGER full BEFORE INSERT ON inventory BEGIN SELECT RAISE(ABORT,'full'); END")
+            try b.db.run("UPDATE due SET release=0")
+        }
+        let reopened = try time.node(owner,path:file.path,vault:vault)
+        XCTAssertEqual(try reopened.maintain(),time.ms+60000)
+        XCTAssertEqual(try reopened.chats().first?.last.text,"readable")
+        XCTAssertEqual(try reopened.db.count("SELECT count(*) n FROM due"),1)
+        try reopened.db.run("DROP TRIGGER full")
+        _ = try reopened.maintain()
+        XCTAssertEqual(try reopened.export().1,1)
+    }
+
+    func testRealSQLiteFullDoesNotAcknowledgeAWrite() throws {
+        let n = try time.node(LocalIdentity())
+        try n.db.run("PRAGMA max_page_count=1")
+        var pending: [Arrival] = []
+        var refused: Item?
+        for i in 1...200 {
+            let item = try pseudo(Int64(i)).0
+            let status = n.accept(item,via:"v",file:true,pending:&pending)
+            if status == 0 { refused = item; break }
+            XCTAssertEqual(status,1)
+        }
+        let item = try XCTUnwrap(refused)
+        XCTAssertEqual(pending.last?.item.id,item.id)
+        XCTAssertNil(try n.lookup(item.id))
+        XCTAssertFalse(n.db.inTransaction)
+        XCTAssertThrowsError(try n.db.run("CREATE TABLE overflow(data BLOB)")) { error in
+            guard case StoreError.sqlite(13) = error else { return XCTFail("expected SQLITE_FULL") }
+        }
+        try n.db.run("PRAGMA max_page_count=10000")
+        XCTAssertEqual(n.accept(item,via:"v",file:true,pending:&pending),1)
+    }
+
+    func testMigrationRetainsLegacyDeliveryIds() throws {
+        let key = try pseudo(1).0.id
+        do {
+            let db = try Database(file.path)
+            try db.run("DROP TABLE delivered")
+            try db.run("DROP INDEX relayed")
+            try db.run("DROP INDEX oldest")
+            try db.run("CREATE TABLE delivered (id BLOB PRIMARY KEY, until INTEGER NOT NULL)")
+            try db.run("INSERT INTO delivered VALUES(?,?)",[key,494096])
+            try db.run("PRAGMA user_version=1")
+        }
+        let n = try time.node(path:file.path)
+        XCTAssertEqual(try n.db.count("PRAGMA user_version",key:"user_version"),2)
+        XCTAssertEqual(try n.db.count("SELECT count(*) n FROM delivered WHERE id=? AND sender IS NULL",[key]),1)
+    }
+
+    func testRollbackClockAndSecureDeletion() throws {
+        let a = try time.node(LocalIdentity(),path:file.path), b = try time.node(LocalIdentity())
+        XCTAssertEqual(try a.db.count("PRAGMA secure_delete",key:"secure_delete"),1)
+        try a.db.run("PRAGMA journal_mode=WAL")
+        let peer = try a.add(b)
+        let body = "something not to leave in the log"
+        XCTAssertEqual(try a.send(contact:peer,text:body,days:7),.saved)
+        let id = try XCTUnwrap(a.chats().first?.last.id)
+        XCTAssertTrue(try a.cancel(message:id))
+        XCTAssertTrue(try a.delete(message:id))
+        let wal = URL(fileURLWithPath:file.path+"-wal")
+        XCTAssertEqual(try Data(contentsOf:wal).count,0)
+        XCTAssertEqual(try a.send(contact:peer,text:body,days:7),.saved)
+        time.ms -= 200*hourMS
+        try a.removeContact(peer)
+        XCTAssertEqual(try Data(contentsOf:wal).count,0)
+        XCTAssertNil(try Data(contentsOf:file).range(of:Data(body.utf8)))
+        XCTAssertEqual(try a.db.count("SELECT count(*) n FROM inventory WHERE tag=212"),0)
+        XCTAssertEqual(try a.export().1,0)
+        time.ms += 200*hourMS
+        XCTAssertEqual(try a.export().1,2)
+    }
+
+    func testWeeklyDeletionNeedsTwoRealObservations() throws {
+        let vault = Vault(), n = try time.node(LocalIdentity(),vault:vault)
+        let first = try XCTUnwrap(vault.values.keys.first)
+        time.ms += 528*hourMS
+        _ = try n.maintain()
+        time.ms -= hourMS
+        _ = try n.maintain() // logical clock is still ahead by one hour
+        time.ms += 2*hourMS
+        _ = try n.maintain()
+        XCTAssertNotNil(vault.values[first])
+        time.ms += hourMS
+        _ = try n.maintain()
+        XCTAssertNil(vault.values[first])
+    }
+
+    func testWeeklyAfterFutureJumpsAndBadVault() throws {
+        let vault = Vault(), node = try time.node(LocalIdentity(),vault:vault), a = try time.node(LocalIdentity())
+        let peer = try a.add(node)
+        _ = try node.add(a)
+        let hour = time.ms/hourMS
+        let weekly = try node.weekly(hour)
+        for i in 1...10 { _ = try node.weekly(hour+Int64(i*700)) }
+        XCTAssertEqual(try node.weekly(hour),weekly)
+        try a.db.run("UPDATE contact SET weekly=? WHERE id=?", [weekly,peer])
+        XCTAssertEqual(try a.send(contact:peer,text:"weekly",days:1),.saved)
+        try meet(a,node)
+        XCTAssertEqual(try node.chats().first?.last.text,"weekly")
+        let ahead = try node.weekly(hour+7000)
+        try a.db.run("UPDATE contact SET weekly=? WHERE id=?", [ahead,peer])
+        time.ms += 1000
+        XCTAssertEqual(try a.send(contact:peer,text:"ahead",days:1),.saved)
+        try meet(a,node)
+        XCTAssertEqual(try node.chats().first?.last.text,"ahead")
+        let name = try XCTUnwrap(node.db.rows("SELECT name FROM weekly ORDER BY last LIMIT 1").first?.string("name"))
+        vault.values[name] = Data([0])
+        XCTAssertThrowsError(try node.consider([Arrival(item:pseudo(1).0,time:time.ms)],time:time.ms))
+        XCTAssertThrowsError(try node.maintain())
+    }
+}

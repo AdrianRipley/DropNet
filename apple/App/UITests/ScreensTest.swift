@@ -1,0 +1,231 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import XCTest
+#if os(iOS)
+import UIKit
+#endif
+
+/// Opens every screen with invented content and keeps a picture of each. Elements are found by identifier, so the same
+/// steps work in both languages, with tabs (iPhone) and with a sidebar (iPad, Mac).
+@MainActor
+final class ScreensTest: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUp() async throws { continueAfterFailure = false }
+
+    func testEnglish() throws { try everyScreen("en") }
+    func testItalian() throws { try everyScreen("it") }
+
+    #if os(iOS)
+    func testDark() throws {
+        XCUIDevice.shared.appearance = .dark
+        defer { XCUIDevice.shared.appearance = .light }
+        try everyScreen("en", name: "dark")
+    }
+
+    func testLargeText() throws {
+        try everyScreen("it", name: "large", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
+    }
+    #endif
+
+    func testFirstStart() throws {
+        start("it", ["-first-start"])
+        XCTAssertTrue(app.buttons["start"].waitForExistence(timeout: 20))
+        picture("first-it")
+        press(find("notNow"))
+        // Nobody has asked to take part, so nothing does.
+        go(to: "network", tab: 2)
+        XCTAssertFalse(isOn(find("participate")))
+        picture("first-network")
+
+        // Somebody new, from the code to the first message.
+        go(to: "contacts", tab: 1)
+        press(app.buttons["addContact"].firstMatch)
+        give(code: "dropnet:1:4UMp2bziLommwALk8fE_2RY4ZXtONQBtkGEupXgwcne4wSK066D-QB3HT0cqZGVqKyQQp2pMzOb5FGEAvafNFQ",
+             name: "Bruno")
+        press(button("Apri il contatto"))
+        press(button("Verifica"))
+        let number = any("safetyNumber")
+        XCTAssertTrue(number.waitForExistence(timeout: 10))
+        XCTAssertTrue(number.label.contains("ZRKG"), number.label)
+        press(find("verify"))
+        press(button("Sì, verifica questo contatto"))
+        XCTAssertTrue(any("verify").waitForNonExistence(timeout: 10))
+        picture("first-verified")
+        press(app.buttons["close"].firstMatch)
+        let message = field("message")
+        press(message)
+        message.typeText("Ciao")
+        press(app.buttons["send"])
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Ciao'"))
+            .firstMatch.waitForExistence(timeout: 10))
+        picture("first-message")
+    }
+
+    private func give(code: String, name: String) {
+        let place = field("code")
+        press(place)
+        place.typeText(code)
+        press(find("goOn"))
+        let title = field("name")
+        press(title)
+        title.typeText(name)
+        press(find("add"))
+    }
+
+    /// For questions of the system, whose buttons have no identifier.
+    private func button(_ label: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch }
+
+    private func everyScreen(_ language: String, name: String? = nil, _ more: [String] = []) throws {
+        let name = name ?? language
+        start(language, more)
+
+        XCTAssertTrue(any("chat1").waitForExistence(timeout: 20))
+        picture("\(name)-1-chats")
+        press(any("chat1"))
+        let message = field("message")
+        XCTAssertTrue(message.waitForExistence(timeout: 10))
+        picture("\(name)-2-conversation")
+        press(message)
+        message.typeText("On my way")
+        press(app.buttons["send"])
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'On my way'"))
+            .firstMatch.waitForExistence(timeout: 10))
+        picture("\(name)-3-sent")
+
+        // Nothing can be written to a contact who is not verified.
+        back()
+        press(any("chat2"))
+        XCTAssertTrue(message.waitForNonExistence(timeout: 10))
+        picture("\(name)-4-not-verified")
+
+        back()
+        go(to: "contacts", tab: 1)
+        XCTAssertTrue(find("myCode").exists)
+        picture("\(name)-5-contacts")
+        press(find("myCode"))
+        XCTAssertTrue(any("safetyNumber").waitForExistence(timeout: 10))
+        picture("\(name)-6-my-code")
+        back()
+        press(find("contact2"))
+        XCTAssertTrue(find("verify").exists)
+        picture("\(name)-7-contact")
+        back()
+
+        press(app.buttons["addContact"].firstMatch)
+        XCTAssertTrue(field("code").waitForExistence(timeout: 10))
+        picture("\(name)-8-add")
+        give(code: "dropnet:1:wrong", name: "Test")
+        XCTAssertTrue(any("invalidCode").waitForExistence(timeout: 10))
+        picture("\(name)-9-wrong-code")
+        press(app.buttons["close"].firstMatch)
+
+        go(to: "network", tab: 2)
+        XCTAssertTrue(isOn(find("participate")))
+        picture("\(name)-10-network")
+        try audit(name)
+        press(find("report"))
+        picture("\(name)-11-report")
+        back()
+        press(find("licences"))
+        picture("\(name)-12-licences")
+        back()
+        // Asks before erasing.
+        press(find("erase"))
+        picture("\(name)-13-erase")
+    }
+
+    // MARK: Steps
+
+    private func start(_ language: String, _ more: [String]) {
+        app = XCUIApplication()
+        app.launchArguments = ["-invented-node", "-AppleLanguages", "(\(language))", "-AppleLocale", language == "it" ? "it_IT" : "en_GB"] + more
+        #if os(iOS)
+        XCUIDevice.shared.orientation = UIDevice.current.userInterfaceIdiom == .pad ? .landscapeLeft : .portrait
+        #endif
+        app.launch()
+    }
+
+    private func any(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
+
+    /// The system can see a text field of more lines as a text view.
+    private func field(_ id: String) -> XCUIElement {
+        let long = app.textViews[id].firstMatch, short = app.textFields[id].firstMatch
+        for _ in 0..<20 where !short.exists {
+            if long.waitForExistence(timeout: 0.5) { return long }
+        }
+        return short
+    }
+
+    /// Lists make their lower rows only when they are scrolled into view.
+    private func find(_ id: String) -> XCUIElement {
+        let element = any(id)
+        if element.waitForExistence(timeout: 5), element.isHittable { return element }
+        for _ in 0..<12 {
+            #if os(iOS)
+            app.swipeUp(velocity: .slow)
+            #else
+            app.windows.firstMatch.scroll(byDeltaX: 0, deltaY: -200)
+            #endif
+            if element.exists, element.isHittable { return element }
+        }
+        XCTFail("\(id) is not on this screen")
+        return element
+    }
+
+    private func press(_ element: XCUIElement) {
+        XCTAssertTrue(element.waitForExistence(timeout: 10), "\(element)")
+        #if os(iOS)
+        element.tap()
+        #else
+        element.click()
+        #endif
+    }
+
+    private func go(to place: String, tab: Int) {
+        press(app.tabBars.firstMatch.exists ? app.tabBars.buttons.element(boundBy: tab) : any(place))
+    }
+
+    /// With a sidebar the conversations have no button to go back.
+    private func back() {
+        #if os(iOS)
+        let named = app.navigationBars.buttons["BackButton"].firstMatch
+        if named.exists { named.tap() } else if app.tabBars.firstMatch.exists {
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+        }
+        #else
+        let button = app.toolbars.buttons.matching(NSPredicate(format: "label IN {'Back', 'Indietro'}")).firstMatch
+        if button.exists, button.isEnabled { button.click() }
+        #endif
+    }
+
+    private func isOn(_ element: XCUIElement) -> Bool {
+        let value = element.value
+        return (value as? String) == "1" || (value as? Int) == 1
+    }
+
+    private func picture(_ name: String) {
+        #if os(iOS)
+        let system = UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
+        #else
+        let system = "mac"
+        #endif
+        keep(XCTAttachment(screenshot: app.windows.firstMatch.screenshot()), "\(system)-\(name)")
+    }
+
+    /// What the system says about contrast, sizes and labels is kept to be read. It does not fail the test, because it
+    /// also complains about the parts of the system.
+    private func audit(_ name: String) throws {
+        var notes: [String] = []
+        try app.performAccessibilityAudit { issue in
+            notes.append("\(issue.compactDescription): \(issue.element?.debugDescription.prefix(200) ?? "")")
+            return true
+        }
+        keep(XCTAttachment(string: notes.joined(separator: "\n\n")), "accessibility-\(name)")
+    }
+
+    private func keep(_ attachment: XCTAttachment, _ name: String) {
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}

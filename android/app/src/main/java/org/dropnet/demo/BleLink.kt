@@ -1,0 +1,217 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+@file:Suppress("MissingPermission", "DEPRECATION")
+package org.dropnet.demo
+
+import android.bluetooth.*
+import android.content.Context
+import android.os.Handler
+import android.os.SystemClock
+import org.dropnet.core.*
+import java.util.UUID
+
+internal val SERVICE = UUID.fromString("f7486779-3a15-4e24-a4ff-52b0ba141fac")
+internal val RX = UUID.fromString("f748677a-3a15-4e24-a4ff-52b0ba141fac")
+internal val TX = UUID.fromString("f748677b-3a15-4e24-a4ff-52b0ba141fac")
+internal val CCC = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+
+/** Serialized on the node thread, including all callbacks from the platform. */
+internal class BleLink(
+    val device: BluetoothDevice,
+    val central: Boolean,
+    private val worker: Handler,
+    private val node: NodeApi,
+    private val label: String,
+    private val notifyPeer: (ByteArray) -> Boolean,
+    private val requestClose: (BleLink) -> Unit,
+    private val finished: (BleLink, Session.Outcome, String) -> Unit,
+) {
+    private val started = SystemClock.elapsedRealtime()
+    private var gatt: BluetoothGatt? = null
+    private var rx: BluetoothGattCharacteristic? = null
+    private var discovering = false
+    private var mtu = 23
+    private var session: Session? = null
+    private val codec = GattFrames()
+    private val sender = GattSender(codec)
+    private var closing = false
+    private var closed = false
+    private var sent = 0
+    private var received = 0
+    private var bytes = 0
+    private val setupTimeout = Runnable { close() }
+    private val timeout = Runnable { if (closed) disconnect() else close() }
+    private val ticker = Runnable { tick() }
+
+    init { worker.postDelayed(setupTimeout, 15_000) }
+
+    fun connect(context: Context) {
+        gatt = runCatching { device.connectGatt(context, false, client, BluetoothDevice.TRANSPORT_LE) }.getOrNull()
+        if (gatt == null) close()
+    }
+
+    fun mtuChanged(value: Int) { mtu = value.coerceIn(23, 517) }
+
+    private fun ready() = session != null && !closed
+
+    fun activate() = safely {
+        if (ready()) return@safely
+        worker.removeCallbacks(setupTimeout)
+        worker.removeCallbacks(timeout)
+        session = node.open(central, label, LinkKind.BLUETOOTH) ?: return@safely close()
+        priority(true)
+        worker.postDelayed(ticker, 1000)
+        session!!.start()
+        drain()
+    }
+
+    private fun tick(): Unit = safely {
+        if (closing) return@safely
+        if (session?.closed == null) session?.tick()
+        drain()
+        if (!closed) worker.postDelayed(ticker, 1000)
+    }
+
+    fun receive(value: ByteArray, respond: (Boolean) -> Unit = {}) = safely {
+        if (closing) return@safely respond(false)
+        val frame = try {
+            require(ready())
+            codec.accept(value)
+        } catch (_: IllegalArgumentException) {
+            respond(false)
+            // A close notification can race the response to the last write.
+            closing = true
+            if (sender.pending == null) close()
+            return@safely
+        }
+        respond(true)
+        bytes += value.size
+        if (frame != null && session?.closed == null) {
+            received++
+            session!!.received(frame)
+            drain()
+        }
+    }
+
+    private fun drain() {
+        sender.drain(session ?: return, mtu, ::send, ::close)
+    }
+
+    private fun send(value: ByteArray) {
+        val accepted = if (central) {
+            val characteristic = checkNotNull(rx)
+            characteristic.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+            characteristic.value = value
+            gatt?.writeCharacteristic(characteristic) == true
+        } else notifyPeer(value)
+        if (!accepted) close() else worker.postDelayed(timeout, 10_000)
+    }
+
+    fun sent(status: Int) = safely {
+        if (status != BluetoothGatt.GATT_SUCCESS) return@safely close()
+        worker.removeCallbacks(timeout)
+        val value = sender.confirm()
+        bytes += value.size
+        if (value[0] < 0) sent++
+        if (closing) close() else drain()
+    }
+
+    private fun priority(high: Boolean) {
+        runCatching { gatt?.requestConnectionPriority(if (high) BluetoothGatt.CONNECTION_PRIORITY_HIGH
+            else BluetoothGatt.CONNECTION_PRIORITY_BALANCED) }
+    }
+
+    private fun close() {
+        if (closed) return
+        if (central) return lost()
+        closing = true
+        worker.removeCallbacks(setupTimeout)
+        worker.removeCallbacks(timeout)
+        worker.removeCallbacks(ticker)
+        requestClose(this)
+    }
+
+    private fun disconnect() {
+        worker.removeCallbacks(timeout)
+        runCatching { gatt?.disconnect() }
+        runCatching { gatt?.close() }
+        gatt = null
+    }
+
+    // Stop using the node synchronously, even if a final write response is outstanding.
+    fun stop() {
+        if (!central) close()
+        lost(waitForWrite = central && sender.pending != null)
+    }
+
+    fun lost(waitForWrite: Boolean = false) {
+        if (closed) return
+        closed = true
+        worker.removeCallbacks(setupTimeout)
+        worker.removeCallbacks(ticker)
+        if (session != null) priority(false)
+        if (!waitForWrite) disconnect()
+        val outcome = runCatching { session?.end() }.getOrNull() ?: Session.Outcome.FAILED
+        val role = if (central) "central" else "peripheral"
+        val duration = SystemClock.elapsedRealtime() - started
+        finished(this, outcome, "ble $role mtu=$mtu sent=$sent received=$received bytes=$bytes ms=$duration $outcome")
+    }
+
+    private inline fun safely(block: () -> Unit) {
+        if (!closed) try { block() } catch (_: Exception) { close() }
+    }
+
+    private fun post(block: () -> Unit) { worker.post { safely(block) } }
+
+    private fun discover() {
+        if (discovering) return
+        discovering = true
+        check(gatt?.discoverServices() == true)
+        worker.postDelayed(timeout, 10_000)
+    }
+
+    private val client = object : BluetoothGattCallback() {
+        override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) = post {
+            if (status != BluetoothGatt.GATT_SUCCESS || newState == BluetoothProfile.STATE_DISCONNECTED) close()
+            else if (newState == BluetoothProfile.STATE_CONNECTED) {
+                if (gatt.requestMtu(517)) worker.postDelayed({ safely { discover() } }, 3000)
+                else discover()
+            }
+        }
+
+        override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) = post {
+            if (status == BluetoothGatt.GATT_SUCCESS) mtuChanged(mtu)
+            discover()
+        }
+
+        override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) = post {
+            check(status == BluetoothGatt.GATT_SUCCESS)
+            val service = checkNotNull(gatt.getService(SERVICE))
+            rx = checkNotNull(service.getCharacteristic(RX))
+            val tx = checkNotNull(service.getCharacteristic(TX))
+            val descriptor = checkNotNull(tx.getDescriptor(CCC))
+            check(gatt.setCharacteristicNotification(tx, true))
+            descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+            check(gatt.writeDescriptor(descriptor))
+            worker.removeCallbacks(timeout)
+            worker.postDelayed(timeout, 10_000)
+        }
+
+        override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) = post {
+            check(descriptor.uuid == CCC && status == BluetoothGatt.GATT_SUCCESS)
+            activate()
+        }
+
+        override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+            worker.post { if (closed) disconnect() else sent(status) }
+        }
+
+        override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
+            onCharacteristicChanged(gatt, characteristic, characteristic.value ?: return)
+        }
+
+        override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) {
+            val copy = value.copyOf()
+            post { if (characteristic.uuid == TX) receive(copy) }
+        }
+    }
+}

@@ -1,0 +1,252 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package org.dropnet.demo
+
+import android.accessibilityservice.AccessibilityService
+import android.app.Activity
+import android.app.Application
+import android.app.UiAutomation
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Rect
+import android.os.Bundle
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.view.WindowInsets
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeReader
+import java.io.File
+
+/** Uses the screens as a screen reader does: it finds things by their words and taps them through accessibility. */
+class ScreenDriver(val test: SelfTestInstrumentation) {
+    val context = test.targetContext
+    private val phone: UiAutomation = test.uiAutomation
+    private val activities = ArrayList<Activity>()
+
+    /** Pictures are saved only if this folder exists: `run-as org.dropnet.demo mkdir files/shots`. */
+    private val pictures = File(context.filesDir, "shots")
+
+    init {
+        (context.applicationContext as Application).registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityCreated(activity: Activity, state: Bundle?) { activities += activity }
+            override fun onActivityDestroyed(activity: Activity) { activities -= activity }
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
+        })
+    }
+
+    /** Activities follow the language chosen for this app; the context of the application may still have the phone's. */
+    val speaking: android.content.Context get() = activities.lastOrNull() ?: context
+
+    fun words(id: Int, vararg values: Any): String = speaking.getString(id, *values)
+
+    fun open(intent: Intent = Intent(context, MainActivity::class.java)) {
+        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        until("something is open") { activities.isNotEmpty() }
+    }
+
+    fun closeAll() {
+        test.runOnMainSync { activities.toList().forEach { it.finishAndRemoveTask() } }
+        until("the activities are closed") { activities.isEmpty() }
+    }
+
+    fun until(what: String, seconds: Int = 10, condition: () -> Boolean) {
+        val end = SystemClock.uptimeMillis() + seconds * 1000L
+        while (true) {
+            if (runCatching(condition).getOrDefault(false)) return
+            check(SystemClock.uptimeMillis() < end) { "Waited in vain: $what. On the screen:\n${all().mapNotNull { label(it) }.joinToString("\n") { "  $it" }}" }
+            SystemClock.sleep(50)
+        }
+    }
+
+    // Finding
+
+    private fun all(): List<AccessibilityNodeInfo> {
+        val found = ArrayList<AccessibilityNodeInfo>()
+        fun walk(node: AccessibilityNodeInfo?) {
+            node ?: return
+            found += node
+            for (i in 0 until node.childCount) walk(node.getChild(i))
+        }
+        walk(phone.rootInActiveWindow)
+        return found
+    }
+
+    private fun label(node: AccessibilityNodeInfo) = (node.contentDescription ?: node.text)?.toString()
+
+    private fun matches(node: AccessibilityNodeInfo, words: String) =
+        listOf(node.text, node.contentDescription).any { it != null && (it.toString() == words || it.startsWith(words + "\n")) }
+
+    fun find(words: String) = all().firstOrNull { matches(it, words) }
+    fun finds(part: String) = all().any { it.text?.contains(part) == true || it.contentDescription?.contains(part) == true }
+
+    fun top(part: String): Int? = all().firstOrNull { it.text?.contains(part) == true }?.let { node -> Rect().also(node::getBoundsInScreen).top }
+
+    fun see(id: Int, vararg values: Any) = seeText(words(id, *values))
+    fun seeText(words: String) = until("see \"$words\"") { find(words) != null }
+    fun seePart(part: String) = until("see part \"$part\"") { finds(part) }
+    /** Like [seeText] for something that may be further down. */
+    fun reach(words: String) = until("reach \"$words\"") { find(words) != null || run { scroll(); false } }
+    fun gone(id: Int) = words(id).let { until("\"$it\" is gone") { all().isNotEmpty() && find(it) == null } }
+    fun enabled(id: Int): Boolean = find(words(id))?.isEnabled == true
+    fun checked(id: Int): Boolean = find(words(id))?.isChecked == true
+
+    // Doing
+
+    fun tap(id: Int, vararg values: Any) = tapText(words(id, *values))
+    fun tapText(words: String) = until("tap \"$words\"") {
+        var node = find(words)
+        while (node != null && !node.isClickable) node = node.parent
+        node != null && node.isEnabled && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+    }
+
+    /** For rows that say more than the words looked for. */
+    fun tapPart(part: String): Boolean {
+        var node = all().firstOrNull { it.contentDescription?.contains(part) == true || it.text?.contains(part) == true }
+        while (node != null && !node.isClickable) node = node.parent
+        return node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+    }
+
+    fun field(): AccessibilityNodeInfo? = all().firstOrNull { it.className == EditText::class.java.name }
+    fun written(): String = field()?.takeIf { !it.isShowingHintText }?.text?.toString().orEmpty()
+    fun type(text: String) = until("type into the field") {
+        field()?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,
+            Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }) == true
+    }
+
+    /**
+     * Opens the keyboard on the field, also when a hardware one is attached as on the emulator, and gives back the
+     * height of the screen that it leaves free; null where the keyboard covers everything with its own editor.
+     */
+    fun keyboard(check: (Int?) -> Unit) {
+        val setting = "show_ime_with_hard_keyboard"
+        val before = shell("settings get secure $setting").trim()
+        shell("settings put secure $setting 1")
+        try {
+            until("the keyboard is open", 20) {
+                keyboardOpen() || run { field()?.performAction(AccessibilityNodeInfo.ACTION_CLICK); SystemClock.sleep(500); keyboardOpen() }
+            }
+            settle()
+            check(if (keyboardIsWhole()) null else picture().height - keyboardHeight())
+            back()
+            until("the keyboard is closed") { !keyboardOpen() }
+        } finally {
+            shell(if (before == "null") "settings delete secure $setting" else "settings put secure $setting $before")
+        }
+    }
+
+    private fun keyboardOpen() = keyboardHeight() > 0 || keyboardIsWhole()
+    private fun keyboardIsWhole() = activities.last().getSystemService(InputMethodManager::class.java).isFullscreenMode
+    private fun keyboardHeight(): Int = activities.last().window.decorView.rootWindowInsets.getInsets(WindowInsets.Type.ime()).bottom
+
+    private fun shell(command: String) =
+        ParcelFileDescriptor.AutoCloseInputStream(phone.executeShellCommand(command)).use { it.readBytes().decodeToString() }
+
+    fun area(part: String): Rect? = all().firstOrNull { it.text?.contains(part) == true && it.isVisibleToUser }?.let { node -> Rect().also(node::getBoundsInScreen) }
+
+    fun scroll(forward: Boolean = true): Boolean {
+        val action = if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        val moved = all().firstOrNull { it.isScrollable }?.performAction(action) == true
+        settle()
+        if (moved) still()
+        return moved
+    }
+
+    /** Waits for the end of a scroll, which goes on for some frames after the action. */
+    private fun still() {
+        fun places() = all().map { node -> label(node) to Rect().also(node::getBoundsInScreen) }
+        var before = places()
+        repeat(20) {
+            SystemClock.sleep(80)
+            val now = places()
+            if (now == before) return
+            before = now
+        }
+    }
+
+    fun back() { phone.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK); settle() }
+
+    /** Leaves the app and comes back as from the list of recent apps. */
+    fun awayAndBack() {
+        phone.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+        until("the app is in the background") { phone.rootInActiveWindow?.packageName != context.packageName }
+        open()
+        until("the app is back") { phone.rootInActiveWindow?.packageName == context.packageName }
+    }
+
+    /** Turns the phone and back, which makes every activity again twice. */
+    fun turned(check: () -> Unit) {
+        val upright = context.resources.configuration.orientation
+        val rotation = @Suppress("DEPRECATION") (context.getSystemService(android.view.WindowManager::class.java).defaultDisplay.rotation)
+        val first = activities.lastOrNull()
+        phone.setRotation(if (rotation == UiAutomation.ROTATION_FREEZE_0) UiAutomation.ROTATION_FREEZE_90 else UiAutomation.ROTATION_FREEZE_0)
+        until("the phone is turned from $upright") { activities.lastOrNull().let { it != null && it !== first } }
+        settle()
+        check()
+        val second = activities.lastOrNull()
+        phone.setRotation(rotation)
+        until("the phone is turned back") { activities.lastOrNull().let { it != null && it !== second } }
+        settle()
+        check()
+    }
+
+    fun settle() = runCatching { phone.waitForIdle(150, 3000) }.let { }
+
+    // Looking
+
+    fun picture(): Bitmap = phone.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false)
+
+    fun codeOnScreen(): String {
+        val picture = picture()
+        val pixels = IntArray(picture.width * picture.height)
+        picture.getPixels(pixels, 0, picture.width, 0, 0, picture.width, picture.height)
+        return QRCodeReader().decode(BinaryBitmap(HybridBinarizer(RGBLuminanceSource(picture.width, picture.height, pixels)))).text
+    }
+
+    /** Checks what can be tapped and keeps a picture for a human eye. */
+    fun look(name: String) {
+        settle()
+        reachable(name)
+        until("something is drawn") { drawn(picture()) }
+        keep(name)
+    }
+
+    /** More than the plain ground between the bars of the system, which are there also before the first drawing. */
+    private fun drawn(picture: Bitmap): Boolean {
+        val colours = HashSet<Int>()
+        for (y in picture.height / 8 until picture.height * 7 / 8 step 5) for (x in 0 until picture.width step 5) colours += picture.getPixel(x, y)
+        return colours.size > 8
+    }
+
+    fun keep(name: String) {
+        if (pictures.isDirectory) File(pictures, "$name.png").outputStream().use { picture().compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** All the failures: the instrumentation shows only the beginning of a long message. */
+    fun keepText(name: String, text: String) { if (pictures.isDirectory) File(pictures, name).writeText(text) }
+
+    /** Everything that can be tapped has a name and is at least 48 dp large, unless it is partly scrolled away. */
+    private fun reachable(where: String) {
+        val least = 48 * context.resources.displayMetrics.density - 1
+        val window = Rect().also { phone.rootInActiveWindow?.getBoundsInScreen(it) ?: return }
+        for (node in all()) {
+            if (!node.isClickable || !node.isVisibleToUser || node.packageName != context.packageName) continue
+            fun named(part: AccessibilityNodeInfo): Boolean = !label(part).isNullOrBlank() || part.hintText != null ||
+                (0 until part.childCount).any { i -> part.getChild(i)?.let(::named) == true }
+            check(named(node)) { "$where: ${node.className} without a name" }
+            val area = Rect().also(node::getBoundsInScreen)
+            val limit = Rect(window)
+            var above = node.parent
+            while (above != null) { if (above.isScrollable) { Rect().also(above::getBoundsInScreen).let(limit::intersect) }; above = above.parent }
+            val whole = area.top > limit.top && area.bottom < limit.bottom
+            if (whole) check(area.height() >= least && area.width() >= least) { "$where: \"${label(node)}\" is only $area" }
+        }
+    }
+}
