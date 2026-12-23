@@ -19,7 +19,7 @@ import java.util.concurrent.FutureTask
 /** Main-thread facade. Node, SQLite, events and all BLE callbacks share the worker looper. */
 class Participation private constructor(
     private val context: Application,
-    private val create: (Db, LocalIdentity?, KeyVault) -> NodeApi,
+    private var create: (Db, LocalIdentity?, KeyVault) -> NodeApi,
 ) : Host {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Handler(HandlerThread("DropNet").apply { start() }.looper)
@@ -362,9 +362,14 @@ class Participation private constructor(
     companion object {
         private var instance: Participation? = null
         internal fun current() = instance
-        internal fun of(context: Context, create: (Db, LocalIdentity?, KeyVault) -> NodeApi = { db, identity, vault ->
-            Node(db, identity, vault, System::currentTimeMillis, SystemClock::elapsedRealtime)
-        }): Participation = instance ?: Participation(context.applicationContext as Application, create).also { instance = it }
+        internal fun of(context: Context): Participation =
+            instance ?: Participation(context.applicationContext as Application) { db, identity, vault ->
+                Node(db, identity, vault, System::currentTimeMillis, SystemClock::elapsedRealtime)
+            }.also { instance = it }
+
+        /** For the checks: the next node is made by [create], also when the system has started the app before them. */
+        internal fun of(context: Context, create: (Db, LocalIdentity?, KeyVault) -> NodeApi) =
+            of(context).also { it.create = create }
     }
 }
 

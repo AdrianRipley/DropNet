@@ -201,6 +201,8 @@ object PlatformCheck {
         }
         var missing = emptyList<String>()
         test.runOnMainSync {
+            // Just after an installation the system may tell the app that the phone has started, before this check begins.
+            BootReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
             host = Participation.of(app) { _, _, _ -> node }
             missing = host.missingPermissions()
         }

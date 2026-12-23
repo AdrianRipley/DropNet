@@ -2,6 +2,7 @@
 package org.dropnet.demo
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.Application
 import android.app.UiAutomation
@@ -32,6 +33,8 @@ class ScreenDriver(val test: SelfTestInstrumentation) {
     private val pictures = File(context.filesDir, "shots")
 
     init {
+        // Without this, Android 8 does not say which window is in front after a dialog has been closed.
+        phone.serviceInfo = phone.serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
         (context.applicationContext as Application).registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: Activity, state: Bundle?) { activities += activity }
             override fun onActivityDestroyed(activity: Activity) { activities -= activity }
@@ -55,7 +58,7 @@ class ScreenDriver(val test: SelfTestInstrumentation) {
 
     fun closeAll() {
         test.runOnMainSync { activities.toList().forEach { it.finishAndRemoveTask() } }
-        until("the activities are closed") { activities.isEmpty() }
+        until("the activities are closed", 25) { activities.isEmpty() } // the system may wait 10 seconds
     }
 
     fun until(what: String, seconds: Int = 10, condition: () -> Boolean) {
@@ -172,8 +175,19 @@ class ScreenDriver(val test: SelfTestInstrumentation) {
         }
     }
 
-    /** The app may do it a little later: look for what comes next before opening something else. */
-    fun back() { phone.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK); settle() }
+    /**
+     * One step back. A slow phone may lose it, or use it to close the keyboard: if nothing has changed after a while it is sent again.
+     * The app may do it a little later: look for what comes next before opening something else.
+     */
+    fun back() {
+        fun shown() = all().mapNotNull { label(it) }
+        val before = shown()
+        repeat(3) {
+            phone.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            settle()
+            repeat(30) { if (shown() != before) return; SystemClock.sleep(100) }
+        }
+    }
 
     fun away() = phone.rootInActiveWindow.let { it != null && it.packageName != context.packageName }
 
@@ -242,6 +256,8 @@ class ScreenDriver(val test: SelfTestInstrumentation) {
     /** Checks what can be tapped and keeps a picture for a human eye. */
     fun look(name: String) {
         settle()
+        // What is still being laid out may give an incomplete tree: only what stays wrong counts.
+        repeat(10) { if (runCatching { reachable(name) }.isFailure) SystemClock.sleep(200) }
         reachable(name)
         until("something is drawn") { drawn(picture()) }
         keep(name)
@@ -267,9 +283,11 @@ class ScreenDriver(val test: SelfTestInstrumentation) {
         val window = Rect().also { phone.rootInActiveWindow?.getBoundsInScreen(it) ?: return }
         for (node in all()) {
             if (!node.isClickable || !node.isVisibleToUser || node.packageName != context.packageName) continue
+            // Android 10 calls the frame of a heading clickable. It is not enabled, and a screen reader is told to skip it.
+            if (!node.isEnabled && !node.isImportantForAccessibility) continue
             fun named(part: AccessibilityNodeInfo): Boolean = !label(part).isNullOrBlank() || part.hintText != null ||
                 (0 until part.childCount).any { i -> part.getChild(i)?.let(::named) == true }
-            check(named(node)) { "$where: ${node.className} without a name" }
+            check(named(node)) { "$where: ${node.className} without a name at ${Rect().also(node::getBoundsInScreen)}" }
             val area = Rect().also(node::getBoundsInScreen)
             val limit = Rect(window)
             var above = node.parent

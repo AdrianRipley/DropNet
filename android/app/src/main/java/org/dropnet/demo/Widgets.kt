@@ -56,6 +56,13 @@ class WideList(context: Context) : ListView(context) {
         setSelector(R.drawable.pressable)
         setHeaderDividersEnabled(false)
     }
+
+    /** What is inside keeps its words. The frame itself has none, and Android 10 would present it as a row without a name. */
+    override fun addHeaderView(v: View, data: Any?, isSelectable: Boolean) {
+        v.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        super.addHeaderView(v, data, isSelectable)
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         limitWidth(widthMeasureSpec, 0)
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
