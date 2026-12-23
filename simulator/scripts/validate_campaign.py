@@ -23,6 +23,11 @@ sys.path.insert(0, str(ROOT))
 from dropnet import Contact, Message, Simulator, Store
 
 
+def require(condition, detail="campaign validation failed"):
+    if not condition:
+        raise ValueError(detail)
+
+
 def load(path):
     return json.loads(path.read_text(encoding='utf-8'))
 
@@ -38,23 +43,23 @@ def key(row):
 
 def close(actual, expected):
     if expected is None:
-        assert actual is None, (actual, expected)
+        require(actual is None, (actual, expected))
     else:
-        assert math.isclose(actual, expected, rel_tol=1e-11, abs_tol=1e-10), (actual, expected)
+        require(math.isclose(actual, expected, rel_tol=1e-11, abs_tol=1e-10), (actual, expected))
 
 
 def check_interval(saved, values):
     if not values:
-        assert saved is None
+        require(saved is None)
         return
     n = len(values)
     mean = math.fsum(values) / n
-    assert saved['n'] == n
+    require(saved['n'] == n)
     close(saved['mean'], mean)
     close(saved['minimum'], min(values))
     close(saved['maximum'], max(values))
     if n == 1:
-        assert saved['sd'] is None and saved['ci95'] is None
+        require(saved['sd'] is None and saved['ci95'] is None)
         return
     sd = math.sqrt(math.fsum((x - mean)**2 for x in values) / (n - 1))
     close(saved['sd'], sd)
@@ -79,7 +84,7 @@ def check_statistics(folder, runs):
         groups[condition + (row['policy'],)].append(row)
         conditions[condition][row['seed']][row['policy']] = row
     summaries = load(folder / 'summary.json')
-    assert len(summaries) == len(groups) == 72
+    require(len(summaries) == len(groups) == 72)
     for saved in summaries:
         rows = groups[tuple(saved[k] for k in ('contacts', 'loss', 'capacity', 'policy'))]
         for metric in ('delivery_fraction', 'bytes_per_generated', 'peak_queue_bytes',
@@ -91,12 +96,12 @@ def check_statistics(folder, runs):
                                ('pooled_total_bytes_per_delivered', 'total_attempted_bytes')):
             close(saved[target], sum(r[source] for r in rows) / delivered if delivered else None)
         totals = saved['traffic_totals']
-        assert totals['payload_bytes'] == sum(r['attempted_bytes'] for r in rows)
-        assert totals['total_bytes'] == sum(r['total_attempted_bytes'] for r in rows)
+        require(totals['payload_bytes'] == sum(r['attempted_bytes'] for r in rows))
+        require(totals['total_bytes'] == sum(r['total_attempted_bytes'] for r in rows))
         for counter in ('control_bytes', 'duplicates', 'failed_handshakes'):
-            assert totals[counter] == sum(r['counters'].get(counter, 0) for r in rows)
+            require(totals[counter] == sum(r['counters'].get(counter, 0) for r in rows))
     paired = load(folder / 'paired.json')
-    assert len(paired) == len(conditions) == 18
+    require(len(paired) == len(conditions) == 18)
     for saved in paired:
         condition = tuple(saved[k] for k in ('contacts', 'loss', 'capacity'))
         pairs = [conditions[condition][seed] for seed in sorted(conditions[condition])]
@@ -123,12 +128,12 @@ def check_statistics(folder, runs):
 def parse_packet(packet_hex):
     """Decode using the written binary format, independently of dropnet.compact."""
     raw = bytes.fromhex(packet_hex)
-    assert len(raw) >= 16
+    require(len(raw) >= 16)
     magic, version, kind, count, salt = struct.unpack('>4sBBHQ', raw[:16])
-    assert (magic, version, kind) == (b'DNCS', 1, 1)
-    assert len(raw) == 16 + 8 * count
+    require((magic, version, kind) == (b'DNCS', 1, 1))
+    require(len(raw) == 16 + 8 * count)
     tokens = [raw[i:i+8] for i in range(16, len(raw), 8)]
-    assert tokens == sorted(set(tokens))
+    require(tokens == sorted(set(tokens)))
     return dict(salt=salt, tokens=set(tokens), raw=raw)
 
 
@@ -141,7 +146,7 @@ def check_trace(folder, by_key, policy, count, loss):
         try:
             sim = Simulator(stores, policy, 100003, trace=True)
             sim.run([Message(**m) for m in data['messages']], contacts, horizon=3600)
-            assert [e['time'] for e in sim.trace] == sorted(e['time'] for e in sim.trace)
+            require([e['time'] for e in sim.trace] == sorted(e['time'] for e in sim.trace))
             active, states = {}, []
             byte_sums = dict(attempt=0, control_attempt=0)
             seconds = dict(attempt=0.0, control_attempt=0.0)
@@ -166,8 +171,8 @@ def check_trace(folder, by_key, policy, count, loss):
                     c = state['contact']
                     usable = min(c.budget, math.floor(c.duration * c.rate))
                     expected = min(usable // 4, max(0, usable - 608))
-                    assert event['control_allowance'] == expected
-                    assert event['per_direction_quota'] == expected // 2
+                    require(event['control_allowance'] == expected)
+                    require(event['per_direction_quota'] == expected // 2)
                     state['allowance'] = expected
                     state['plan'] = event
                     continue
@@ -177,8 +182,8 @@ def check_trace(folder, by_key, policy, count, loss):
                 direction = (event['sender'], event['receiver'])
                 if kind == 'control_complete':
                     pending = state['pending']
-                    assert pending is not None and pending['direction'] == direction
-                    assert pending['bytes'] == event['bytes']
+                    require(pending is not None and pending['direction'] == direction)
+                    require(pending['bytes'] == event['bytes'])
                     close(pending['finish'], event['time'])
                     if not event['lost']:
                         state['frames'] += 1
@@ -187,24 +192,24 @@ def check_trace(folder, by_key, policy, count, loss):
                     state['pending'] = None
                 elif kind == 'compact_summary_received':
                     received = state['controls'][event['sender']]
-                    assert event['salt'] == received['salt']
-                    assert set(event['tokens']) == {t.hex() for t in received['tokens']}
+                    require(event['salt'] == received['salt'])
+                    require(set(event['tokens']) == {t.hex() for t in received['tokens']})
                     state['received'][event['sender']] = received
                 elif kind == 'compact_filter':
                     summary = state['received'].get(event['receiver'])
-                    assert event['summary_available'] == (summary is not None)
+                    require(event['summary_available'] == (summary is not None))
                     token = (hashlib.sha256(summary['salt'].to_bytes(8, 'big') +
                              event['id'].encode('utf-8')).digest()[:8] if summary else None)
                     expected = summary is not None and token in summary['tokens']
-                    assert event['skipped'] == expected
+                    require(event['skipped'] == expected)
                     state['filters'][direction + (event['id'],)] = expected
                     skip_count += int(expected)
                 else:
-                    assert event['time'] >= state['last_finish'] - 1e-10
+                    require(event['time'] >= state['last_finish'] - 1e-10)
                     state['last_finish'] = event['finish']
                     state['spent'] += event['bytes']
-                    assert state['spent'] <= c.budget
-                    assert event['finish'] <= c.start + c.duration + 1e-10
+                    require(state['spent'] <= c.budget)
+                    require(event['finish'] <= c.start + c.duration + 1e-10)
                     close(event['finish'] - event['time'], event['bytes'] / c.rate)
                     byte_sums[kind] += event['bytes']
                     seconds[kind] += event['finish'] - event['time']
@@ -214,36 +219,36 @@ def check_trace(folder, by_key, policy, count, loss):
                         pending = dict(direction=direction, bytes=event['bytes'], finish=event['finish'])
                         if policy == 'compact':
                             packet = parse_packet(event['packet_hex'])
-                            assert len(packet['raw']) == event['bytes']
-                            assert packet['salt'] == state['plan']['salt']
-                            assert state['control_spent'] <= state['allowance']
+                            require(len(packet['raw']) == event['bytes'])
+                            require(packet['salt'] == state['plan']['salt'])
+                            require(state['control_spent'] <= state['allowance'])
                             prior = state['by_direction'][event['sender']]
-                            assert event['repeated'] == bool(prior)
+                            require(event['repeated'] == bool(prior))
                             if prior:
-                                assert packet['raw'] == prior[0]
+                                require(packet['raw'] == prior[0])
                             prior.append(packet['raw'])
-                            assert len(prior) <= 2
-                            assert sum(map(len, prior)) <= state['plan']['per_direction_quota']
+                            require(len(prior) <= 2)
+                            require(sum(map(len, prior)) <= state['plan']['per_direction_quota'])
                             pending['packet'] = packet
                         state['pending'] = pending
                     elif policy == 'inventory':
-                        assert state['frames'] == 2, 'inventory data before both full frames'
+                        require(state['frames'] == 2, 'inventory data before both full frames')
                     else:
-                        assert not state['filters'][direction + (event['id'],)]
+                        require(not state['filters'][direction + (event['id'],)])
                         unfiltered_attempts += int(event['receiver'] not in state['received'])
             row = by_key[(count, 3, loss, 2048, policy)]
-            assert byte_sums['attempt'] == row['attempted_bytes']
-            assert byte_sums['control_attempt'] == row['counters'].get('control_bytes', 0)
-            assert counts['attempt'] == row['counters'].get('attempts', 0)
-            assert counts['control_attempt'] == row['counters'].get('control_attempts', 0)
+            require(byte_sums['attempt'] == row['attempted_bytes'])
+            require(byte_sums['control_attempt'] == row['counters'].get('control_bytes', 0))
+            require(counts['attempt'] == row['counters'].get('attempts', 0))
+            require(counts['control_attempt'] == row['counters'].get('control_attempts', 0))
             close(sum(seconds.values()), row['total_transmission_seconds'])
             if policy == 'compact':
-                assert skip_count == row['counters'].get('inventory_skips', 0)
-                assert sum(2 - len(s['received']) for s in states) == row['counters'].get('compact_fallback_directions', 0)
+                require(skip_count == row['counters'].get('inventory_skips', 0))
+                require(sum(2 - len(s['received']) for s in states) == row['counters'].get('compact_fallback_directions', 0))
                 for state in states:
                     for sender, planned in state['plan']['frame_counts'].items():
-                        assert len(state['by_direction'][sender]) == planned, 'loss changed fixed repetition schedule'
-                assert unfiltered_attempts > 0, 'replay failed to exercise unfiltered payload fallback'
+                        require(len(state['by_direction'][sender]) == planned, 'loss changed fixed repetition schedule')
+                require(unfiltered_attempts > 0, 'replay failed to exercise unfiltered payload fallback')
             write(folder / f'trace_{policy}_contacts{count}_loss{loss}_seed3.json', sim.trace)
             return dict(policy=policy, contacts=count, loss=loss, reserved_bytes=byte_sums,
                         attempts=counts, observed_fallback_data_attempts=unfiltered_attempts)
@@ -259,54 +264,54 @@ def main():
     folder = args.folder.resolve()
     runs = load(folder / 'runs.json')
     by_key = {key(row): row for row in runs}
-    assert len(runs) == len(by_key) == 2160
-    assert set(r['policy'] for r in runs) == {'direct', 'epidemic', 'inventory', 'compact'}
+    require(len(runs) == len(by_key) == 2160)
+    require(set(r['policy'] for r in runs) == {'direct', 'epidemic', 'inventory', 'compact'})
     baseline_checks = []
     baseline_root = ROOT / 'fixtures' / 'baselines'
     for name, digest in load(baseline_root / 'SHA256SUMS.json').items():
-        assert hashlib.sha256((baseline_root / name).read_bytes()).hexdigest() == digest, name
+        require(hashlib.sha256((baseline_root / name).read_bytes()).hexdigest() == digest, name)
     for version, expected in (('v0.1', 1080), ('v0.2', 1620)):
         old_folder = baseline_root / version
         old = load(old_folder / 'runs.json')
-        assert len(old) == expected
+        require(len(old) == expected)
         for row in old:
-            assert all(by_key[key(row)][field] == value for field, value in row.items()), key(row)
+            require(all(by_key[key(row)][field] == value for field, value in row.items()), key(row))
         inputs = list((baseline_root / 'inputs').glob('*.json'))
-        assert len(inputs) == 90
+        require(len(inputs) == 90)
         for path in inputs:
-            assert path.read_bytes() == (folder / 'inputs' / path.name).read_bytes(), path.name
+            require(path.read_bytes() == (folder / 'inputs' / path.name).read_bytes(), path.name)
         baseline_checks.append(dict(folder=str(old_folder.relative_to(ROOT)), compared_runs=expected, every_original_field_exact=True,
                                     byte_identical_inputs=len(inputs)))
     manifest = load(folder / 'manifest.json')
     for name, digest in manifest.items():
-        assert hashlib.sha256((ROOT / name).read_bytes()).hexdigest() == digest, name
+        require(hashlib.sha256((ROOT / name).read_bytes()).hexdigest() == digest, name)
     for row in runs:
         counters = row['counters']
-        assert row['in_flight'] == row['pending_control_attempts'] == 0
-        assert counters.get('attempts', 0) == counters.get('completed_transfers', 0)
-        assert counters.get('completed_transfers', 0) == sum(v for k, v in counters.items() if k.startswith('outcome_'))
-        assert counters.get('control_attempts', 0) == counters.get('control_completions', 0)
+        require(row['in_flight'] == row['pending_control_attempts'] == 0)
+        require(counters.get('attempts', 0) == counters.get('completed_transfers', 0))
+        require(counters.get('completed_transfers', 0) == sum(v for k, v in counters.items() if k.startswith('outcome_')))
+        require(counters.get('control_attempts', 0) == counters.get('control_completions', 0))
         if row['policy'] == 'inventory':
-            assert counters.get('failed_handshakes', 0) == counters.get('control_losses', 0) + counters.get('control_budget_rejected', 0)
+            require(counters.get('failed_handshakes', 0) == counters.get('control_losses', 0) + counters.get('control_budget_rejected', 0))
         elif row['policy'] == 'compact':
-            assert counters.get('failed_handshakes', 0) == 0
-        assert row['total_attempted_bytes'] == row['attempted_bytes'] + counters.get('control_bytes', 0)
+            require(counters.get('failed_handshakes', 0) == 0)
+        require(row['total_attempted_bytes'] == row['attempted_bytes'] + counters.get('control_bytes', 0))
         close(row['total_transmission_seconds'], counters.get('transmission_seconds', 0) + counters.get('control_seconds', 0))
         close(row['total_attempted_bytes'] / 128, row['total_transmission_seconds'])
-        assert row['total_attempted_bytes'] <= counters.get('offered_contact_bytes', 0)
-        assert 0 <= row['delivered'] <= row['generated'] == 40
-        assert row['peak_queue_bytes'] <= row['capacity']
+        require(row['total_attempted_bytes'] <= counters.get('offered_contact_bytes', 0))
+        require(0 <= row['delivered'] <= row['generated'] == 40)
+        require(row['peak_queue_bytes'] <= row['capacity'])
     stats = check_statistics(folder, runs)
     traces = [check_trace(folder, by_key, policy, count, loss)
               for policy in ('inventory', 'compact') for count in (40, 100, 240) for loss in (0.0, .75)]
     tests = subprocess.run([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-v'],
                            cwd=ROOT, capture_output=True, text=True)
     (folder / 'unittest.txt').write_text(tests.stdout + tests.stderr, encoding='utf-8')
-    assert tests.returncode == 0, 'unit tests failed; see unittest.txt'
+    require(tests.returncode == 0, 'unit tests failed; see unittest.txt')
     totals = {}
     for policy in ('direct', 'epidemic', 'inventory', 'compact'):
         rows = [r for r in runs if r['policy'] == policy]
-        assert len(rows) == 540
+        require(len(rows) == 540)
         totals[policy] = dict(runs=len(rows), generated=sum(r['generated'] for r in rows),
             delivered=sum(r['delivered'] for r in rows), total_bytes=sum(r['total_attempted_bytes'] for r in rows),
             payload_bytes=sum(r['attempted_bytes'] for r in rows),
