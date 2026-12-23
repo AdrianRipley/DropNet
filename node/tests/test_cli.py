@@ -14,16 +14,20 @@ import string
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from dataclasses import replace
 from pathlib import Path
 from unittest import mock
+from urllib.request import url2pathname
+from urllib.parse import urlsplit
 
 from dropnet_node import app, cli
 from dropnet_node.api import AddResult, ContactState, MessageState, SendResult
 from dropnet_node.frames import FILE_MAGIC, write_file
 from dropnet_node.policy import HOUR
+from dropnet_node.web import server
 from memory import fake_envelope
 
 BARE = app.Options(bluetooth=False, network=False)
@@ -321,7 +325,7 @@ class CommandsTest(Case):
                 await self.everything()
                 self.assertNotEqual(program.node.me, before)
             self.assertEqual(opened.count(self.mine), 1)  # only the program itself, after erase
-            self.assertIn('Messages of others on board: 0', await asyncio.to_thread(self.ok, 'status'))
+            self.assertIn("Other people's messages on board: 0", await asyncio.to_thread(self.ok, 'status'))
 
     async def test_open(self):
         self.assertIn('dropnet run', self.no(1, 'open'))
@@ -340,35 +344,81 @@ class CommandsTest(Case):
                 self.assertIn(f'once and for 10 minutes; do not give it to anybody:\n  {url}\n', out)
                 self.assertIn(f'ssh -L {program.page.port}:127.0.0.1:{program.page.port} ', out)
                 self.assertNotIn(program.page.secret, out)
-            for works in (True, False):
+            loop = asyncio.get_running_loop()
+            for works, visible in ((True, True), (False, False), (True, False)):
                 given.clear()
+                opened = []
+
+                def browser(uri):
+                    path = Path(url2pathname(urlsplit(uri).path))
+                    opened.append((uri, path, path.read_text(), path.stat().st_mode & 0o777))
+                    if visible:
+                        loop.call_soon_threadsafe(program.page._redeem, given[0][0].partition('#')[2])
+                    return works
+
                 with (mock.patch.object(cli, 'has_screen', return_value=True),
-                      mock.patch.object(cli.webbrowser, 'open', return_value=works) as browser):
+                      mock.patch.object(cli, 'BROWSER_WAIT', .3),
+                      mock.patch.object(cli.webbrowser, 'open', browser)):
                     out = await asyncio.to_thread(self.ok, 'open')
                 self.assertEqual(given[0][1], 60)
-                browser.assert_called_once_with(given[0][0])
-                self.assertNotIn(program.page.secret, given[0][0] + out)
-                self.assertNotIn(given[0][0], out)
-                self.assertEqual([seconds for _, seconds in given[1:]], [] if works else [600])  # a new one for the person
+                (uri, path, html, mode), = opened
+                self.assertEqual(uri, path.as_uri())
+                self.assertEqual(path.parent, self.mine)
+                if os.name == 'posix':
+                    self.assertEqual(mode, 0o600)
+                self.assertIn('0;url=' + given[0][0], html)
+                self.assertNotIn(program.page.secret, html + out)
+                self.assertNotIn(given[0][0].partition('#')[2], uri + out)
+                self.assertEqual(path.exists(), not visible)
+                self.assertEqual([seconds for _, seconds in given[1:]], [] if visible else [600])
+                if not visible:
+                    self.assertIn(given[1][0], out)
+        self.assertFalse(list(self.mine.glob('*.html')))
+
+    async def test_unused_browser_file_expires(self):
+        async with self.on() as program:
+            with mock.patch.object(server, 'TICKET_SECONDS', .03):
+                path = Path(program.page.browser_file())
+            self.assertTrue(path.exists())
+            await asyncio.sleep(.08)
+            self.assertFalse(path.exists())
+
+    def test_run_without_a_terminal_keeps_the_address_private(self):
+        def stop(program):
+            asyncio.get_running_loop().call_soon(program.quit)
+
+        with (mock.patch.object(app, 'stop_on_signals', stop),
+              mock.patch.object(cli, 'has_screen', return_value=True),
+              mock.patch.object(server.Page, 'ticket', return_value='http://private') as ticket):
+            out = self.ok('run', '--no-bluetooth', '--no-network')
+        self.assertNotIn('http://', out)
+        ticket.assert_not_called()
+        cli.webbrowser.open.assert_not_called()
 
     def test_run_shows_and_opens_only_tickets(self):
         pages, opened = [], []
+        loop = None
 
         async def serve(program):
+            nonlocal loop
+            loop = asyncio.get_running_loop()
             pages.append(await real(program))
             return pages[-1]
 
         def browser(url):
-            opened.append(url)
-            os.kill(os.getpid(), signal.SIGTERM)
-        real, handler = app.serve, signal.getsignal(signal.SIGTERM)
-        self.addCleanup(signal.signal, signal.SIGTERM, handler)
-        self.addCleanup(signal.signal, signal.SIGINT, signal.getsignal(signal.SIGINT))
-        self.addCleanup(signal.signal, signal.SIGHUP, signal.getsignal(signal.SIGHUP))
+            try:
+                path = Path(url2pathname(urlsplit(url).path))
+                opened.append((path.read_text().split('0;url=')[1].split('"')[0], threading.current_thread().daemon))
+            finally:
+                loop.call_soon_threadsafe(signal.raise_signal, signal.SIGTERM)
+        real = app.serve
+        for name in {'SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK'} & {*dir(signal)}:
+            self.addCleanup(signal.signal, getattr(signal, name), signal.getsignal(getattr(signal, name)))
         with (mock.patch.object(app, 'serve', serve), mock.patch.object(cli, 'has_screen', return_value=True),
               mock.patch.object(cli.webbrowser, 'open', browser)):
             out = self.ok('run', '--no-bluetooth', '--no-network', tty=True)
-        (page,), (url,), (shown,) = pages, opened, re.findall(r'http://\S+', out)
+        (page,), ((url, daemon),), (shown,) = pages, opened, re.findall(r'http://\S+', out)
+        self.assertTrue(daemon)
         self.assertNotIn(page.secret, out + url)
         self.assertNotEqual(shown, url)  # the one of the browser is used up
         self.assertIn('works once and for 10 minutes', out)
@@ -392,6 +442,50 @@ class CommandsTest(Case):
             self.assertIn('off', await asyncio.to_thread(self.ok, 'status'))
         self.assertEqual(asked, [])
 
+    async def test_terminal_renews_a_lost_session_once(self):
+        async with self.on() as program:
+            node = await asyncio.to_thread(cli.reach_running, self.mine)
+            for _ in range(server.MAX_SESSIONS):
+                await asyncio.to_thread(cli.reach_running, self.mine)
+            with mock.patch.object(node, '_login', wraps=node._login) as login:
+                self.assertIn('#', await asyncio.to_thread(node.ticket, 60))
+                login.assert_called_once()
+                login.reset_mock()
+                with mock.patch.object(program.page, '_authorised', side_effect=server.Refused(403)):
+                    with self.assertRaises(cli.Stop):
+                        await asyncio.to_thread(node.state)
+                login.assert_called_once()
+
+    async def test_brief_interruption_is_retried_but_a_change_is_never_repeated(self):
+        async with self.on():
+            real = cli.http.client.HTTPConnection.getresponse
+            calls = []
+
+            def interrupted(connection):
+                calls.append(connection)
+                if len(calls) == 1:
+                    raise ConnectionResetError
+                return real(connection)
+
+            with mock.patch.object(cli.http.client.HTTPConnection, 'getresponse', interrupted):
+                node = await asyncio.to_thread(cli.reach_running, self.mine)
+                self.assertEqual(len(calls), 2)
+                calls.clear()
+                self.assertTrue(await asyncio.to_thread(node.state))
+                self.assertEqual(len(calls), 2)
+                calls.clear()
+                with self.assertRaises(cli.Stop):
+                    await asyncio.to_thread(node.ticket, 60)
+                self.assertEqual(len(calls), 1)
+
+    def test_disk_full_during_a_command(self):
+        error = sqlite3.OperationalError()
+        error.sqlite_errorcode = sqlite3.SQLITE_FULL
+        with mock.patch.object(cli.Off, 'state', side_effect=error):
+            message = self.no(75, 'messages')
+        self.assertIn('free space', message)
+        self.assertIn(str(self.mine), message)
+
     async def test_program_that_does_not_answer(self):
         async with self.on():
             app.write_private(self.mine, 'page.json', {'port': 1, 'secret': 'secret'})
@@ -411,7 +505,7 @@ class SmallThingsTest(Case):
     def test_carrier(self):
         folder = self.root / 'carrier'
         self.make(folder, carrier=True)
-        self.assertIn('Messages of others', self.ok('status', folder=folder))
+        self.assertIn("Other people's messages", self.ok('status', folder=folder))
         for words in (['code'], ['send', 'Bob', 'x'], ['messages'], ['add', 'Bob', 'x']):
             self.assertIn('only carries', self.no(1, *words, folder=folder))
         cli.load_texts('en')
@@ -495,10 +589,11 @@ class TextsTest(unittest.TestCase):
 class FolderTest(unittest.TestCase):
     def test_place_for_each_system(self):
         home = Path.home()
+        data = str(Path(home.anchor) / 'data')  # absolute on the system that runs the test
         for system, names, expected in (
-                ('linux', {}, home / '.local/share/dropnet'), ('linux', {'XDG_DATA_HOME': '/data'}, Path('/data/dropnet')),
+                ('linux', {}, home / '.local/share/dropnet'), ('linux', {'XDG_DATA_HOME': data}, Path(data) / 'dropnet'),
                 ('linux', {'XDG_DATA_HOME': 'relative'}, home / '.local/share/dropnet'),
-                ('darwin', {'XDG_DATA_HOME': '/data'}, home / 'Library/Application Support/DropNet'),
+                ('darwin', {'XDG_DATA_HOME': data}, home / 'Library/Application Support/DropNet'),
                 ('win32', {'LOCALAPPDATA': '/local'}, Path('/local/DropNet'))):
             with (mock.patch.object(cli.sys, 'platform', system), mock.patch.object(Path, 'home', lambda: home),
                   mock.patch.dict(os.environ, names, clear=True)):
@@ -546,7 +641,7 @@ class FolderTest(unittest.TestCase):
         self.assertIn('\nRestart=on-failure\nRestartSec=30\n', unit)
         with tempfile.TemporaryDirectory() as root, mock.patch.dict(os.environ, {'LC_ALL': 'en_US.UTF-8'}):
             folder = Path(root) / 'data'
-            for error, status, words in ((OSError(28, 'full'), 75, 'no need to delete'), (OSError(5, 'broken'), 75, 'free space'),
+            for error, status, words in ((OSError(28, 'full'), 75, 'Do not delete'), (OSError(5, 'broken'), 75, 'free space'),
                                          (full, 75, 'free space'), (broken, 3, 'erase'), (ValueError(), 3, 'erase'),
                                          (PermissionError(), 3, 'cannot be used')):
                 with self.subTest(repr(error)), mock.patch.object(app, 'Node', side_effect=error):
@@ -567,6 +662,7 @@ class FolderTest(unittest.TestCase):
             self.assertFalse(folder.exists())
 
 
+@unittest.skipUnless(os.name == 'posix', 'the service exists only on Linux')
 class ServiceTest(Case):
     def setUp(self):
         super().setUp()

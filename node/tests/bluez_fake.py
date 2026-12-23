@@ -68,6 +68,8 @@ class FakeBlueZ:
             self.power(msg.body[2].value)
         elif msg.member == 'GetAll' and msg.body == [DEVICE] and msg.path in self.devices:
             return Message.new_method_return(msg, 'a{sv}', [self.devices[msg.path]])
+        elif msg.interface == ADAPTER and msg.member in ('SetDiscoveryFilter', 'StartDiscovery', 'StopDiscovery'):
+            return Message.new_method_return(msg)
         elif msg.member == 'RemoveDevice' and msg.interface == ADAPTER and msg.path == PATH:
             self.remove(msg.body[0])
         elif msg.member not in ('UnregisterApplication', 'UnregisterAdvertisement'):

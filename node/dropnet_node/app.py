@@ -28,6 +28,7 @@ RETRY_SECONDS = 30
 LIBRARIES = [('bleak', 'bleak', 'MIT'), ('dbus_fast', 'dbus-fast', 'MIT'),
              ('zeroconf', 'zeroconf', 'LGPL-2.1-or-later'), ('ifaddr', 'ifaddr', 'MIT')]
 _TIMES = re.compile(r'\+?\b\d+\.\d s\b')
+_COUNTS = re.compile(r'\b(sent|received|bytes)=\d+')
 log = logging.getLogger('dropnet')
 
 __all__ = ['FolderInUse', 'Options', 'Program', 'erase', 'read_private']
@@ -129,6 +130,8 @@ class Program:
     def _event(self, line):
         """Equal events in a row share a line, or a stranger who knocks without pause would push out all others."""
         kind = _TIMES.sub('', line)
+        if line.endswith(' failed'):
+            kind = _COUNTS.sub(r'\1', kind)
         if self._events and self._events[-1][0] == kind:
             self._events[-1][2:] = self._events[-1][2] + 1, line.partition(' ')[0]
         else:

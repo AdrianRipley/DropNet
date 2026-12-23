@@ -21,3 +21,14 @@ tasks.test {
     systemProperty("dropnet.vectors", vectors.path)
     inputs.dir(vectors)
 }
+
+// For protocol/interop: after this task, `java -cp "$(cat core/build/interop.classpath)" org.dropnet.core.InteropNodeKt FOLDER`
+// starts the program that lives among the tests, without Gradle.
+tasks.register("interopClasspath") {
+    val classpath = sourceSets.test.get().runtimeClasspath
+    val target = layout.buildDirectory.file("interop.classpath")
+    dependsOn(tasks.testClasses)
+    inputs.files(classpath)
+    outputs.file(target)
+    doLast { target.get().asFile.writeText(classpath.asPath) }
+}

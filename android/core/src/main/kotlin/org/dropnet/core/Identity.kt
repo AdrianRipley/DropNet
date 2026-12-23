@@ -68,7 +68,8 @@ class PublicIdentity(ed: ByteArray, x: ByteArray) {
         }
 
         fun parse(code: String): PublicIdentity {
-            val text = code.trim()
+            // Only what pasting adds around a code; other invisible characters make it a different text.
+            val text = code.trim(' ', '\t', '\r', '\n')
             require(text.startsWith(PREFIX)) { "Not a DropNet contact code" }
             val payload = text.substring(PREFIX.length)
             require(payload.length == 86 && payload.all { it.isLetterOrDigit() && it.code < 128 || it == '-' || it == '_' }) {

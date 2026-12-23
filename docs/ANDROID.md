@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # DropNet for Android · 0.7.0-dev
 
-This build supports Android 8+ (API 26), targets API 36 and still has a placeholder Kotlin node.
-**No physical phone results are available.** Wait for the working node before testing messages
-or upgrading an installation with data. See the [protocol](../protocol/SPEC.md) and [architecture](ARCHITECTURE.md).
+This build supports Android 8+ (API 26) and targets API 36.
+**No physical phone results are available.** Try it first on a phone without conversations that matter to
+you. See the [protocol](../protocol/SPEC.md) and [architecture](ARCHITECTURE.md).
 
 ## Build and install
 

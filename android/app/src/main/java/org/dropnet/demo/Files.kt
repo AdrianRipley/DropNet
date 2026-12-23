@@ -23,7 +23,9 @@ object Files {
         }) { done ->
             val lines = mutableListOf(context.resources.getQuantityString(R.plurals.import_stored, done.stored, done.stored))
             if (done.known > 0) lines += context.resources.getQuantityString(R.plurals.import_known, done.known, done.known)
-            if (done.refused > 0) lines += context.resources.getQuantityString(R.plurals.import_refused, done.refused, done.refused)
+            // Without anything new the next attempt would end in the same way.
+            val left = if (done.stored > 0) R.plurals.import_refused else R.plurals.import_stuck
+            if (done.refused > 0) lines += context.resources.getQuantityString(left, done.refused, done.refused)
             if (done.damaged) lines += context.getString(R.string.import_damaged)
             Notice(context.getString(R.string.import_done), lines.joinToString("\n\n"))
         }

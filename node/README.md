@@ -6,6 +6,19 @@ DropNet carries encrypted messages from device to device when they meet, over Bl
 network, without the Internet. This program does it on Linux, Raspberry Pi, macOS and Windows.
 **It is a test version**: it does not guarantee delivery and is not suitable for emergencies.
 
+## Standalone carrier
+
+A Linux computer with Python 3.11 or newer can carry messages for others without an identity.
+Copy the file and run `python3 dropnet-carrier-0.7.0.dev0.pyz`. No installation or Internet is needed.
+It uses the local network and files. With BlueZ it looks for other nodes and accepts Bluetooth
+connections. Tested with simulated BlueZ only. Untested on a real radio or Raspberry Pi.
+
+Append commands such as `status` or `open` to the same line. To remove it, stop it with Ctrl+C or
+append `service remove` if installed as a service. Append `erase` to clear its separate data in
+`~/.local/share/dropnet-carrier` (or `$XDG_DATA_HOME/dropnet-carrier`), then delete the file.
+
+The file is a ZIP of Python sources. You can replace the `zeroconf/` directory (LGPL-2.1-or-later) inside it.
+
 ## Install
 
 You need Python 3.11 or newer and [pipx](https://pipx.pypa.io/stable/installation/), and the Internet for
@@ -54,7 +67,7 @@ Bluetooth:
 
 ## A computer that is always on
 
-A Raspberry Pi without screen can carry the messages of others, without an identity of its own:
+A Raspberry Pi without screen can carry other people's messages, without an identity of its own:
 
 ```sh
 dropnet service install --carrier --always-on
@@ -72,6 +85,8 @@ do not allow this, the command says so.
   one you need SSH access to it with the same user: enter with `ssh`, run `dropnet open`, and it says which
   command to give on your computer and which address to open there. Every address works once and for ten
   minutes; `dropnet open` gives another. Not with `--no-page`.
+  If a browser in Flatpak or Snap cannot read the temporary file, open the address
+  printed in the terminal. With `dropnet open` it takes a few seconds to appear.
 
 ## Uninstall
 
@@ -104,6 +119,10 @@ python3 -m venv ~/dropnet-venv && ~/dropnet-venv/bin/pip install -e ".[bluetooth
 ~/dropnet-venv/bin/pip wheel --no-deps -w dist .           # builds the .whl file
 ```
 
+Build the carrier in `dist/` with `python3 scripts/make_carrier.py`. For an offline build add
+`--sources DIR` with the PyPI source archives listed in `scripts/carrier.sha256`. Set `DROPNET_SOURCES=DIR`
+when running the tests to include the offline build and carrier encounters (Linux with `dbus-daemon`).
+
 Licence: GPL-3.0-or-later. Libraries: [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 Protocol: [SPEC.md](../protocol/SPEC.md).
 
@@ -114,6 +133,19 @@ Protocol: [SPEC.md](../protocol/SPEC.md).
 DropNet porta messaggi cifrati da un dispositivo all'altro quando si incontrano, con il Bluetooth o la rete
 locale, senza Internet. Questo programma lo fa su Linux, Raspberry Pi, macOS e Windows.
 **È una versione di prova**: non garantisce la consegna e non è adatta alle emergenze.
+
+## Un file per chi porta soltanto
+
+Un computer Linux con Python 3.11 o più recente può portare i messaggi degli altri senza avere
+un’identità. Copia il file ed esegui `python3 dropnet-carrier-0.7.0.dev0.pyz`. Non servono installazione
+né Internet. Usa rete locale e file. Con BlueZ cerca altri nodi e accetta connessioni Bluetooth.
+Le prove hanno usato BlueZ simulato. Non è stato provato con una radio vera né su un Raspberry Pi vero.
+
+Aggiungi alla stessa riga comandi come `status` o `open`. Per toglierlo, fermalo con Ctrl+C oppure
+aggiungi `service remove` se lo hai installato come servizio. Aggiungi `erase` per cancellare i dati
+separati in `~/.local/share/dropnet-carrier` (o `$XDG_DATA_HOME/dropnet-carrier`), poi elimina il file.
+
+Il file è uno ZIP di sorgenti Python. Puoi sostituire la cartella `zeroconf/` (LGPL-2.1 o successiva) al suo interno.
 
 ## Installare
 
@@ -181,6 +213,8 @@ sui sistemi che non lo permettono, il comando lo dice.
   ti serve l'accesso SSH a quel computer con lo stesso utente: entra con `ssh`, scrivi `dropnet open`, e lui ti
   dice quale comando dare sul tuo computer e quale indirizzo aprire lì. Ogni indirizzo funziona una volta sola e
   per dieci minuti; `dropnet open` ne dà un altro. Non funziona con `--no-page`.
+  Se un browser in Flatpak o Snap non può leggere il file temporaneo, apri l'indirizzo
+  stampato nel terminale. Con `dropnet open` compare dopo qualche secondo.
 
 ## Disinstallare
 

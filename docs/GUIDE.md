@@ -118,7 +118,7 @@ Importing a file is like meeting a neighbour. Whoever gets the file cannot read 
 A computer or Raspberry Pi in a place where people pass can receive messages and keep them until someone
 comes by who takes them further, until they expire.
 
-It can run **without an identity**. Then it only keeps and carries the encrypted messages of others: it cannot
+It can run **without an identity**. Then it only keeps and carries other people's encrypted messages: it cannot
 read them and has no code of its own, so it does not write and nobody can write to it.
 [Its guide](../node/README.md) says how to set it up.
 
@@ -127,7 +127,7 @@ It is not a server: it does not know who writes to whom, and people need do noth
 ## Saving battery
 
 How much DropNet uses has not been measured. You can:
-- turn taking part off under **Network** when you do not need it. While it is off nothing leaves and nothing
+- turn off "Take part in the network" under **Network** when you do not need it. While it is off nothing leaves and nothing
   arrives; what you write waits until you turn it on again;
 - on Android, turn off "Keep running in the background": DropNet then takes part only while you use it.
 

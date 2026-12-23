@@ -22,10 +22,12 @@ defaults:
     working-directory: apple
     shell: bash
 
+# Free Macs are few and a job that finds none is cancelled after some minutes: Intel and Apple silicon are both used,
+# and the pictures of the screens wait until the app has been built.
 jobs:
   core:
     name: Tests of the core and of the links
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -36,8 +38,12 @@ jobs:
 
   app:
     name: Unsigned iPhone app and Mac app
-    runs-on: macos-26
-    timeout-minutes: 45
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, macos-26]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -80,26 +86,20 @@ jobs:
           cd output/packages && shasum -a 256 DropNet-unsigned.ipa DropNet-macOS.zip | tee SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: dropnet-apple-unsigned
+          name: dropnet-apple-unsigned-${{ matrix.os }}
           path: apple/output/packages/
           retention-days: 14
           if-no-files-found: error
-
-  live-activity:
-    name: The separate step with the Live Activity builds
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-      - run: sh App/make-project.sh project.live-activity.yml
-      - run: |
+      - name: The separate step with the Live Activity builds
+        run: |
+          sh App/make-project.sh project.live-activity.yml
           xcodebuild build -project DropNet.xcodeproj -scheme DropNet -configuration Debug \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath output/build -quiet
 
   screens:
     name: Every screen on ${{ matrix.name }}
+    needs: app
+    if: ${{ !cancelled() && needs.app.result != 'failure' }} # also when only one kind of Mac was free
     runs-on: macos-26
     timeout-minutes: 60
     strategy:

@@ -44,6 +44,9 @@ copied into this repository or into the `dropnet` package; each one brings its o
 | `dbus-fast` 5.2.0 (optional, Linux) | MIT | Bluetooth, being found through BlueZ |
 | `zeroconf` 0.154.1 (optional) | LGPL-2.1-or-later | mDNS on the local network |
 
+The standalone carrier includes Python sources and licence texts for `bleak` (common modules and BlueZ),
+`typing_extensions` 4.16.0 (PSF-2.0), `dbus-fast`, `zeroconf` and `ifaddr` 0.2.0 (MIT).
+
 They bring in `cffi` (MIT-0) and `pycparser` (BSD-3-Clause) for `cryptography`, and `ifaddr` (MIT) for
 `zeroconf`. On macOS and Windows `bleak` also installs the packages that reach the system's Bluetooth.
 

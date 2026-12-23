@@ -129,7 +129,7 @@ Non è un server: non sa chi scrive a chi, e le persone non devono fare nulla ol
 ## Risparmiare batteria
 
 Quanto consuma DropNet non è stato misurato. Puoi:
-- spegnere la partecipazione in **Rete** quando non serve. Mentre è spenta non parte e non arriva nulla; ciò
+- spegnere «Partecipa alla rete» in **Rete** quando non serve. Mentre è spenta non parte e non arriva nulla; ciò
   che scrivi aspetta che tu la riaccenda;
 - su Android, spegnere «Continua in secondo piano»: DropNet partecipa solo mentre la usi.
 

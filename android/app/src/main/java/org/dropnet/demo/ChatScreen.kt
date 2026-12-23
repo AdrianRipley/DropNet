@@ -21,17 +21,21 @@ import org.dropnet.core.ChatMessage
 import org.dropnet.core.Contact
 import org.dropnet.core.ContactState
 import org.dropnet.core.MessageState
+import org.dropnet.core.Overview
 import org.dropnet.core.SendResult
 
 /** The messages with one contact and the field to write the next one. */
 class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
-    private class Data(val contact: Contact?, val messages: List<ChatMessage>, val identity: Boolean)
+    private class Data(val contact: Contact?, val messages: List<ChatMessage>, val identity: Boolean, val overview: Overview)
 
     val contact = args.getLong(CONTACT)
     private var limit = args.getInt(LIMIT, PAGE)
     private lateinit var bar: Bar
     private val list = WideList(ui)
     private val head = Column(ui)
+    private val foot = Column(ui)
+    private val status = StatusLine(ui)
+    private lateinit var hint: TextView
     private val adapter = MessageAdapter()
     private lateinit var older: Button
     private lateinit var empty: Column
@@ -67,6 +71,10 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         list.id = R.id.list
         list.setPadding(0, 0, 0, ui.dp(8))
         list.addHeaderView(head, null, false)
+        foot.setPadding(ui.dp(20), 0, ui.dp(20), 0)
+        foot.put(status, 8)
+        hint = foot.point(R.drawable.ic_info, "", R.style.Words_Soft)
+        list.addFooterView(foot, null, false)
         // The last message stays in view when the keyboard opens or the field grows.
         list.transcriptMode = AbsListView.TRANSCRIPT_MODE_NORMAL
         list.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> if (waiting) { waiting = false; list.post(::refresh) } }
@@ -139,7 +147,7 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
             val found = if (person == null) emptyList() else node.messages(contact, limit)
             // Only what is on the screen counts as read; this runs because the screen is visible.
             if (found.any { it.state == MessageState.RECEIVED }) node.markRead(contact)
-            Data(person, found, node.me != null)
+            Data(person, found, node.me != null, node.overview())
         }, ::show)
     }
 
@@ -163,6 +171,7 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         older.visibility = if (messages.size >= limit) View.VISIBLE else View.GONE
         empty.visibility = if (messages.isEmpty()) View.VISIBLE else View.GONE
         emptyText.text = text(R.string.chat_empty, name)
+        showNext(data)
         adapter.notifyDataSetChanged()
 
         val arrived = !firstTime && messages.lastOrNull()?.let { new -> before.none { it.id == new.id } } == true
@@ -176,10 +185,28 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         firstTime = false
     }
 
-    private fun endVisible() = list.lastVisiblePosition >= list.count - 1 &&
-        list.getChildAt(list.childCount - 1).let { it == null || it.bottom <= list.height }
+    /**
+     * What to do while the last own message is on its way: what is missing on this phone or, as long as nothing ever went
+     * from one to the other, what two people who try the app together have to look at.
+     */
+    private fun showNext(data: Data) {
+        // Without keys the words in place of the field say enough.
+        val going = messages.lastOrNull { it.state != MessageState.RECEIVED }?.state?.takeIf { data.identity && Words.onItsWay(it) }
+        val missing = Status.of(ui, data.overview).takeIf { data.identity && it.problem && messages.any { m -> m.state == MessageState.WAITING } }
+        val met = messages.any { it.state == MessageState.RECEIVED || it.state == MessageState.DELIVERED }
+        status.visibility = if (missing == null) View.GONE else View.VISIBLE
+        missing?.let(status::show)
+        hint.visibility = if (going == null || met || missing != null) View.GONE else View.VISIBLE
+        hint.text = text(if (going == MessageState.TRAVELLING) R.string.chat_travelling else R.string.chat_waiting, name)
+    }
 
-    private fun toEnd() = list.setSelection(list.count - 1)
+    /** Whether the last message can be seen to its end; the words below it do not count. */
+    private fun endVisible(): Boolean {
+        val index = messages.lastIndex + list.headerViewsCount - list.firstVisiblePosition
+        return messages.isEmpty() || index < 0 || list.getChildAt(index).let { it != null && it.bottom <= list.height }
+    }
+
+    private fun toEnd() = list.setSelection(list.count - 1 - list.footerViewsCount)
 
     /** Changes that a screen reader cannot notice, because the row they are in has not the focus. */
     @Suppress("DEPRECATION") // A live region would read every row again while scrolling.

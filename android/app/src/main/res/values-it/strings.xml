@@ -29,6 +29,7 @@
     <string name="tab_chats">Chat</string>
     <string name="tab_contacts">Contatti</string>
     <string name="tab_network">Rete</string>
+    <string name="chats_title">Conversazioni</string>
 
     <!-- First start -->
     <string name="welcome_step">%1$d di %2$d</string>
@@ -65,7 +66,7 @@
     <string name="status_permission">Manca un permesso per incontrare altri telefoni.</string>
     <string name="status_unsupported">Questo telefono non può incontrarne altri via Bluetooth. Restano i file, nella pagina “Rete”.</string>
     <string name="status_identity">Le chiavi di questo telefono non si possono usare: per ora niente messaggi nuovi, né in arrivo né in partenza.</string>
-    <string name="status_clock">L’orologio di questo telefono è diverso da quelli dei telefoni vicini. Con l’ora sbagliata i messaggi possono andare persi.</string>
+    <string name="status_clock">Alcuni dispositivi vicini hanno un’ora diversa. Se quella di questo dispositivo è giusta, non cambiare nulla.</string>
     <string name="start">Avvia</string>
     <string name="turn_on">Accendi</string>
     <string name="allow">Consenti</string>
@@ -73,10 +74,12 @@
 
     <!-- Chats -->
     <string name="message_new">Nuovo messaggio</string>
-    <string name="empty_no_contacts_title">Comincia da una persona</string>
-    <string name="empty_no_contacts_text">Incontra qualcuno che ha DropNet e scansionate i vostri codici a vicenda. Poi potrete scrivervi, anche da lontano.</string>
+    <string name="empty_no_contacts_title">Si comincia in due</string>
+    <string name="begin_1">Una persona mostra il suo codice, l’altra lo scansiona.</string>
+    <string name="begin_2">Poi il contrario: servono tutti e due i codici.</string>
+    <string name="begin_3">Scrivetevi, con DropNet aperta su entrambi i telefoni. Può volerci qualche minuto.</string>
     <string name="empty_no_chats_title">Ancora nessun messaggio</string>
-    <string name="empty_no_chats_text">Scrivi a uno dei tuoi contatti: il messaggio parte appena si avvicina un altro telefono.</string>
+    <string name="empty_no_chats_text">Scrivi a uno dei tuoi contatti: il messaggio parte appena si avvicina un altro telefono con DropNet.</string>
     <string name="preview_mine">Tu: %1$s · %2$s</string>
     <plurals name="unread">
         <item quantity="one">%d messaggio non letto</item>
@@ -84,9 +87,9 @@
         <item quantity="other">%d messaggi non letti</item>
     </plurals>
     <plurals name="held_back">
-        <item quantity="one">%d messaggio per te è trattenuto: chi l’ha scritto non è tra i tuoi contatti verificati.</item>
-        <item quantity="many">%d messaggi per te sono trattenuti: chi li ha scritti non è tra i tuoi contatti verificati.</item>
-        <item quantity="other">%d messaggi per te sono trattenuti: chi li ha scritti non è tra i tuoi contatti verificati.</item>
+        <item quantity="one">%d messaggio per te è trattenuto: chi l’ha scritto non è tra i tuoi contatti verificati. Per leggerlo, aggiungi o verifica quella persona.</item>
+        <item quantity="many">%d messaggi per te sono trattenuti: chi li ha scritti non è tra i tuoi contatti verificati. Per leggerli, aggiungi o verifica quelle persone.</item>
+        <item quantity="other">%d messaggi per te sono trattenuti: chi li ha scritti non è tra i tuoi contatti verificati. Per leggerli, aggiungi o verifica quelle persone.</item>
     </plurals>
     <string name="pick_title">A chi vuoi scrivere?</string>
     <string name="pick_shared">Scegli un contatto. Il testo va nel campo del messaggio: decidi tu se inviarlo.</string>
@@ -102,9 +105,9 @@
     <string name="meaning_received">Questo messaggio è stato scritto per te. I telefoni che l’hanno portato non potevano leggerlo.</string>
     <string name="meaning_waiting">Nessun altro telefono l’ha ancora preso. Parte al primo incontro.</string>
     <string name="meaning_travelling">Almeno un altro telefono lo sta portando. Non vuol dire che sia arrivato.</string>
-    <string name="meaning_delivered">Il telefono dell’altra persona l’ha aperto. Non vuol dire che qualcuno l’abbia letto.</string>
+    <string name="meaning_delivered">È arrivato sul dispositivo dell’altra persona. Non vuol dire che sia stato letto.</string>
     <string name="meaning_expired">Il tempo è finito e non è tornata nessuna conferma. Potrebbe essere arrivato lo stesso.</string>
-    <string name="meaning_cancelled">L’invio è stato annullato. Potrebbe essere stato letto prima.</string>
+    <string name="meaning_cancelled">Chiede ai dispositivi che lo trasportano di scartarlo. Può essere già arrivato.</string>
     <string name="meaning_unsupported">Per questo messaggio serve una versione più recente di DropNet.</string>
     <string name="message_unsupported">Messaggio che questa versione non può mostrare</string>
     <string name="message_write">Scrivi un messaggio</string>
@@ -122,7 +125,7 @@
     <string name="details_arrived">Arrivato qui: %s</string>
     <string name="details_until">Viaggia fino a: %s</string>
     <string name="cancel_title">Annullare l’invio?</string>
-    <string name="cancel_text">Ai telefoni che lo portano viene chiesto di eliminarlo. Se è già arrivato, si potrà comunque leggere.</string>
+    <string name="cancel_text">Chiede ai dispositivi che lo trasportano di scartarlo. Può essere già arrivato.</string>
     <string name="cancel_too_late">Non è più in viaggio.</string>
     <string name="delete_title">Eliminare questo messaggio?</string>
     <string name="delete_text">Sparisce solo da questo telefono.</string>
@@ -141,6 +144,8 @@
     <string name="lifetime_3">Va bene quasi sempre</string>
     <string name="lifetime_7">Più possibilità di arrivare</string>
     <string name="chat_empty">Ancora nessun messaggio con %1$s. Perché %1$s possa ricevere i tuoi, anche il tuo codice deve essere tra i contatti verificati sull’altro telefono.</string>
+    <string name="chat_waiting">Se %1$s è qui con te, può volerci qualche minuto. Dopo dieci, controllate su entrambi i telefoni: DropNet aperta, “Partecipa alla rete” attiva, Bluetooth acceso. Fino ad Android 11 serve accesa anche la posizione.</string>
+    <string name="chat_travelling">Un altro telefono l’ha preso. Se %1$s è qui e non lo vede, sull’altro telefono il tuo codice deve essere tra i contatti verificati. “Consegnato” può comparire anche più di un’ora dopo.</string>
     <string name="chat_pending">Non puoi ancora scrivere a %1$s. Prima controlla che il codice sia davvero di %1$s: altrimenti i tuoi messaggi potrebbe leggerli qualcun altro.</string>
     <string name="chat_changed">Il codice di %1$s è cambiato. Finché non verifichi quello nuovo, non parte nulla.</string>
     <string name="chat_draft_kept">Il testo già scritto resta conservato.</string>
@@ -151,10 +156,10 @@
     <string name="contact_add_detail">Scansiona o incolla un codice</string>
     <string name="contact_details">Contatto</string>
     <string name="contacts_section">Persone che conosci</string>
-    <string name="contacts_none">Ancora nessuno. Per scriversi servono i codici di entrambe le persone.</string>
+    <string name="contacts_none">Ancora nessuno. Scansionate i codici a vicenda: per scrivervi servono tutti e due.</string>
     <string name="contact_verified">Verificato</string>
     <string name="contact_pending">Da verificare</string>
-    <string name="contact_changed">Codice cambiato: da verificare</string>
+    <string name="contact_changed">Codice cambiato</string>
 
     <!-- One contact -->
     <string name="number_title">Numero di sicurezza</string>
@@ -178,7 +183,7 @@
     <string name="name_label">Come vuoi chiamare questa persona?</string>
     <string name="name_hint">Nome</string>
     <string name="name_local">Il nome resta su questo telefono.</string>
-    <string name="name_taken">Un altro contatto ha già questo nome.</string>
+    <string name="name_taken">Un altro contatto ha già questo nome. Le maiuscole non fanno differenza.</string>
 
     <!-- New contact -->
     <string name="add_together">Siete insieme</string>
@@ -200,7 +205,7 @@
     <string name="same_name_text">Questo codice è diverso da quello di %s. Se è la stessa persona con un telefono nuovo, il nuovo codice andrà verificato. Se è un’altra persona, scegli un altro nome.</string>
     <string name="same_name_yes">È la stessa persona</string>
     <string name="same_name_no">Cambio il nome</string>
-    <string name="added_verified">%1$s ora è tra i contatti verificati. Adesso tocca al tuo codice: mostralo a %1$s.</string>
+    <string name="added_verified">%1$s ora è tra i contatti verificati. Per ricevere i tuoi messaggi, %1$s deve scansionare anche il tuo codice.</string>
     <string name="added_pending">%1$s ora è tra i contatti. Prima di scrivere, confrontate il numero di sicurezza.</string>
     <string name="added_unchanged">Avevi già questo codice di %1$s, ed è verificato.</string>
     <string name="added_still_pending">Avevi già questo codice di %1$s. È ancora da verificare.</string>
@@ -236,6 +241,7 @@
     <string name="autostart_detail">Dopo un riavvio, senza aprire l’app</string>
     <string name="now_title">Ora su questo telefono</string>
     <string name="met_none">Nessun incontro nell’ultima ora</string>
+    <string name="met_none_check">Se vicino c’è un telefono con DropNet, può volerci qualche minuto. Dopo dieci, controllate su entrambi: DropNet aperta, “Partecipa alla rete” attiva, Bluetooth acceso. Fino ad Android 11 serve accesa anche la posizione.</string>
     <plurals name="met">
         <item quantity="one">%d incontro nell’ultima ora</item>
         <item quantity="many">%d incontri nell’ultima ora</item>
@@ -260,8 +266,8 @@
     <string name="export_row">Esporta un file</string>
     <string name="export_detail">Copia in un file .dropnet tutte le buste di questo telefono</string>
     <string name="more_title">Impostazioni e informazioni</string>
-    <string name="receipts">Conferma le consegne</string>
-    <string name="receipts_detail">Quando questo telefono apre un messaggio, lo fa sapere a chi l’ha scritto. Se la spegni, chi ti scrive vedrà solo “In viaggio” e poi “Scaduto”.</string>
+    <string name="receipts">Conferme di consegna</string>
+    <string name="receipts_detail">Quando un messaggio per te arriva qui, chi l’ha scritto lo viene a sapere. Se le spegni, chi ti scrive vede solo “In viaggio” e poi “Scaduto”.</string>
     <string name="share_app">Passa l’app a qualcuno</string>
     <string name="share_app_detail">A un telefono vicino, senza Internet</string>
     <string name="how_detail">Come viaggiano i messaggi e cosa vogliono dire gli stati</string>
@@ -287,9 +293,14 @@
         <item quantity="other">%d erano già qui.</item>
     </plurals>
     <plurals name="import_refused">
-        <item quantity="one">%d non preso: scaduto, o non c’è più posto.</item>
-        <item quantity="many">%d non presi: scaduti, o non c’è più posto.</item>
-        <item quantity="other">%d non presi: scaduti, o non c’è più posto.</item>
+        <item quantity="one">%d elemento resta fuori. Importa di nuovo lo stesso file per andare avanti. Se è scaduto o non c’è posto, resta fuori.</item>
+        <item quantity="many">%d elementi restano fuori. Importa di nuovo lo stesso file per andare avanti. Quelli scaduti o senza posto restano fuori.</item>
+        <item quantity="other">%d elementi restano fuori. Importa di nuovo lo stesso file per andare avanti. Quelli scaduti o senza posto restano fuori.</item>
+    </plurals>
+    <plurals name="import_stuck">
+        <item quantity="one">%d elemento resta fuori: è scaduto, oppure ora non c’è posto. Puoi riprovare più tardi con lo stesso file.</item>
+        <item quantity="many">%d elementi restano fuori: sono scaduti, oppure ora non c’è posto. Puoi riprovare più tardi con lo stesso file.</item>
+        <item quantity="other">%d elementi restano fuori: sono scaduti, oppure ora non c’è posto. Puoi riprovare più tardi con lo stesso file.</item>
     </plurals>
     <string name="import_damaged">La fine del file non si può leggere. Quello che veniva prima è stato preso.</string>
     <string name="import_failed">Non è stato possibile leggere il file. È un file .dropnet?</string>
@@ -311,7 +322,8 @@
 
     <!-- Test report -->
     <string name="report_title">Rapporto di prova</string>
-    <string name="report_text">Serve a capire come sono andati gli incontri tra telefoni. Contiene modello del telefono, versioni, numeri e tempi contati dall’avvio: niente nomi, testi, chiavi o luoghi. Leggilo, poi decidi se condividerlo.</string>
+    <string name="report_text">Serve a capire come sono andati gli incontri tra telefoni. Contiene modello del telefono, versioni, numeri e tempi contati dall’avvio: niente nomi, testi, chiavi o luoghi. Leggilo, poi decidi se condividerlo. Le prime righe si completano dove lo incolli o lo invii.</string>
+    <string name="report_fill">Da completare, senza nomi né luoghi\nChe cosa facevo:\nChe cosa è successo:\nQuanto ho aspettato:\nAltro telefono, modello e versione:</string>
     <string name="report_loading">Preparazione…</string>
     <string name="report_share">Condividi il rapporto</string>
 

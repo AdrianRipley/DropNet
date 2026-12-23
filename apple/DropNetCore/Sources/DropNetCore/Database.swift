@@ -139,7 +139,7 @@ final class Database {
                     data = Data(bytes: p, count: length)
                 }
                 if type == SQLITE_BLOB { fields[key] = data }
-                else if type == SQLITE_TEXT, let text = String(validating: data, as: UTF8.self) { fields[key] = text }
+                else if type == SQLITE_TEXT, let text = strictUTF8(data) { fields[key] = text }
                 else { throw StoreError.invalidDatabase }
             }
             resultRows.append(Row(values: fields))

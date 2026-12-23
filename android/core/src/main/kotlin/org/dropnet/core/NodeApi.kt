@@ -80,6 +80,9 @@ interface NodeApi {
 
     /** Called on the worker thread after something that screens or links may care about has changed. */
     var onChange: ((Change) -> Unit)?
+
+    /** Writes what is still only in memory. Call it before closing the database; the node is not used afterwards. */
+    fun close() = Unit
 }
 
 enum class LinkKind { BLUETOOTH, NETWORK }

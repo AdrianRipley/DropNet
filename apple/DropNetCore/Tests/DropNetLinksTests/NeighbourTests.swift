@@ -110,9 +110,12 @@ final class NeighbourTests: XCTestCase {
         XCTAssertEqual(peers.names, ["1", "3"])
         peers.listed(["3", "4", "5"], now: 700_000)
         XCTAssertTrue(peers.names.contains("3")); XCTAssertEqual(peers.names.count, 2)
+        // What was known of an old name is not kept: its address can belong to somebody else now.
+        XCTAssertTrue(peers.resolved("3", address: "C", now: 700_000, revision: 1, busy: []))
+        peers.listed(["3"], now: 1_299_999); XCTAssertNil(peers.next(now: 1_299_999, revision: 1, busy: ["C"]))
         // Old, but the system still lists it: it starts again and does not stay forgotten.
         peers.listed(["3"], now: 1_300_000)
-        XCTAssertNotNil(due(peers, 1_300_000))
+        XCTAssertEqual(peers.next(now: 1_300_000, revision: 1, busy: ["C"]), "3")
     }
 
     func testANameLeftOutGetsThePlaceOfOneThatLeaves() {

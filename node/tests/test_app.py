@@ -339,6 +339,15 @@ class ReportTest(Case):
             '+0.5 s net a1 connected', '+1.0 s net a1 refused after 0.2 s [x1000, last +1000.0 s]',
             '+2000.0 s net a1 connected', '+2001.0 s net a1 sent=5', '+2002.0 s net a1 sent=6'])
 
+    async def test_failed_meetings_with_different_counts_share_a_line(self):
+        program = self.program()
+        self.addCleanup(program.close)
+        program._event('earlier')
+        for n in range(500):
+            program._event(f'+{n}.0 s net responder sent={n} received={n} bytes={n * 100} 0.1 s failed')
+        self.assertIn('earlier', program.report())
+        self.assertIn('[x500, last +499.0 s]', program.report())
+
     async def test_unexpected_errors_say_only_their_kind(self):
         await self.running(self.program())
         with self.assertLogs('dropnet', logging.ERROR) as logs:
@@ -369,6 +378,14 @@ class WithoutLibrariesTest(unittest.IsolatedAsyncioTestCase):
 
 
 class PrivateFileTest(unittest.TestCase):
+    def test_leftover_temporary_file_is_replaced(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            (folder / 'x.tmp').touch()
+            app.write_private(folder, 'x', {'value': 1})
+            self.assertEqual(app.read_private(folder, 'x'), {'value': 1})
+            self.assertFalse((folder / 'x.tmp').exists())
+
     def test_damaged_or_missing(self):
         with tempfile.TemporaryDirectory() as folder:
             folder = Path(folder)

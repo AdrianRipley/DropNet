@@ -1,17 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Identities, envelopes and receipts (protocol/SPEC.md, sections 2 to 5 and 10).
 
-Needs `cryptography` >= 47, which provides HPKE Base mode. No primitive is implemented here.
+Identities need `cryptography` >= 47 for HPKE Base mode. No primitive is implemented here.
 """
 import base64
 import hashlib
 import os
 from dataclasses import dataclass, field
-
-from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives import hpke, serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
-from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 
 from .ed25519_check import L, valid_public_key
 
@@ -28,10 +23,8 @@ NO_TOKEN = bytes(16)
 EXT_RECEIVE_KEY = 1
 RECEIVE_KEY_HOURS = 335
 CODE_PREFIX = 'dropnet:1:'
-SUITE = hpke.Suite(hpke.KEM.X25519, hpke.KDF.HKDF_SHA256, hpke.AEAD.CHACHA20_POLY1305)
 _FIXED_BYTES = 42
 _SIG_BYTES = 64
-_RAW = dict(encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw)
 
 
 class Rejected(ValueError):
@@ -89,6 +82,7 @@ class Receipt:
 
 def valid_x25519(key):
     """Canonical and not of small order (all-zero shared secret)."""
+    from ._crypto import X25519PrivateKey, X25519PublicKey
     if len(key) != 32 or int.from_bytes(key, 'little') >= 2**255 - 19:
         return False
     try:
@@ -136,9 +130,10 @@ class PublicIdentity:
 
 class LocalIdentity:
     def __init__(self, ed_seed, x_private):
+        from ._crypto import Ed25519PrivateKey
         self.ed_seed, self.x_private = bytes(ed_seed), bytes(x_private)
         self._ed = Ed25519PrivateKey.from_private_bytes(self.ed_seed)
-        self.public = PublicIdentity(self._ed.public_key().public_bytes(**_RAW), x_public(self.x_private))
+        self.public = PublicIdentity(self._ed.public_key().public_bytes_raw(), x_public(self.x_private))
 
     @classmethod
     def generate(cls):
@@ -149,7 +144,8 @@ class LocalIdentity:
 
 
 def x_public(private):
-    return X25519PrivateKey.from_private_bytes(private).public_key().public_bytes(**_RAW)
+    from ._crypto import X25519PrivateKey
+    return X25519PrivateKey.from_private_bytes(private).public_key().public_bytes_raw()
 
 
 @dataclass(frozen=True)
@@ -197,6 +193,7 @@ def seal(sender, recipient, text, created, expires, secret, receipt=True, ext=No
     header = bytes([ENVELOPE]) + commit_of(secret) + expires.to_bytes(4, 'big')
     message = Message(TEXT, sender.public.contact_id, created, secret if receipt else NO_TOKEN, ext or {}, text)
     plain = plaintext(sender, recipient, header, message)
+    from ._crypto import SUITE, X25519PublicKey
     key, info = receive_key or recipient.x, b'DropNet/hpke/4' + header
     if encrypt is None:
         body = SUITE.encrypt(plain, X25519PublicKey.from_public_bytes(key), info=info)
@@ -211,6 +208,7 @@ def _written_in_time(created, expires):
 
 def _signed_by(contact, signature, data):
     """Stricter than the library, so that every implementation accepts the same signatures."""
+    from ._crypto import Ed25519PublicKey, InvalidSignature
     try:
         Ed25519PublicKey.from_public_bytes(contact.ed).verify(signature, data)
     except InvalidSignature:
@@ -258,6 +256,7 @@ def open_envelope(envelope, me, private_keys, contact_of):
     `contact_of(contact_id)` returns the PublicIdentity of a verified contact or None.
     Raises Rejected('NOT_MINE') when no key opens it, or another reason if it is for this user.
     """
+    from ._crypto import SUITE, X25519PrivateKey
     info = b'DropNet/hpke/4' + envelope.header
     # A damaged key of this node must be noticed, not mistaken for an envelope of somebody else.
     for private in [X25519PrivateKey.from_private_bytes(key) for key in private_keys]:

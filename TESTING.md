@@ -42,15 +42,15 @@ events.
 5. Bring B near C.
 
 **Expect:** C shows the message although A is off. B never shows it.
-**Note:** whether it arrived, the time after step 5, whether B's "messages of others" number was 1 or more
-before step 5.
+**Note:** whether it arrived, the time after step 5, whether B carried 1 or more of other people's
+messages before step 5 (the number is under Network).
 
 ### 3. The receipt comes back to A
 **Preparation:** continue from test 2, with delivery confirmations on at C.
 1. Leave B and C together for at least 70 minutes: the receipt is released 10 to 60 minutes after arrival.
 2. Switch A on and bring it near B. Keep C away.
 
-**Expect:** A shows *Delivered*. B's count of messages of others goes down.
+**Expect:** A shows *Delivered*. On B the number of other people's messages goes down.
 **Note:** times of each step and when the state changed. Repeat once with confirmations off at C: A should
 never show *Delivered*.
 

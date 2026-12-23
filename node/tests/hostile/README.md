@@ -10,9 +10,6 @@ each takes about a minute. They show problems, they do not assert: read the prin
     python b_churn.py 20 1000         # cost of connections from one address, state after 1000 ruined ones
     python d_mdns.py base | starve 2000 40 | fill 300 40 | burst 40000 | reflect 60
     python f_filter.py                # which announced addresses would be called (nothing is sent)
-    python e_web.py                   # the page: foreign requests, 40 silent connections, ruined files
-    python g_browser.py [firefox]     # where the secret of the page ends up (stand-in browser, no window)
-    python i_rest.py                  # slow neighbours, 1000 ruined requests, memory of the largest import
     ./h_run.sh <repository>/node <python> "$DN_WORK"   # systemd user unit, today's options and stricter ones
 
 `srv.py` is the real `Program` plus a line of measures twice a second (memory, descriptors, tasks, writes).

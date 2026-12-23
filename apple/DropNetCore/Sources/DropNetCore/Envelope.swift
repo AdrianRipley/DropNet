@@ -20,6 +20,12 @@ func be(_ value: Int64, _ width: Int = 4) -> Data {
 
 func number(_ bytes: Data) -> Int64 { bytes.reduce(0) { ($0 << 8) | Int64($1) } }
 
+/// The text, or nil if the bytes are not valid UTF-8. `String(validating:as:)` needs iOS 18 and macOS 15.
+func strictUTF8(_ bytes: Data) -> String? {
+    let text = String(decoding: bytes, as: UTF8.self) // a wrong byte becomes U+FFFD, so the bytes no longer match
+    return text.utf8.elementsEqual(bytes) ? text : nil
+}
+
 enum Rejection: String, Error {
     case MALFORMED, PADDING, NOT_MINE, CREATED, TOKEN, UNKNOWN_SENDER, SIGNATURE
 }
@@ -114,7 +120,7 @@ struct Item {
                   reader.data.allSatisfy({ $0 == 0 }) else { throw Rejection.PADDING }
             var text = ""
             if kind == 1 {
-                guard (1...800).contains(body.count), let decoded = String(validating: body, as: UTF8.self)
+                guard (1...800).contains(body.count), let decoded = strictUTF8(body)
                 else { throw Rejection.MALFORMED }
                 text = decoded
             }

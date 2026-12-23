@@ -78,6 +78,8 @@ class Node:
     """wall and elapsed return milliseconds. rng controls public choices only."""
 
     def __init__(self, folder, *, carrier=False, limits=PHONE, wall=_wall, elapsed=_elapsed, rng=None):
+        if not carrier:
+            from . import _crypto  # noqa: F401 - fail before taking the folder
         self._wall, self._elapsed = wall, elapsed
         self._rng = rng or secrets.SystemRandom()
         self._limits, self._budget = limits, Budget(limits)

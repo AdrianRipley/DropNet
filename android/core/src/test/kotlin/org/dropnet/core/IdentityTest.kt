@@ -15,7 +15,7 @@ class IdentityTest {
 
     @Test fun sharedInvalidKeysAreRefused() {
         val rows = vectorLines("invalid_public_keys.txt").map { it.split(" ", limit = 3) }
-        assertTrue(rows.size >= 20)
+        assertEquals(26, rows.size)
         for ((kind, hex, why) in rows) {
             val code = if (kind == "ed25519") code(unhex(hex), alice.public.x) else code(alice.public.ed, unhex(hex))
             assertThrows("$kind $why", IllegalArgumentException::class.java) { PublicIdentity.parse(code) }

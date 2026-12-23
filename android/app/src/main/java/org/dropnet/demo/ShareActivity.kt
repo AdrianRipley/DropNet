@@ -27,7 +27,8 @@ class ShareActivity : ScreenActivity() {
     }
 
     override fun showChat(contact: Long) {
-        startActivity(MainActivity.chat(this, contact).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        Memory.chat = contact
+        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         finish()
     }
 

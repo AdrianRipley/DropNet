@@ -94,9 +94,13 @@ class NetworkTab(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         status.show(Status.of(ui, overview))
         Status.clock(ui, overview).let { clock.visibility = if (it == null) View.GONE else View.VISIBLE; it?.let(clock::show) }
         val last = overview.lastEncounter
+        val alone = overview.encounters == 0
+        // As long as something is missing on this phone, the line above says what.
+        val check = alone && ui.host.participating && ui.host.radio == Host.Radio.ON
         met.text = ui.titled(
-            if (overview.encounters == 0) text(R.string.met_none) else numbers.getQuantityString(R.plurals.met, overview.encounters, overview.encounters),
-            last?.let { text(R.string.met_last, DateUtils.getRelativeTimeSpanString(it, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)) })
+            if (alone) text(R.string.met_none) else numbers.getQuantityString(R.plurals.met, overview.encounters, overview.encounters),
+            listOfNotNull(last?.let { text(R.string.met_last, DateUtils.getRelativeTimeSpanString(it, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)) },
+                if (check) text(R.string.met_none_check) else null).joinToString("\n").ifEmpty { null })
         carried.text = numbers.getQuantityString(R.plurals.carried, overview.carried, overview.carried)
         travelling.text = numbers.getQuantityString(R.plurals.travelling, overview.travelling, overview.travelling)
         space.text = text(R.string.space_used, Formatter.formatShortFileSize(ui, overview.bytes))
@@ -258,7 +262,8 @@ class ReportScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         copy.isEnabled = false
         ui.host.report { text ->
             if (!ui.has(this)) return@report
-            report.text = text
+            // Model and versions are in the report; only the person knows the rest.
+            report.text = listOf(text(R.string.report_fill), text).joinToString("\n\n")
             share.isEnabled = true
             copy.isEnabled = true
             shown()

@@ -13,7 +13,7 @@ of devices moves between you.
 
 ## Versions
 
-All three speak [protocol 4](protocol/SPEC.md). Both people must add and verify each other before they
+All versions speak [protocol 4](protocol/SPEC.md). Both people must add and verify each other before they
 can write.
 
 | Version | Guide |
@@ -21,6 +21,7 @@ can write.
 | Android 8 or later (Bluetooth and files) | [docs/ANDROID.md](docs/ANDROID.md) |
 | iPhone, iPad and Mac | [apple/README.md](apple/README.md) |
 | Computer and Raspberry Pi: Linux, macOS, Windows | [node/README.md](node/README.md) |
+| Linux carrier only, one file for Python 3.11+ | [Standalone carrier](node/README.md#standalone-carrier) |
 
 How to use them, for everyone: [guide in English](docs/GUIDE.md), [guida in italiano](docs/GUIDA.md).
 

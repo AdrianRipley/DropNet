@@ -38,13 +38,23 @@ class Markup(unittest.TestCase):
         self.assertIn('JSON.stringify({ ticket })', SCRIPT)
 
     def test_a_refused_address_is_explained(self):
-        self.assertIn('if (!await login(hash)) { gate(true); return; }', SCRIPT)
+        start = SCRIPT.split('async function start() {')[1].split('\n}')[0]
+        self.assertIn('refused = !await login(hash);', start)
+        self.assertIn('if (!base) { gate(refused); return; }', start)
+        self.assertIn("if (refused) say(t('gate.stillOpen'))", start)
+        self.assertIn("else if (refused && screen === 'gate') gate(true)", start)
+        self.assertLess(start.index('await refresh()'), start.index("say(t('gate.stillOpen'))"))
         self.assertIn("if (used) notice('gate', 'gate.title', 'gate.used', 'gate.usedWho')", SCRIPT)
         for lang, other in (('it', 'un altro programma o un\'altra persona'), ('en', 'another program or another person')):
             self.assertIn('dropnet open', STRINGS[lang]['gate.used'])
             self.assertIn(other, STRINGS[lang]['gate.usedWho'])
             self.assertIn(STRINGS[lang]['net.lock'], STRINGS[lang]['gate.usedWho'])
         self.assertIn("act('lock', {})", SCRIPT)
+
+    def test_a_ticket_pasted_in_an_open_tab_starts_login(self):
+        changed = SCRIPT.split("window.addEventListener('hashchange', () => {")[1].split('\n}')[0]
+        self.assertIn('const hash = location.hash.slice(1)', changed)
+        self.assertIn("if (hash && !hash.startsWith('/')) { start(); return; }", changed)
 
     def test_a_file_goes_as_it_is(self):
         self.assertIn("'Content-Type': 'application/octet-stream' }, body }", SCRIPT)

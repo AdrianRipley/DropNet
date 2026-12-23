@@ -92,7 +92,7 @@ Logical tables; names may differ.
 | expired | the time is over without a receipt | Scaduto | Expired |
 | cancelled | the user cancelled it | Annullato | Cancelled |
 
-"Delivered" means that the recipient's device opened it, not that somebody read it. "Expired" does
+"Delivered" means that it reached the recipient's device, not that somebody read it. "Expired" does
 not mean that it did not arrive: the receipt may have been lost or turned off. A cancelled message stays
 cancelled, whatever receipt arrives; it may have been read before.
 
@@ -176,6 +176,7 @@ The same things have the same names everywhere:
 | setting for receipts | Conferme di consegna | Delivery confirmations |
 | files | Importa un file, Esporta un file | Import a file, Export a file |
 | encounters | Incontri | Encounters |
+| switch for the whole node | Partecipa alla rete | Take part in the network |
 | meaning of *delivered* | È arrivato sul dispositivo dell'altra persona. Non vuol dire che sia stato letto. | It reached the other person's device. That does not mean it has been read. |
 | clock warning | Alcuni dispositivi vicini hanno un'ora diversa. Se quella di questo dispositivo è giusta, non cambiare nulla. | Some devices nearby have a different time. If the time of this device is right, change nothing. |
 | meaning of *cancelled* | Chiede ai dispositivi che lo trasportano di scartarlo. Può essere già arrivato. | Asks the devices that carry it to discard it. It may have arrived already. |

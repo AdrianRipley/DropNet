@@ -15,6 +15,10 @@ object Memory {
     /** Contacts with a message being saved right now, so that a second tap cannot send it twice. */
     val sending = HashSet<Long>()
 
+    /** The conversation that [MainActivity] opens next. Not in its intent, because other apps can write those. */
+    var chat: Long? = null
+    fun takeChat(): Long? = chat.also { chat = null }
+
     /** A file is being read or written. */
     var busy = false
 
@@ -43,6 +47,7 @@ object Memory {
     fun clear() {
         drafts.clear()
         sending.clear()
+        chat = null
         notice = null
         said?.cancel()
     }

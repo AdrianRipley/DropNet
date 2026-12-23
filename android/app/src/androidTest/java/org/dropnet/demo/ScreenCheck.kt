@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import org.dropnet.core.ContactState
+import org.dropnet.core.Imported
 import org.dropnet.core.LocalIdentity
 import org.dropnet.core.MessageState
 import org.dropnet.core.PublicIdentity
@@ -30,10 +31,10 @@ object ScreenCheck {
         try {
             for ((name, part) in listOf(
                 "first start" to ::firstStart, "my code" to ::myCode, "scanned in person" to ::scanned, "links" to ::links,
-                "every outcome of adding" to ::outcomes, "verification" to ::verification, "chats" to ::chats, "writing" to ::writing,
+                "every outcome of adding" to ::outcomes, "similar names" to ::similarNames, "verification" to ::verification, "chats" to ::chats, "writing" to ::writing, "first message" to ::firstMessage, "notification" to ::notification, "back" to ::back,
                 "long conversation" to ::longConversation, "not verified" to ::notVerified, "status" to ::status, "network" to ::network,
                 "files" to ::files, "identity" to ::identity, "shared text" to ::sharedText, "shared file" to ::sharedFile, "erase" to ::erase,
-            )) try { fresh(); part() } catch (failure: Throwable) {
+            ).filter { test.part == null || test.part == it.first }.also { check(it.isNotEmpty()) { "no part ${test.part}" } }) try { fresh(); part() } catch (failure: Throwable) {
                 val line = failure.stackTrace.firstOrNull { it.className.startsWith(ScreenCheck::class.java.name) }?.lineNumber
                 failures += "$name, line $line: ${failure.javaClass.simpleName} ${failure.message}"
                 on.keep("failed-$name")
@@ -163,9 +164,14 @@ object ScreenCheck {
         on.see(R.string.added_verified, "Marta")
         check(person("Marta").state == ContactState.VERIFIED)
         on.look("11-contact-verified")
+        // The other half: the other person scans too.
+        on.tap(R.string.my_code_show)
+        on.see(R.string.my_code_picture)
+        on.back()
+        on.see(R.string.message_write)
 
         on.back()
-        on.open(Intent(on.context, MainActivity::class.java))
+        on.see(R.string.empty_no_chats_title)
         on.tap(R.string.tab_contacts)
         on.tap(R.string.contact_add)
         scanning(newCode()) { on.tap(R.string.scan) }
@@ -228,6 +234,57 @@ object ScreenCheck {
         on.look("14-contact-key-changed")
     }
 
+    /** Upper and lower case and wide letters do not make another name: a text must not go to the wrong one of two. */
+    private fun similarNames() {
+        host.live { person("Luca", ContactState.VERIFIED); person("Marta", ContactState.VERIFIED) }
+        for (name in listOf("luca", "ＬＵＣＡ")) {
+            link(newCode())
+            on.see(R.string.code_received)
+            on.type(name)
+            on.tap(R.string.add)
+            on.see(R.string.same_name_title, "Luca")
+            on.tap(R.string.same_name_no)
+            check(node.people.size == 2 && person("Luca").state == ContactState.VERIFIED) { "\"$name\" was added" }
+            // The arrow of the page: the button of the system would first close the keyboard, if it is back by then.
+            on.tap(R.string.back)
+            on.see(R.string.empty_no_chats_title)
+        }
+        // Scanned from the phone of the person: still one contact, blocked until the number was compared.
+        on.open()
+        on.tap(R.string.tab_contacts)
+        on.tap(R.string.contact_add)
+        scanning(newCode()) { on.tap(R.string.scan) }
+        on.type("luca")
+        on.tap(R.string.add)
+        on.tap(R.string.same_name_yes)
+        on.see(R.string.in_person_title, "Luca")
+        on.tap(R.string.in_person_yes)
+        on.see(R.string.added_changed, "Luca")
+        check(node.people.size == 2 && person("Luca").state == ContactState.KEY_CHANGED)
+
+        on.back()
+        on.see(R.string.my_code_title)
+        on.reach("Marta")
+        on.tapText("Marta")
+        on.tap(R.string.rename)
+        for (name in listOf("luca", "ＬＵＣＡ")) {
+            on.type(name)
+            on.tap(R.string.save)
+            on.see(R.string.name_taken)
+            check(on.written() == name && node.people.any { it.name == "Marta" }) { "renamed to \"$name\"" }
+            on.type("Marta")
+        }
+        on.type("  ")
+        on.tap(R.string.save)
+        on.see(R.string.added_bad_name)
+        // Its own name in another way is not taken.
+        on.type("MARTA")
+        on.tap(R.string.save)
+        on.gone(R.string.save)
+        on.seeText("MARTA")
+        check(node.people.map { it.name }.toSet() == setOf("Luca", "MARTA"))
+    }
+
     private fun verification() {
         populate()
         on.open()
@@ -261,9 +318,8 @@ object ScreenCheck {
         on.see(R.string.save)
         on.type("Marta")
         on.tap(R.string.save)
-        on.seeText("Nonna Rosa")
-        on.tap(R.string.rename)
-        on.see(R.string.save)
+        on.see(R.string.name_taken)
+        check(on.written() == "Marta") { "the refused name was lost" }
         on.type("Rosa")
         on.look("18-rename")
         on.tap(R.string.save)
@@ -377,6 +433,106 @@ object ScreenCheck {
         check(node.letters.none { it.text.startsWith("èè") })
     }
 
+    /** Two people at a table: what each step says while it works, and when it does not. */
+    private fun firstMessage() {
+        host.live { person("Marta", ContactState.VERIFIED); encounters = 0 }
+        on.open()
+        on.see(R.string.status_on_alone)
+        on.see(R.string.empty_no_chats_title)
+        on.look("44-no-chats")
+        on.tap(R.string.message_new)
+        on.tapText("Marta")
+        on.see(R.string.chat_empty, "Marta")
+        on.look("45-first-conversation")
+        on.type("Ci sei?")
+        on.tap(R.string.send)
+        on.see(R.string.chat_waiting, "Marta")
+        on.look("46-first-waiting")
+        // Something is missing here: that comes first, with the button that puts it right.
+        host.radio = Host.Radio.BLUETOOTH_OFF
+        host.changed()
+        on.see(R.string.status_bluetooth)
+        on.see(R.string.turn_on)
+        check(on.find(on.words(R.string.chat_waiting, "Marta")) == null) { "two pieces of advice at once" }
+        on.look("47-first-waiting-bluetooth-off")
+        host.radio = Host.Radio.ON
+        val mine = node.letters.last().id
+        host.live { setState(mine, MessageState.TRAVELLING, 1); encounters = 1 }
+        on.see(R.string.chat_travelling, "Marta")
+        on.look("48-first-travelling")
+        // Once something has arrived there is no more need for advice.
+        host.live { letter(people.first(), "Eccomi", 0, MessageState.RECEIVED) }
+        on.seePart("Eccomi")
+        on.until("the advice is gone") { on.find(on.words(R.string.chat_travelling, "Marta")) == null }
+        on.back()
+        host.live { encounters = 0 }
+        on.tap(R.string.tab_network)
+        on.seePart(on.words(R.string.met_none_check))
+        on.look("49-network-alone")
+        host.radio = Host.Radio.BLUETOOTH_OFF
+        host.changed()
+        on.until("only what is missing here is told") { on.find(on.words(R.string.status_bluetooth)) != null && !on.finds(on.words(R.string.met_none_check)) }
+    }
+
+    /** Whoever looks at the screen when a notification is tapped must not see who has written, nor what. */
+    private fun notification() {
+        populate()
+        on.open()
+        on.tapText("Marta")
+        on.see(R.string.send)
+        on.type("begun")
+        // Coming back with the icon changes nothing, with the notification it leads to the list.
+        on.awayAndBack()
+        on.see(R.string.send)
+        message("Perfetto, ci sono")
+        on.see(R.string.meaning_travelling)
+        on.openNotification()
+        on.see(R.string.message_new)
+        check(on.field() == null && on.find(on.words(R.string.meaning_travelling)) == null) { "the conversation is still on the screen" }
+        on.tapText("Marta")
+        on.until("the text that was begun is kept") { on.written() == "begun" }
+        on.back()
+        on.tap(R.string.tab_network)
+        on.see(R.string.take_part)
+        on.openNotification()
+        on.see(R.string.message_new)
+        // Another app cannot choose a conversation.
+        on.open(Intent(on.context, MainActivity::class.java).putExtra("org.dropnet.demo.CONTACT", person("Marta").id))
+        on.settle()
+        check(on.field() == null) { "an intent from outside opened a conversation" }
+
+        // The first start is not skipped.
+        on.closeAll()
+        on.test.runOnMainSync { Choices.clear(on.context) }
+        on.open()
+        on.see(R.string.welcome_title)
+        on.openNotification()
+        on.settle()
+        on.see(R.string.welcome_title)
+    }
+
+    /**
+     * Every "back" leads one step up and the last one leaves the app. With `enableOnBackInvokedCallback` in the manifest
+     * Android 13 and later go through the callback of [ScreenActivity.backChanged], otherwise through `onBackPressed`.
+     */
+    private fun back() {
+        populate()
+        on.open()
+        on.tap(R.string.tab_network)
+        on.reach(on.words(R.string.about_title))
+        on.tap(R.string.about_title)
+        on.tap(R.string.licence_zxing)
+        on.seePart("Apache License")
+        on.back()
+        on.see(R.string.licences_title)
+        on.back()
+        on.see(R.string.files_title)
+        on.back()
+        on.see(R.string.message_new)
+        on.back()
+        on.until("the last \"back\" leaves the app") { on.away() }
+    }
+
     private fun longConversation() {
         host.live {
             val marta = person("Marta", ContactState.VERIFIED)
@@ -463,6 +619,7 @@ object ScreenCheck {
         on.look("33-network-end")
         on.tap(R.string.report_title)
         on.seePart("invented phone")
+        on.seePart(on.words(R.string.report_fill))
         on.look("34-report")
         on.back()
         on.tap(R.string.about_title)
@@ -499,6 +656,17 @@ object ScreenCheck {
             on.turned { on.see(R.string.import_done) }
             on.tap(R.string.ok)
             on.gone(R.string.import_done)
+            // A long file: the first time only a part, then more, at last nothing new.
+            for ((done, left) in listOf(Imported(500, 0, 340, false) to R.plurals.import_refused, Imported(330, 500, 10, false) to R.plurals.import_refused,
+                Imported(0, 830, 10, false) to R.plurals.import_stuck)) {
+                host.live { imported = done }
+                picking(Intent.ACTION_OPEN_DOCUMENT, Uri.fromFile(file)) { on.tap(R.string.import_row) }
+                on.see(R.string.import_done)
+                on.seePart(on.speaking.resources.getQuantityString(left, done.refused, done.refused))
+                if (done.refused == 340) on.look("43-import-partial")
+                on.tap(R.string.ok)
+                on.gone(R.string.import_done)
+            }
             picking(Intent.ACTION_CREATE_DOCUMENT, Uri.fromFile(file)) { on.tap(R.string.export_row) }
             on.see(R.string.export_done)
             check(file.readText() == "invented")

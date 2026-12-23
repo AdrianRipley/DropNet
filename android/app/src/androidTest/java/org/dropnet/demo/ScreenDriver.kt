@@ -171,13 +171,19 @@ class ScreenDriver(val test: SelfTestInstrumentation) {
         }
     }
 
+    /** The app may do it a little later: look for what comes next before opening something else. */
     fun back() { phone.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK); settle() }
 
-    /** Leaves the app and comes back as from the list of recent apps. */
+    fun away() = phone.rootInActiveWindow.let { it != null && it.packageName != context.packageName }
+
+    /** What the notifications of the app do. */
+    fun openNotification() = open()
+
+    /** Leaves the app and comes back with its icon. */
     fun awayAndBack() {
         phone.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
-        until("the app is in the background") { phone.rootInActiveWindow?.packageName != context.packageName }
-        open()
+        until("the app is in the background") { away() }
+        open(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClass(context, MainActivity::class.java))
         until("the app is back") { phone.rootInActiveWindow?.packageName == context.packageName }
     }
 

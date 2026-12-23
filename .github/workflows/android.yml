@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-name: Android build and SQLite relay test
+name: Android app, tests and emulators
 
 on:
   push:
@@ -65,7 +65,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [29, 35]
+        # 26 is the oldest Android the app declares.
+        api: [26, 29, 35]
     steps:
       - name: Download built APKs
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -94,7 +95,7 @@ jobs:
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             mkdir -p build/reports/relay
-            bash --noprofile --norc -eo pipefail -c 'timeout 120 adb shell am instrument -w -r -e disposable true org.dropnet.demo.test/org.dropnet.demo.SelfTestInstrumentation | tee build/reports/relay/instrumentation.txt; tr -d "\r" < build/reports/relay/instrumentation.txt | grep -Fx "INSTRUMENTATION_RESULT: dropnet_status=passed"'
+            bash --noprofile --norc -c 'timeout 240 adb shell am instrument -w -r -e disposable true org.dropnet.demo.test/org.dropnet.demo.SelfTestInstrumentation | tr -d "\r" | tee build/reports/relay/instrumentation.txt; grep -Fxq "INSTRUMENTATION_RESULT: dropnet_status=passed" build/reports/relay/instrumentation.txt || { adb logcat -d -b crash -b main "AndroidRuntime:E" "TestRunner:V" "*:S" | tail -n 200 | tee build/reports/relay/crash.txt; exit 1; }'
 
       - name: Upload instrumentation result
         if: always()

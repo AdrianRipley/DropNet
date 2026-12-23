@@ -7,17 +7,21 @@ import android.os.Bundle
 
 /**
  * Invoke with adb shell am instrument -w -r org.dropnet.demo.test/org.dropnet.demo.SelfTestInstrumentation; -r exposes
- * the status field. `-e only node|platform|screens` runs one group. Add `-e disposable true` only on an emulator: the
+ * the status field. `-e only node|platform|screens` runs one group;
+ * `-e part "first start"` only that part of the screens, to look into a failure. Add `-e disposable true` only on an emulator: the
  * checks may then destroy and replace the identity and the data of this installation.
  */
 class SelfTestInstrumentation : Instrumentation() {
     private var only: String? = null
+    var part: String? = null
+        private set
     var disposable = false
         private set
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         only = arguments?.getString("only")
+        part = arguments?.getString("part")
         disposable = arguments?.getString("disposable") == "true"
         start()
     }

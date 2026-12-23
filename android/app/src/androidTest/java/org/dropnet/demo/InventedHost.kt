@@ -46,7 +46,7 @@ class InventedNode : NodeApi {
     private fun next() = ++last
 
     override fun overview() = Overview(128, letters.count { it.travels() }, 4096, 131_072, encounters,
-        System.currentTimeMillis() - 12 * MINUTE, letters.count { it.unread() }, heldBack, clockSuspect)
+        if (encounters == 0) null else System.currentTimeMillis() - 12 * MINUTE, letters.count { it.unread() }, heldBack, clockSuspect)
 
     override fun chats(): List<Chat> = letters.groupBy { it.contact }.map { (contact, all) ->
         Chat(people.first { it.id == contact }, all.maxBy { it.received }, all.count { it.unread() })

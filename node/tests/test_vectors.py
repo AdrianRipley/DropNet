@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT / 'node' / 'scripts'))
 
 import hpke_reference  # noqa: E402
 import make_vectors  # noqa: E402
-from dropnet_node import envelope as e  # noqa: E402
+from dropnet_node import _crypto, envelope as e  # noqa: E402
 from dropnet_node import frames as f  # noqa: E402
 from dropnet_node.encounter import Encounter, Limits  # noqa: E402
 from dropnet_node.ed25519_check import valid_public_key  # noqa: E402
@@ -55,7 +55,7 @@ class VectorTest(unittest.TestCase):
                                                    v['ephemeral_ikm'], v['aad']))
         key = X25519PrivateKey.from_private_bytes(v['recipient_private'])
         without_aad = hpke_reference.seal(v['plaintext'], v['recipient_public'], v['info'], v['ephemeral_ikm'])
-        self.assertEqual(v['plaintext'], e.SUITE.decrypt(without_aad, key, info=v['info']))
+        self.assertEqual(v['plaintext'], _crypto.SUITE.decrypt(without_aad, key, info=v['info']))
 
     def test_identities(self):
         for name, values in load('identities.txt'):

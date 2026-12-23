@@ -2,6 +2,7 @@
 package org.dropnet.demo
 
 import android.annotation.SuppressLint
+import android.app.AlertDialog
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -17,7 +18,6 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
-import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -72,6 +72,8 @@ class ContactScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
     private lateinit var page: WideScroll
     private lateinit var note: TextView
     private lateinit var state: TextView
+    private lateinit var showMine: Button
+    private lateinit var showMineLater: View
     private lateinit var write: Button
     private lateinit var explanation: TextView
     private lateinit var how: TextView
@@ -89,8 +91,9 @@ class ContactScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
                 visibility = View.GONE
             }
             state = words("", above = 12)
+            showMine = button(R.string.my_code_show, icon = R.drawable.ic_qr, above = 16) { ui.open(Place.MY_CODE) }
             write = button(R.string.message_write, icon = R.drawable.ic_edit, above = 16) { ui.showChat(who) }
-            row(R.drawable.ic_qr, R.string.my_code_show, R.string.my_code_show_why) { ui.open(Place.MY_CODE) }
+            showMineLater = row(R.drawable.ic_qr, R.string.my_code_show, R.string.my_code_show_why) { ui.open(Place.MY_CODE) }
 
             section(R.string.number_title)
             explanation = words("")
@@ -117,6 +120,10 @@ class ContactScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         if (old != null && old.shownKey != person.shownKey) ui.say(R.string.number_new)
         bar.title.text = person.name
         val verified = person.state == ContactState.VERIFIED
+        // Just added in person: the other one has to scan too, before anything is written.
+        val first = verified && args.getString(ADDED) == AddResult.ADDED.name
+        showMine.visibility = if (first) View.VISIBLE else View.GONE
+        showMineLater.visibility = if (first) View.GONE else View.VISIBLE
         note.visibility = args.getString(ADDED)?.let {
             note.text = Words.added(ui, AddResult.valueOf(it), person)
             View.VISIBLE
@@ -162,19 +169,28 @@ class ContactScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         val person = contact ?: return
         val field = ui.nameField(person.name)
         field.setSelection(field.length())
-        ui.ask {
+        val content = Column(ui).apply { setPadding(ui.dp(20), 0, ui.dp(20), 0) }
+        content.put(field)
+        val problem = content.words("", R.style.Words_Problem).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE
+            visibility = View.GONE
+        }
+        val question = ui.ask {
             setTitle(R.string.rename)
             setMessage(R.string.name_local)
-            setView(FrameLayout(ui).apply { setPadding(ui.dp(20), 0, ui.dp(20), 0); addView(field) })
-            setPositiveButton(R.string.save) { _, _ ->
-                val name = field.text.toString()
-                ask({ it.rename(who, name) }) { result ->
-                    if (result == AddResult.NAME_TAKEN) ui.say(R.string.name_taken)
-                    else if (result == AddResult.INVALID_NAME) ui.say(R.string.added_bad_name)
-                    refresh()
-                }
-            }
+            setView(content)
+            setPositiveButton(R.string.save, null)
             setNegativeButton(R.string.not_now, null)
+        }
+        // Set here and not above: a refused name stays in the field, to be corrected.
+        question.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            ask({ it.rename(who, field.text.toString()) }) { result ->
+                if (result == AddResult.NAME_TAKEN || result == AddResult.INVALID_NAME) {
+                    problem.text = Words.added(ui, result, null)
+                    problem.visibility = View.VISIBLE
+                } else question.dismiss()
+                refresh()
+            }
         }
     }
 
@@ -301,23 +317,24 @@ class AddScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         say(null)
         ask({ node -> node.contacts().firstOrNull { ContactRules.sameName(it.name, called) }?.takeIf { it.key != PublicIdentity.parse(code) && it.pendingKey != PublicIdentity.parse(code) } }) { other ->
             when {
-                other != null && !samePerson -> askSamePerson(called)
-                scanned -> askInPerson(called)
+                other != null && !samePerson -> askSamePerson(other.name)
+                // The contact keeps the name it has, also if the new one was written in another way.
+                scanned -> askInPerson(called, other?.name ?: called)
                 else -> add(called, false)
             }
         }
     }
 
-    /** Two people with the same name are common; a new code must not block the wrong one. */
-    private fun askSamePerson(called: String) = ui.ask {
-        setTitle(text(R.string.same_name_title, called))
-        setMessage(text(R.string.same_name_text, called))
+    /** Two people with the same name are common; a new code must not block the wrong one. [known]: the name as it is among the contacts. */
+    private fun askSamePerson(known: String) = ui.ask {
+        setTitle(text(R.string.same_name_title, known))
+        setMessage(text(R.string.same_name_text, known))
         setPositiveButton(R.string.same_name_yes) { _, _ -> save(true) }
         setNegativeButton(R.string.same_name_no) { _, _ -> name.requestFocus() }
     }
 
-    private fun askInPerson(called: String) = ui.ask {
-        setTitle(text(R.string.in_person_title, called))
+    private fun askInPerson(called: String, shown: String) = ui.ask {
+        setTitle(text(R.string.in_person_title, shown))
         setMessage(R.string.in_person_text)
         setPositiveButton(R.string.in_person_yes) { _, _ -> add(called, true) }
         setNegativeButton(R.string.in_person_no) { _, _ -> add(called, false) }

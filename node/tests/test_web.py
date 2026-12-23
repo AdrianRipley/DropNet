@@ -474,12 +474,56 @@ class Limits(Case):
             self.assertFalse(await self.gone(started))
         self.assertLessEqual(server.FIRST_SECONDS, 3)
 
+    async def test_an_unread_response_keeps_its_place_until_aborted(self):
+        writer = mock.Mock()
+        waiting = asyncio.Event()
+
+        async def stalled():
+            waiting.set()
+            await asyncio.Future()
+
+        writer.wait_closed = stalled
+        with (mock.patch.object(server, 'WRITE_SECONDS', .1),
+              mock.patch.object(self.page, '_serve_one', new_callable=mock.AsyncMock)):
+            task = asyncio.create_task(self.page._accept(None, writer))
+            await asyncio.wait_for(waiting.wait(), 1)
+            self.assertIn(writer, self.page._writers)
+            self.assertIn(writer, self.page._quiet)
+            await asyncio.wait_for(task, 1)
+        writer.transport.abort.assert_called_once()
+        self.assertNotIn(writer, self.page._writers)
+        self.assertNotIn(writer, self.page._quiet)
+
+    async def test_shutdown_ends_outstanding_writes(self):
+        writer = mock.Mock()
+        self.page._writers.add(writer)
+        await self.page.close()
+        writer.transport.abort.assert_called_once()
+        self.page._writers.clear()
+
+    async def test_write_deadline(self):
+        self.assertLessEqual(server.WRITE_SECONDS, 30)
+        writer = mock.Mock()
+        writer.drain.return_value = asyncio.Future()
+        with mock.patch.object(server, 'WRITE_SECONDS', .05):
+            async with asyncio.timeout(1):
+                with self.assertRaises(TimeoutError):
+                    await self.page._answer(writer, 200, b'body', 'text/plain')
+
+    async def test_refusal_waits_for_unread_input(self):
+        reader, writer = await self.connect(self.head('GET', '/', {'Host': 'wrong'}))
+        self.assertIn(b'403', await asyncio.wait_for(reader.read(), 1))
+        await asyncio.sleep(.05)  # let a premature close finish
+        self.assertTrue(self.page._quiet)
+        writer.close()
+
     async def test_a_slow_head_is_cut(self):
         with mock.patch.object(server, 'HEAD_SECONDS', 0.2):
             reader, _ = await self.connect(b'GET / HTTP/1.1\r\n')
             self.assertEqual(b'', await asyncio.wait_for(reader.read(), 2))
 
     async def test_a_slow_entrance_is_cut(self):
+        self.assertLessEqual(server.LOGIN_SECONDS, 3)
         with mock.patch.object(server, 'LOGIN_SECONDS', 0.2):
             reader, _ = await self.connect(self.head('POST', '/api/login', {
                 'Host': self.own, 'Origin': f'http://{self.own}', 'Content-Type': 'application/json',
@@ -489,6 +533,7 @@ class Limits(Case):
 
     async def test_a_slow_body_is_cut(self):
         await self.login()
+        self.assertLessEqual(server.BODY_SECONDS, 30)
         with mock.patch.object(server, 'BODY_SECONDS', 0.2):
             reader, _ = await self.connect(self.head('POST', self.base + 'send', {
                 'Host': self.own, 'Origin': f'http://{self.own}', 'Content-Type': 'application/json',
@@ -522,6 +567,7 @@ class Limits(Case):
 
     async def test_a_slow_file_is_cut(self):
         await self.login()
+        self.assertLessEqual(server.FILE_SECONDS, 120)
         with mock.patch.object(server, 'FILE_SECONDS', 0.2):
             reader, _ = await self.connect(self.head('POST', self.base + 'import', {
                 'Host': self.own, 'Origin': f'http://{self.own}', 'Content-Type': 'application/octet-stream',
@@ -696,6 +742,33 @@ class Commands(Case):
         self.assertEqual(500, (await self.get('export.dropnet')).status)
         self.assertFalse(self.page._busy)
 
+    async def test_program_commands(self):
+        self.assertIn(b'test report', (await self.get('report')).body)
+        await self.post('running', {'on': False})
+        self.assertFalse((await self.state())['running'])
+        for body in ({}, {'confirm': 1}, {'confirm': 'true'}, {'confirm': False}):
+            self.assertEqual(400, (await self.post('erase', body)).status, body)
+        self.assertEqual(0, self.host.erased)
+        self.assertEqual(200, (await self.post('erase', {'confirm': True})).status)
+        self.assertEqual(1, self.host.erased)
+        self.assertEqual([], (await self.state())['contacts'])
+        self.assertEqual(200, (await self.post('quit', {})).status)
+        self.assertTrue(self.host.stop.is_set())
+
+    @unittest.skipUnless(SEGNO, 'segno is not installed')
+    async def test_qr_code(self):
+        reply = await self.get('code.svg')
+        self.assertEqual((200, 'image/svg+xml'), (reply.status, reply.headers['Content-Type']))
+        self.assertTrue(reply.body.startswith(b'<svg'))
+        self.assertNotIn(b'<script', reply.body)
+
+    async def test_without_segno_the_code_stays_usable(self):
+        with mock.patch.dict('sys.modules', {'segno': None}):
+            state = await self.state()
+            self.assertFalse(state['qr'])
+            self.assertTrue(state['identity']['code'])
+            self.assertEqual(404, (await self.get('code.svg')).status)
+
 
 class LargeFiles(Case):
     """Files of messages pass through a private file without a name, never through memory as a whole."""
@@ -770,34 +843,6 @@ class LargeFiles(Case):
         self.assertLess(tracemalloc.get_traced_memory()[1], self.SIZE // 4)
         await asyncio.sleep(0.05)
         self.assertFalse(self.page._busy)
-
-    async def test_program_commands(self):
-        self.assertIn(b'test report', (await self.get('report')).body)
-        await self.post('running', {'on': False})
-        self.assertFalse((await self.state())['running'])
-        for body in ({}, {'confirm': 1}, {'confirm': 'true'}, {'confirm': False}):
-            self.assertEqual(400, (await self.post('erase', body)).status, body)
-        self.assertEqual(0, self.host.erased)
-        self.assertEqual(200, (await self.post('erase', {'confirm': True})).status)
-        self.assertEqual(1, self.host.erased)
-        self.assertEqual([], (await self.state())['contacts'])
-        self.assertEqual(200, (await self.post('quit', {})).status)
-        self.assertTrue(self.host.stop.is_set())
-
-    @unittest.skipUnless(SEGNO, 'segno is not installed')
-    async def test_qr_code(self):
-        reply = await self.get('code.svg')
-        self.assertEqual((200, 'image/svg+xml'), (reply.status, reply.headers['Content-Type']))
-        self.assertTrue(reply.body.startswith(b'<svg'))
-        self.assertNotIn(b'<script', reply.body)
-
-    async def test_without_segno_the_code_stays_usable(self):
-        with mock.patch.dict('sys.modules', {'segno': None}):
-            state = await self.state()
-            self.assertFalse(state['qr'])
-            self.assertTrue(state['identity']['code'])
-            self.assertEqual(404, (await self.get('code.svg')).status)
-
 
 class Carrier(Case):
     identity = False

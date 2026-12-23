@@ -119,6 +119,8 @@ abstract class ScreenActivity : Activity() {
     protected fun backTo(wanted: (Screen) -> Boolean): Boolean {
         val index = stack.indexOfLast(wanted)
         if (index < 0) return false
+        // A question belongs to the screen it was asked on; news wait until they are read.
+        if (Memory.notice == null) dialog?.dismiss()
         while (stack.lastIndex > index) frame.removeView(stack.removeAt(stack.lastIndex).view)
         showTop()
         return true

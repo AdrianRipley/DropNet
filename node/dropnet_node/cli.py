@@ -21,10 +21,11 @@ import threading
 import time
 import unicodedata
 import webbrowser
+from importlib.resources import files
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import app
+from . import CARRIER_FILE, app
 from .api import same_name
 from .envelope import PublicIdentity
 from .frames import FILE_MAGIC
@@ -32,11 +33,12 @@ from .keys import locked
 from .links.network import parse_peer
 from .web import views
 
-HERE = Path(__file__).parent
-UNIT = 'dropnet.service'
+HERE = files(__package__)
+UNIT = 'dropnet-carrier.service' if CARRIER_FILE else 'dropnet.service'
 EXIT_FOLDER = 3  # also in dropnet.service
 EXIT_LATER = 75
-FOR_BROWSER, FOR_PERSON = 60, 600  # seconds that an address of the page lasts
+FOR_PERSON = 600  # seconds that a printed address lasts
+BROWSER_WAIT = 3
 _BIDI = re.compile('[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]')
 _texts = {}
 
@@ -106,7 +108,13 @@ def usual_folder():
 
 
 def chosen_folder(args):
-    return Path(args.folder).expanduser().absolute() if args.folder else usual_folder()
+    folder = Path(args.folder).expanduser().absolute() if args.folder else usual_folder()
+    if CARRIER_FILE:
+        if not args.folder:
+            folder = folder.with_name(folder.name + '-carrier')
+        if (folder / 'keys.bin').exists():
+            raise Stop('bad.carrier', EXIT_FOLDER)
+    return folder
 
 
 def started(folder):
@@ -138,8 +146,19 @@ def _passing(error):
     return isinstance(error, (OSError, MemoryError))
 
 
+def check_identity(options):
+    if not options.carrier:
+        if CARRIER_FILE:
+            raise Stop('bad.no_identity')
+        try:
+            from . import _crypto  # noqa: F401
+        except ImportError:
+            raise Stop('bad.crypto', EXIT_FOLDER) from None
+
+
 def take(folder, options):
     """The program of this folder, not running. FolderInUse if another one has it."""
+    check_identity(options)
     try:
         return app.Program(folder, options)
     except app.FolderInUse:
@@ -197,8 +216,12 @@ class On:
 
     def __init__(self, port, secret):
         self._own = f'127.0.0.1:{port}'
+        self._secret = secret
+        self._login()
+
+    def _login(self):
         self._base, self._cookie = '/api/', ''
-        self._base = json.loads(self._ask('POST', 'login', {'secret': secret}))['base']
+        self._base = json.loads(self._ask('POST', 'login', {'secret': self._secret}))['base']
 
     def close(self):
         pass
@@ -208,13 +231,32 @@ class On:
 
     def _answer(self, method, name, body=None, kind='application/json', timeout=120):
         """The answer in pieces, to the last one or not at all."""
-        headers = {'Cookie': self._cookie}
-        if body is not None:
-            headers |= {'Origin': f'http://{self._own}', 'Content-Type': kind}
-        connection = http.client.HTTPConnection(self._own, timeout=timeout)
+        until = time.monotonic() + 3
+        renew = name != 'login'
+        while True:
+            headers = {'Cookie': self._cookie}
+            if body is not None:
+                headers |= {'Origin': f'http://{self._own}', 'Content-Type': kind}
+            connection = http.client.HTTPConnection(self._own, timeout=timeout)
+            sent = False
+            try:
+                connection.connect()
+                sent = True
+                connection.request(method, self._base + name, body, headers)
+                answer = connection.getresponse()
+            except (OSError, http.client.HTTPException):
+                connection.close()
+                # Never repeat a change that the program may already have made.
+                if (sent and method == 'POST' and name != 'login') or time.monotonic() >= until:
+                    raise Stop('bad.answer') from None
+                time.sleep(.1)
+                continue
+            if answer.status != 403 or not renew:
+                break
+            connection.close()
+            renew = False
+            self._login()
         try:
-            connection.request(method, self._base + name, body, headers)
-            answer = connection.getresponse()
             if answer.status != 200:
                 raise Stop('bad.answer')
             self._cookie = (answer.getheader('Set-Cookie') or self._cookie).partition(';')[0]
@@ -294,11 +336,36 @@ def has_screen():
     return sys.platform in ('win32', 'darwin') or bool(os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY'))
 
 
+def launch_browser(filename, wait=False):
+    if not filename:
+        return False
+    path = Path(filename)
+    failed = threading.Event()
+
+    def launch():
+        try:
+            if webbrowser.open(path.as_uri()):
+                return
+        except (OSError, webbrowser.Error):
+            pass
+        failed.set()
+
+    threading.Thread(target=launch, daemon=True).start()
+    if wait:
+        until = time.monotonic() + BROWSER_WAIT
+        while time.monotonic() < until and not failed.wait(.05):
+            if not path.exists():  # the page consumed the ticket
+                return True
+    return False
+
+
 def run(args):
     folder = chosen_folder(args)
+    options = options_of(args, folder)
+    check_identity(options)
     prepare(folder)
     try:
-        program = take(folder, options_of(args, folder))
+        program = take(folder, options)
     except app.FolderInUse:
         raise Stop('bad.in_use', EXIT_FOLDER) from None
 
@@ -311,7 +378,7 @@ def run(args):
         if program.page and sys.stdout.isatty():
             say('run.page', url=program.page.ticket(FOR_PERSON), minutes=FOR_PERSON // 60)
             if has_screen():
-                asyncio.get_running_loop().run_in_executor(None, webbrowser.open, program.page.ticket(FOR_BROWSER))
+                launch_browser(program.page.browser_file())
         elif program.page:  # the address would end up in the journal of the system
             say('run.open')
 
@@ -332,7 +399,7 @@ def open_page(args):
     node.close()
     if not node.on:
         raise Stop('bad.off')
-    if has_screen() and webbrowser.open(node.ticket(FOR_BROWSER)):
+    if has_screen() and launch_browser(node.command('ticket', browser=True).get('file'), wait=True):
         say('open.opened')
         return
     url = node.ticket(FOR_PERSON)
@@ -592,16 +659,17 @@ def _bound(paths):
 
 def _program_places():
     """Where Python and this program are when the system does not have them: the unit hides the home folder."""
-    places = {Path(os.path.abspath(place)) for place in (sys.prefix, sys.base_prefix, HERE.parent)}
+    places = {Path(os.path.abspath(place)) for place in (sys.prefix, sys.base_prefix, CARRIER_FILE or HERE.parent)}
     places |= {place.resolve() for place in places}
     places = {place for place in places if not place.is_relative_to('/usr')}
     return sorted(place for place in places if not places & set(place.parents))
 
 
 def _unit(words, folder, isolated):
-    fields = {'COMMAND': ' '.join(map(_quoted, [os.path.abspath(sys.executable), '-P', '-m', 'dropnet_node', *words])),
+    entry = ['-I', '-S', os.path.abspath(CARRIER_FILE)] if CARRIER_FILE else ['-P', '-m', 'dropnet_node']
+    fields = {'COMMAND': ' '.join(map(_quoted, [os.path.abspath(sys.executable), *entry, *words])),
               'FOLDER': _bound([folder]), 'PROGRAM': _bound(_program_places())}
-    parts = (HERE / UNIT).read_text('utf-8').split('\n\n')
+    parts = (HERE / 'dropnet.service').read_text('utf-8').split('\n\n')
     unit = '\n\n'.join(part for part in parts if isolated or '@FOLDER@' not in part)
     return re.sub('@([A-Z]+)@', lambda field: fields[field[1]], unit)
 
@@ -616,7 +684,7 @@ def unit_text(args, folder, isolated=True):
     for host, port in args.peer:
         words += ['--peer', f'[{host}]:{port}' if ':' in host else f'{host}:{port}']
     if any(c == '"' or unicodedata.category(c) in ('Cc', 'Cs')
-           for word in (sys.executable, *words, *map(str, _program_places())) for c in word):
+           for word in (sys.executable, CARRIER_FILE or '', *words, *map(str, _program_places())) for c in word):
         raise Stop('service.strange')  # a line break would begin another line of the unit
     return _unit(words, folder, isolated)
 
@@ -659,6 +727,7 @@ def service(args):
     if args.action == 'install':
         folder = chosen_folder(args)
         options = options_of(args, folder)
+        check_identity(options)
         unit = unit_text(args, folder)
         if (folder / 'node.lock').exists():  # nothing is created or opened before the user agrees
             try:
@@ -851,7 +920,11 @@ def main(argv=None):
     handler.setFormatter(logging.Formatter('%(name)s: %(message)s'))
     logging.getLogger('dropnet').handlers = [handler]
     try:
+        if CARRIER_FILE and argv and argv[0] in ('code', 'add', 'send'):
+            raise Stop('bad.no_identity')
         args = parser().parse_args(argv)
+        if CARRIER_FILE:
+            args.carrier = True
         with _closing_on_signals():
             return args.action_of(args) or 0
     except Stop as stop:
@@ -864,5 +937,8 @@ def main(argv=None):
         os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
         return 1
     except Exception as error:
+        if isinstance(error, sqlite3.OperationalError) and _passing(error):
+            print(text('bad.folder_now', folder=chosen_folder(args)), file=sys.stderr)
+            return EXIT_LATER
         print(text('bad.unexpected', kind=type(error).__name__), file=sys.stderr)
         return 1

@@ -9,6 +9,7 @@ prefix keeps the cookie away from other programs that listen on other ports of t
 browsers treat as the same site.
 """
 import asyncio
+import contextlib
 import dataclasses
 import hmac
 import json
@@ -17,6 +18,7 @@ import re
 import secrets
 import tempfile
 import time
+from importlib.resources import files
 from pathlib import Path
 
 from ..api import Imported
@@ -114,12 +116,13 @@ class Page:
         self.port = 0
         self.secret = secrets.token_urlsafe(32)
         self._base = f'/s/{secrets.token_urlsafe(16)}/'
-        self._files = {path: ((Path(__file__).parent / 'static' / name).read_bytes(), kind)
+        self._files = {path: ((files(__package__) / 'static' / name).read_bytes(), kind)
                        for path, (name, kind) in STATIC.items()}
         self._server = self._node = self._previous = None
         self._writers, self._quiet, self._tasks, self._streams = set(), {}, set(), {}
         """`_quiet`: the connections that have not shown the cookie of a session, the oldest first."""
         self._tickets, self._sessions = {}, []
+        self._redirects = {}
         self._clock = time.monotonic
         self._busy = False
 
@@ -136,13 +139,38 @@ class Page:
         now = self._clock()
         self._tickets = {ticket: until for ticket, until in self._tickets.items() if until > now}
         while len(self._tickets) >= MAX_TICKETS:
-            del self._tickets[next(iter(self._tickets))]
+            self._forget(next(iter(self._tickets)))
         ticket = secrets.token_urlsafe(32)
         self._tickets[ticket] = now + seconds
         return f'http://{ADDRESS}:{self.port}/#{ticket}'
 
+    def browser_file(self):
+        """Keep the one-time address out of the browser command line."""
+        url = self.ticket(TICKET_SECONDS)
+        ticket = url.partition('#')[2]
+        try:
+            with tempfile.NamedTemporaryFile('w', encoding='ascii', dir=self.host.folder,
+                                             suffix='.html', delete=False) as out:
+                path = Path(out.name)
+                self._redirects[ticket] = path
+                out.write(f'<meta http-equiv="refresh" content="0;url={url}">')
+        except OSError:
+            self._forget(ticket)
+            return None
+        asyncio.get_running_loop().call_later(TICKET_SECONDS, self._forget, ticket)
+        return str(path)
+
+    def _forget(self, ticket):
+        path = self._redirects.pop(ticket, None)
+        if path:
+            with contextlib.suppress(OSError):
+                path.unlink(missing_ok=True)
+        return self._tickets.pop(ticket, 0)
+
     def lock(self, keep=None):
         """Forgets every ticket and closes every session but `keep`: whoever has the page open must enter again."""
+        for ticket in list(self._redirects):
+            self._forget(ticket)
         self._tickets.clear()
         for session in [s for s in self._sessions if s is not keep]:
             self._end(session)
@@ -158,7 +186,7 @@ class Page:
         if self._node is not None and self._node.on_change == self._hook:
             self._node.on_change = self._previous
         for writer in list(self._writers):
-            writer.close()
+            writer.transport.abort()
         for event in list(self._streams):
             event.set()
         if self._tasks:
@@ -166,6 +194,7 @@ class Page:
             for task in late:
                 task.cancel()
         await self._server.wait_closed()
+        self.lock()
 
     def _watch(self):
         """Adds itself to the listener of the node, which others (the links) may already use."""
@@ -205,7 +234,7 @@ class Page:
     def _redeem(self, given):
         """Whether `given` is a ticket that still counts; it never counts again."""
         found = [ticket for ticket in self._tickets if _same(given, ticket)]
-        return bool(found) and self._tickets.pop(found[0]) > self._clock()
+        return bool(found) and self._forget(found[0]) > self._clock()
 
     # Connections
 
@@ -233,9 +262,17 @@ class Page:
             log.error('request failed: %s', type(exc).__name__)
         finally:
             writer.close()
-            self._writers.discard(writer)
-            self._quiet.pop(writer, None)
-            self._tasks.discard(task)
+            try:
+                await asyncio.wait_for(writer.wait_closed(), WRITE_SECONDS)
+            except (TimeoutError, OSError):
+                writer.transport.abort()
+            except asyncio.CancelledError:
+                writer.transport.abort()
+                raise
+            finally:
+                self._writers.discard(writer)
+                self._quiet.pop(writer, None)
+                self._tasks.discard(task)
 
     async def _head(self, reader):
         """The bytes up to the empty line. Whoever says nothing at all is cut much sooner than a slow head."""
@@ -449,7 +486,10 @@ class Page:
                 raise Refused(403)
             if type(seconds) is not int or not 0 < seconds <= MAX_TICKET_SECONDS:
                 raise Refused(400)
-            await self._json(writer, {'url': self.ticket(seconds)})
+            if body.get('browser') is True:
+                await self._json(writer, {'file': self.browser_file()})
+            else:
+                await self._json(writer, {'url': self.ticket(seconds)})
             return
         try:
             answer = await views.command(self.host, name, body)

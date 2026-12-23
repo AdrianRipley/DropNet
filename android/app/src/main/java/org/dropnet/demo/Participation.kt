@@ -297,6 +297,7 @@ class Participation private constructor(
         stopTransport()
         worker.removeCallbacks(maintenance)
         node?.onChange = null
+        runCatching { node?.close() }  // a damaged database must not keep the app from closing it
         node = null
         db?.close()
         db = null

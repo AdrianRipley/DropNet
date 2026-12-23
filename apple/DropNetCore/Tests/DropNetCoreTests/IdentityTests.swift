@@ -84,7 +84,7 @@ final class IdentityTests: XCTestCase {
         }
         let node = try Time().node()
         for v in try cases("invalid_codes",15) {
-            let code = try XCTUnwrap(String(validating:v.data("code"),as:UTF8.self))
+            let code = try XCTUnwrap(strictUTF8(v.data("code")))
             XCTAssertThrowsError(try PublicIdentity(code:code),v.name)
             XCTAssertEqual(try node.addContact(name:"a",code:code,inPerson:true).0,.invalidCode,v.name)
         }

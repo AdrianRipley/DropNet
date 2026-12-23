@@ -3,12 +3,13 @@
 import dataclasses
 import io
 
+from .. import CARRIER_FILE
 from ..api import MessageState, same_name
 from ..envelope import MAX_TEXT_BYTES, PublicIdentity
 
 MAX_MESSAGES = 1000
 MAX_IMPORT_BYTES = 32 * 1024 * 1024
-OWN_NOTICES = [('cryptography', 'Apache-2.0 OR BSD-3-Clause'), ('segno', 'BSD-3-Clause')]
+OWN_NOTICES = [] if CARRIER_FILE else [('cryptography', 'Apache-2.0 OR BSD-3-Clause'), ('segno', 'BSD-3-Clause')]
 
 
 class Invalid(ValueError):

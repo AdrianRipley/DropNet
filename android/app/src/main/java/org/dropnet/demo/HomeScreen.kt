@@ -100,8 +100,9 @@ class HomeScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         tabs[tab].refresh()
     }
 
+    fun showChats() = select(CHATS)
     override val handlesBack: Boolean get() = tab != CHATS
-    override fun back() = select(CHATS)
+    override fun back() = showChats()
 
     fun contains(screen: Screen) = screen in tabs
 
@@ -134,6 +135,7 @@ class ChatsTab(ui: ScreenActivity, args: Bundle, private val select: (Int) -> Un
     private lateinit var guide: Column
     private lateinit var guideTitle: TextView
     private lateinit var guideText: TextView
+    private lateinit var begin: Column
     private lateinit var first: Button
     private lateinit var write: Button
     private val adapter = PeopleAdapter(ui)
@@ -149,6 +151,11 @@ class ChatsTab(ui: ScreenActivity, args: Bundle, private val select: (Int) -> Un
             put(ImageView(ui).apply { setImageResource(R.drawable.journey) }, 24)
             guideTitle = words("", R.style.Words_Title, 24)
             guideText = words("")
+            begin = put(Column(ui)).apply {
+                point(R.drawable.ic_qr, ui.getText(R.string.begin_1))
+                point(R.drawable.ic_scan, ui.getText(R.string.begin_2))
+                point(R.drawable.ic_edit, ui.getText(R.string.begin_3))
+            }
             first = button(R.string.contact_add, icon = R.drawable.ic_add, above = 24) { ui.open(Place.ADD) }
             button(R.string.my_code_show, R.style.Action_Quiet, R.drawable.ic_qr) { ui.open(Place.MY_CODE) }
             button(R.string.how_title, R.style.Action_Quiet, R.drawable.ic_info) { ui.open(Place.HOW) }
@@ -173,7 +180,7 @@ class ChatsTab(ui: ScreenActivity, args: Bundle, private val select: (Int) -> Un
                 addView(write, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply { setMargins(ui.dp(16)) })
             }, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
         }
-        return stacked(Bar(ui, ui.getText(R.string.tab_chats), false), body)
+        return stacked(Bar(ui, ui.getText(R.string.chats_title), false), body)
     }
 
     override fun inset(edges: Rect) {
@@ -189,7 +196,9 @@ class ChatsTab(ui: ScreenActivity, args: Bundle, private val select: (Int) -> Un
         guide.visibility = if (data.chats.isEmpty()) View.VISIBLE else View.GONE
         val alone = data.contacts == 0
         guideTitle.setText(if (alone) R.string.empty_no_contacts_title else R.string.empty_no_chats_title)
-        guideText.setText(if (alone) R.string.empty_no_contacts_text else R.string.empty_no_chats_text)
+        guideText.setText(R.string.empty_no_chats_text)
+        guideText.visibility = if (alone) View.GONE else View.VISIBLE
+        begin.visibility = if (alone) View.VISIBLE else View.GONE
         first.setText(if (alone) R.string.contact_add else R.string.message_new)
         first.setOnClickListener { ui.open(if (alone) Place.ADD else Place.PICK) }
         write.visibility = if (data.chats.isEmpty()) View.GONE else View.VISIBLE

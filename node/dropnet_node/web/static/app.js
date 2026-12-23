@@ -236,17 +236,21 @@ async function login(ticket) {
 }
 
 async function start() {
+  let refused = false;
   const hash = location.hash.slice(1);
   if (hash && !hash.startsWith('/')) {
     // The ticket leaves the address bar before anything else happens.
     history.replaceState(null, '', '#/chats');
-    if (!await login(hash)) { gate(true); return; }
+    refused = !await login(hash);
   }
-  if (!base) { gate(); return; }
+  if (!base) { gate(refused); return; }
   data = null;
   screen = '';
   await refresh();
-  if (data) listen();
+  if (data) {
+    listen();
+    if (refused) say(t('gate.stillOpen'));
+  } else if (refused && screen === 'gate') gate(true);
 }
 
 // Whole screens

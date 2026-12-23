@@ -1,0 +1,1151 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package org.dropnet.core
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.Random
+
+/** Whole nodes on a real SQLite that meet in memory: what docs/ARCHITECTURE.md and protocol/SPEC.md ask of a node. */
+class NodeTest {
+    private val time = Time()
+    private val alice = Peer("alice", time)
+    private val bob = Peer("bob", time)
+    private val carol = Peer("carol", time)
+    private val toBob = alice.knows(bob)
+    private val toAlice = bob.knows(alice)
+    private val minute = 60_000L
+    private val moved = Session.Outcome.MOVED to Session.Outcome.MOVED
+    private val idle = Session.Outcome.IDLE to Session.Outcome.IDLE
+
+    private fun stranger(name: String) = Peer(name, time, identity = null)
+    private fun fresh(count: Int, seed: Long) = items(Random(seed), count) { time.wall / HOUR_MILLIS + 72 }
+    private fun file(items: List<ByteArray>) = dropFile(items).inputStream()
+    private fun load(peer: Peer, count: Int, seed: Long): List<Pair<Envelope, Receipt>> {
+        val made = fresh(count, seed)
+        assertEquals(count, peer.node.import(file(made.map { it.first.raw })).stored)
+        return made
+    }
+    private fun only(peer: Peer, contact: Long) = peer.node.messages(contact, 10).single()
+    private fun exported(peer: Peer) = ByteArrayOutputStream().also { peer.node.export(it) }.toByteArray()
+
+    private inline fun <reified T : Throwable> failure(block: () -> Unit): T {
+        try { block() } catch (e: Throwable) { if (e is T) return e else throw e }
+        throw AssertionError("Nothing was thrown")
+    }
+
+    // Delivery, receipts, cancellation
+
+    @Test fun aMessageArrivesAndItsReceiptComesBackAfterTheDelay() {
+        assertEquals(SendResult.SAVED, alice.node.send(toBob, " hello ", 3))
+        assertEquals(MessageState.WAITING, only(alice, toBob).state)
+        val first = meet(alice, bob)
+        assertEquals(moved, first.outcomes)
+        // The initiator closes the link; the responder waits for that.
+        assertEquals("done" to null, first.closed)
+        assertEquals(listOf("hello"), bob.texts(toAlice))
+        assertEquals(MessageState.RECEIVED, only(bob, toAlice).state)
+        assertTrue(Change.ARRIVED in bob.changes)
+        assertEquals(1, bob.node.overview().unread)
+        assertEquals(MessageState.TRAVELLING, only(alice, toBob).state)
+        assertEquals(1, only(alice, toBob).takenBy)
+        assertEquals(idle, meet(bob, alice).outcomes)
+
+        // The receipt waits 10 to 60 minutes, and the wait survives a restart.
+        val release = (bob.db.raw("SELECT release_at FROM due").single()[0] as Number).toLong()
+        assertTrue(release - time.wall in 10 * minute..60 * minute)
+        time.advance(9 * minute)
+        bob.restart()
+        val next = bob.node.maintain()
+        assertEquals(0, bob.count("receipt"))
+        assertTrue(next > time.wall && next <= release)
+        time.advance(52 * minute)
+        bob.node.maintain()
+        assertEquals(listOf(1, 0, 0), listOf(bob.count("receipt"), bob.count("envelope"), bob.count("due")))
+        assertEquals(1L, bob.node.counters()["receipts_released"])
+
+        assertEquals(moved, meet(bob, alice).outcomes)
+        assertEquals(MessageState.DELIVERED, only(alice, toBob).state)
+        assertEquals(listOf(1, 0), listOf(alice.count("receipt"), alice.count("envelope")))
+        assertEquals(1L, alice.node.counters()["receipts_learned"])
+        assertEquals(idle, meet(alice, bob).outcomes)
+        listOf(alice, bob).forEach { it.assertConsistent() }
+    }
+
+    @Test fun aStrangerCarriesWhatItCannotReadAndANodeWithoutIdentityOnlyCarries() {
+        val ghost = stranger("ghost")
+        assertNull(ghost.node.me)
+        assertEquals(SendResult.NO_IDENTITY, ghost.node.send(ghost.knows(bob), "nobody", 3))
+        assertTrue(ghost.vault.secrets.isEmpty())
+
+        alice.node.send(toBob, "by two carriers", 3)
+        meet(alice, carol)
+        assertEquals(listOf(1, 0, 0), carol.node.overview().let { listOf(it.carried, it.heldBack, it.unread) })
+        assertEquals(listOf(0, 1), alice.node.overview().let { listOf(it.carried, it.travelling) })
+        meet(carol, ghost)
+        assertEquals(1, ghost.node.overview().carried)
+        assertEquals(moved, meet(ghost, bob).outcomes)
+        assertEquals(listOf("by two carriers"), bob.texts(toAlice))
+
+        time.advance(61 * minute)
+        bob.node.maintain()
+        meet(bob, ghost)
+        meet(ghost, carol)
+        assertEquals(listOf(0, 0), listOf(ghost.node.overview().carried, carol.node.overview().carried))
+        meet(carol, alice)
+        assertEquals(MessageState.DELIVERED, only(alice, toBob).state)
+        assertTrue(carol.node.chats().isEmpty())
+    }
+
+    @Test fun aCancelledMessageIsDroppedByCarriersAndStaysCancelled() {
+        alice.node.send(toBob, "stop", 3)
+        meet(alice, carol)
+        meet(alice, bob)
+        val id = only(alice, toBob).id
+        assertFalse(alice.node.delete(id))
+        assertTrue(alice.node.cancel(id))
+        assertFalse(alice.node.cancel(id))
+        assertEquals(MessageState.CANCELLED, only(alice, toBob).state)
+        assertEquals(listOf(0, 1), listOf(alice.count("envelope"), alice.count("receipt")))
+        assertEquals(0, alice.node.overview().travelling)
+
+        assertEquals(moved, meet(alice, carol).outcomes)
+        assertEquals(listOf(0, 1), listOf(carol.count("envelope"), carol.count("receipt")))
+        time.advance(61 * minute)
+        bob.node.maintain()
+        meet(bob, alice)
+        assertEquals(MessageState.CANCELLED, only(alice, toBob).state)
+        assertTrue(alice.node.delete(id))
+        assertTrue(alice.texts(toBob).isEmpty())
+    }
+
+    @Test fun noReceiptLeavesWhenTheUserTurnedThemOffOrTheEnvelopeIsOver() {
+        bob.node.receipts = false
+        alice.node.send(toBob, "quiet", 3)
+        meet(alice, bob)
+        assertEquals(listOf("quiet"), bob.texts(toAlice))
+        assertEquals(0, bob.count("due"))
+
+        // Turned off while a receipt waits: it is dropped at its time, also after a restart.
+        bob.node.receipts = true
+        alice.node.send(toBob, "loud", 3)
+        alice.node.send(toBob, "short", 1)
+        meet(alice, bob)
+        assertEquals(2, bob.count("due"))
+        bob.node.receipts = false
+        bob.restart()
+        assertFalse(bob.node.receipts)
+        time.advance(61 * minute)
+        bob.node.maintain()
+        assertEquals(listOf(0, 0, 3), listOf(bob.count("due"), bob.count("receipt"), bob.count("envelope")))
+
+        // A receipt whose envelope is over is never published.
+        bob.node.receipts = true
+        alice.node.send(toBob, "one day", 1)
+        meet(alice, bob)
+        assertEquals(1, bob.count("due"))
+        time.advance(31 * HOUR_MILLIS)
+        bob.node.maintain()
+        assertEquals(listOf(0, 0), listOf(bob.count("due"), bob.count("receipt")))
+        assertEquals(0L, bob.node.counters()["receipts_released"])
+        assertEquals(MessageState.EXPIRED, alice.states(toBob)["one day"])
+    }
+
+    // Durability
+
+    @Test fun whatWasStoredButNotOpenedIsOpenedLater() {
+        alice.node.send(toBob, "later", 3)
+        bob.db.failing = { it == Sql.DELIVERED_INSERT }
+        assertEquals(listOf(1), meet(alice, bob).acks('R'))
+        // Message, delivered id and due receipt are written together or not at all.
+        assertEquals(listOf(0, 0, 0, 1), listOf(bob.count("message"), bob.count("delivered"), bob.count("due"), bob.count("envelope")))
+        // While the write keeps failing the node does not ask to be called again at once, but a minute later.
+        assertEquals(time.wall + minute, bob.node.maintain())
+        assertEquals(0, bob.count("message"))
+        bob.db.failing = { false }
+        bob.restart()
+        bob.node.maintain()
+        assertEquals(listOf("later"), bob.texts(toAlice))
+        assertEquals(listOf(1, 1), listOf(bob.count("delivered"), bob.count("due")))
+        assertTrue(Change.ARRIVED in bob.changes)
+    }
+
+    @Test fun aFailedWriteAnswersZeroAndTheNodeStaysUsable() {
+        alice.node.send(toBob, "disk", 3)
+        carol.db.failing = { it == Sql.ENVELOPE_INSERT }
+        val broken = meet(alice, carol)
+        assertEquals(listOf(0), broken.acks('R'))
+        assertEquals(0, carol.count("envelope"))
+        assertEquals(0, only(alice, toBob).takenBy)
+        carol.db.failing = { false }
+        assertEquals(listOf(1), meet(alice, carol).acks('R'))
+        assertEquals(1, only(alice, toBob).takenBy)
+
+        // An own message and its envelope are written together or not at all.
+        alice.db.failing = { it == Sql.MESSAGE_INSERT }
+        assertEquals(SendResult.FULL, alice.node.send(toBob, "lost", 3))
+        assertEquals(listOf(1, 1), listOf(alice.count("envelope"), alice.count("message")))
+        alice.db.failing = { false }
+        assertEquals(SendResult.SAVED, alice.node.send(toBob, "kept", 3))
+        assertEquals(listOf(2, 2), listOf(alice.count("envelope"), alice.count("message")))
+        listOf(alice, carol).forEach { it.assertConsistent() }
+    }
+
+    @Test fun aNewerOrDamagedDatabaseIsRefusedAndLeftAsItIs() {
+        val file = File.createTempFile("dropnet-node", ".db")
+        fun start() = JdbcDb(file.path).use { Node(it, null, MemoryVault(), { 0L }, { 0L }) }
+        try {
+            start()
+            start()
+            JdbcDb(file.path).use { it.raw("UPDATE meta SET value = 2 WHERE name = 'schema'") }
+            val newer = file.readBytes()
+            assertTrue("later version" in failure<IllegalStateException> { start() }.message!!)
+            assertArrayEquals(newer, file.readBytes())
+
+            JdbcDb(file.path).use { it.raw("DELETE FROM meta WHERE name = 'schema'") }
+            failure<IllegalStateException> { start() }
+
+            val damaged = ByteArray(8_192) { (it * 7).toByte() }
+            file.writeBytes(damaged)
+            failure<IllegalStateException> { start() }
+            assertArrayEquals(damaged, file.readBytes())
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test fun countersAndTheOverviewTellWhatHappenedAndSurviveARestart() {
+        alice.node.send(toBob, "count me", 3)
+        assertEquals(ENVELOPE_SIZES[0].toLong(), alice.node.overview().bytes)
+        meet(alice, bob)
+        val counters = bob.node.counters()
+        assertEquals(Stats.NAMES.toSet(), counters.keys)
+        assertEquals(listOf(1L, 1L, 1L), listOf(counters["encounters_done"], counters["envelopes_stored"], counters["messages_opened"]))
+        assertEquals(1L, alice.node.counters()["envelopes_taken"])
+        assertEquals(1, bob.node.overview().encounters)
+        assertEquals(time.wall, bob.node.overview().lastEncounter)
+        assertEquals(Limits.CARRIED, bob.node.overview().capacity)
+        bob.restart()
+        assertEquals(counters, bob.node.counters())
+        assertEquals(time.wall, bob.node.overview().lastEncounter)
+        time.advance(61 * minute)
+        assertEquals(0, bob.node.overview().encounters)
+        bob.node.markRead(toAlice)
+        assertEquals(0, bob.node.overview().unread)
+    }
+
+    // Time
+
+    @Test fun whatIsOverIsNeitherGivenNorKept() {
+        alice.node.send(toBob, "short", 1)
+        meet(alice, carol)
+        time.advance(31 * HOUR_MILLIS)
+        // Before any sweep: the envelope is still in the table, and stays there.
+        assertEquals(idle, meet(carol, bob).outcomes)
+        assertEquals(0, bob.count("envelope"))
+        carol.node.maintain()
+        alice.node.maintain()
+        assertEquals(listOf(0, 0), listOf(carol.count("envelope"), alice.count("envelope")))
+        assertEquals(1L, carol.node.counters()["envelopes_expired"])
+        assertEquals(MessageState.EXPIRED, only(alice, toBob).state)
+        assertEquals(0, alice.node.overview().travelling)
+        assertTrue(alice.node.delete(only(alice, toBob).id))
+    }
+
+    @Test fun aClockThatJumpsNeitherBreaksTheNodeNorRevivesWhatIsOver() {
+        alice.node.send(toBob, "one day", 1)
+        meet(alice, carol)
+        // Nine days ahead nothing is live for both: the encounter ends well and nothing is lost on either side.
+        bob.shift = 9 * 24 * HOUR_MILLIS
+        val far = meet(carol, bob)
+        assertEquals("done", far.closed.first)
+        assertEquals(listOf(1, 0), listOf(carol.count("envelope"), bob.count("envelope")))
+        // The jump was a mistake: the clock comes back and the node works again.
+        bob.shift = 0
+        bob.node.maintain()
+        meet(carol, bob)
+        assertEquals(listOf("one day"), bob.texts(toAlice))
+
+        // Turning the clock back does not give an expired message more time.
+        time.advance(31 * HOUR_MILLIS)
+        assertEquals(MessageState.EXPIRED, only(alice, toBob).state)
+        alice.shift = -20 * HOUR_MILLIS
+        assertEquals(MessageState.EXPIRED, only(alice, toBob).state)
+        // The time of the next call is on the device's own clock, however far behind it is.
+        assertTrue(alice.node.maintain() - (time.wall + alice.shift) in 0..HOUR_MILLIS)
+        assertEquals(0, alice.count("envelope"))
+    }
+
+    @Test fun twoNeighboursWithAnotherHourMakeTheClockSuspect() {
+        val ahead = listOf(stranger("x"), stranger("y")).onEach { it.shift = 3 * HOUR_MILLIS }
+        meet(bob, carol)
+        meet(ahead[0], carol)
+        assertFalse(carol.node.overview().clockSuspect)
+        meet(ahead[1], carol)
+        assertTrue(carol.node.overview().clockSuspect)
+        // Only the encounters of the last 24 hours count.
+        time.advance(24 * HOUR_MILLIS)
+        assertFalse(carol.node.overview().clockSuspect)
+    }
+
+    @Test fun neighboursWhoseEncounterDidNotEndWellDoNotMakeTheClockSuspect() {
+        val ahead = listOf(stranger("x"), stranger("y"), stranger("z")).onEach { it.shift = 3 * HOUR_MILLIS }
+        load(carol, 3, 60)
+        for (peer in ahead) {
+            // Both said their hour, then the link broke.
+            var frames = 0
+            val broken = meet(peer, carol) { _, frame -> frame.takeIf { frames++ < 3 } }
+            assertNull(broken.closed.second)
+            assertEquals(Session.Outcome.FAILED, broken.outcomes.second)
+        }
+        assertEquals(3L, carol.node.counters()["encounters_broken"])
+        assertFalse(carol.node.overview().clockSuspect)
+        assertEquals(0, carol.node.overview().encounters)
+        assertNull(carol.node.overview().lastEncounter)
+        ahead.take(2).forEach { meet(it, carol) }
+        assertTrue(carol.node.overview().clockSuspect)
+    }
+
+    @Test fun aLinkThatSaysNothingOrLastsTooLongEndsAndGivesItsRoomBack() {
+        val session = carol.node.open(false, "mute", LinkKind.BLUETOOTH)!!
+        session.start()
+        time.advance(7_000)
+        session.tick()
+        assertNull(session.closed)
+        time.advance(2_000)
+        session.tick()
+        assertNotNull(session.closed)
+        assertEquals(Session.Outcome.FAILED, session.end())
+        assertEquals(Limits.TRIED_PER_NEIGHBOUR, carol.node.tries.left(time.elapsed, "mute"))
+        assertEquals(1L, carol.node.counters()["encounters_broken"])
+
+        // Seven seconds for every frame: too slow for Bluetooth (90 s in all), fine for a network link (300 s).
+        load(carol, 8, 3)
+        val slow = { _: Char, frame: ByteArray -> time.advance(7_000); frame }
+        assertEquals("time over", meet(carol, stranger("slow"), LinkKind.BLUETOOTH, slow).closed.first)
+        assertEquals("done", meet(carol, stranger("slow"), LinkKind.NETWORK, slow).closed.first)
+    }
+
+    // Limits
+
+    private fun room(meeting: Meeting) = (Frame.decode(meeting.log.first { it.first == 'R' }.second) as Frame.Hello).room
+
+    @Test fun threeLinksAtOnceOfWhichTwoStartedByNeighboursAndRoomPromisedToEach() {
+        val node = carol.node
+        fun room(session: Session): Int {
+            session.start()
+            return (Frame.decode(session.poll()!!) as Frame.Hello).room
+        }
+        // One place stays for a link started here, however many neighbours call.
+        val incoming = List(2) { node.open(false, "n$it", LinkKind.BLUETOOTH)!! }
+        assertNull(node.open(false, "n2", LinkKind.BLUETOOTH))
+        val own = node.open(true, "n2", LinkKind.BLUETOOTH)!!
+        assertNull(node.open(true, "n3", LinkKind.BLUETOOTH))
+        assertEquals(Limits.TRIED_PER_NEIGHBOUR - Limits.ROOM, node.tries.left(time.elapsed, "n0"))
+        incoming[0].end()
+        val next = node.open(false, "n3", LinkKind.BLUETOOTH)!!
+        assertNull(node.open(false, "n4", LinkKind.BLUETOOTH))
+        (incoming.drop(1) + own + next).forEach { it.end() }
+        assertEquals(Limits.TRIED_PER_NEIGHBOUR, node.tries.left(time.elapsed, "n0"))
+        // Without neighbours all three may be started here.
+        List(3) { node.open(true, "o$it", LinkKind.BLUETOOTH)!! }.forEach { it.end() }
+        assertEquals(7L, node.counters()["encounters_broken"])
+
+        // With 72 tries left, three links at once get 64, 8 and nothing.
+        for ((via, count) in listOf("u0" to Limits.TRIED_PER_NEIGHBOUR, "u1" to Limits.TRIED_PER_WINDOW - Limits.TRIED_PER_NEIGHBOUR - 72)) repeat(count) {
+            node.tries.reserve(via, 1)
+            node.tries.use(time.elapsed, via)
+        }
+        val shared = List(3) { node.open(true, "m$it", LinkKind.BLUETOOTH)!! }
+        assertEquals(listOf(64, 8, 0), shared.map(::room))
+        shared.forEach { it.end() }
+        assertEquals(64, carol.hello().room)
+    }
+
+    @Test fun limitsBelongToTheNodeAndReconnectingDoesNotResetThem() {
+        val greedy = stranger("greedy")
+        fun stored() = carol.node.counters().getValue("envelopes_stored")
+        repeat(4) {
+            load(greedy, 64, 10L + it)
+            assertEquals(List(64) { 1 }, meet(greedy, carol).acks('R'))
+        }
+        // One neighbour has had its half of the tries of ten minutes: no room is announced to it, whatever it brings.
+        load(greedy, 64, 20)
+        val again = meet(greedy, carol)
+        assertEquals(0 to emptyList<Int>(), room(again) to again.acks('R'))
+        assertEquals(256L, stored())
+        // Another one finds room. The common part of what is stored in ten minutes is used up: it stores its share.
+        val modest = stranger("modest")
+        load(modest, 20, 21)
+        val shared = meet(modest, carol)
+        assertEquals(64 to Limits.NEIGHBOUR_SHARE, room(shared) to shared.acks('R').count { it == 1 })
+        assertEquals(264L, stored())
+
+        // Every envelope tried counts, stored or not, until there is no room to announce to anybody.
+        val pushy = stranger("pushy")
+        load(pushy, 300, 22)
+        var rounds = 0
+        while (room(meet(pushy, carol)) > 0 && rounds++ < 300) Unit
+        val tried = carol.node.counters().let { it.getValue("envelopes_stored") + it.getValue("envelopes_refused") }
+        assertTrue("tried $tried", tried in Limits.TRIED_PER_WINDOW - 3..Limits.TRIED_PER_WINDOW)
+        assertEquals(0L, carol.node.counters()["envelopes_known"])
+        assertEquals(0, carol.hello().room)
+        assertTrue(meet(modest, carol).acks('R').isEmpty())
+        // The clock of the day does not count for the window, only time that really passed.
+        carol.shift = 3 * HOUR_MILLIS
+        assertEquals(0, carol.hello().room)
+        time.advance(Limits.WINDOW_MILLIS)
+        assertEquals(64, carol.hello().room)
+        carol.assertConsistent()
+    }
+
+    @Test fun anEnvelopeAlreadyKnownIsNotATry() {
+        val giver = stranger("giver")
+        val taker = stranger("taker")
+        val made = load(giver, 30, 23)
+        // The same envelopes arrive from a file after the taker said which ones it misses, before the first one comes.
+        var given = false
+        val meeting = meet(giver, taker) { _, frame ->
+            if (frame[0].toInt() == 6 && !given) {
+                given = true
+                load(taker, 30, 23)
+            }
+            frame
+        }
+        assertEquals(List(30) { KNOWN }, meeting.acks('R'))
+        assertEquals(made.size.toLong(), taker.node.counters()["envelopes_known"])
+        assertEquals(Limits.TRIED_PER_NEIGHBOUR, taker.node.tries.left(time.elapsed, "giver"))
+        // One that is new counts.
+        load(giver, 5, 24)
+        assertEquals(List(5) { STORED }, meet(giver, taker).acks('R'))
+        assertEquals(Limits.TRIED_PER_NEIGHBOUR - 5, taker.node.tries.left(time.elapsed, "giver"))
+    }
+
+    @Test fun anEnvelopeRefusedForLackOfRoomIsStillTriedOnceAndShownOnce() {
+        val greedy = stranger("greedy")
+        repeat(3) {
+            load(greedy, 64, 30L + it)
+            meet(greedy, bob)
+        }
+        meet(stranger("other").also { load(it, 64, 33) }, bob)
+        alice.node.send(toBob, "no room", 3)
+        meet(alice, greedy)
+        assertEquals(listOf(0), meet(greedy, bob).acks('R').distinct())
+        assertEquals(256, bob.count("envelope"))
+        assertEquals(listOf("no room"), bob.texts(toAlice))
+        assertEquals(listOf(1, 1), listOf(bob.count("delivered"), bob.count("due")))
+
+        // Later there is room: the envelope is stored like any other and the message is not shown again, even deleted.
+        assertTrue(bob.node.delete(only(bob, toAlice).id))
+        time.advance(11 * minute)
+        assertTrue(1 in meet(greedy, bob).acks('R'))
+        // Its message was taken before: now it is carried like one for somebody else.
+        assertEquals(1, bob.count("envelope", "opened = ${Opening.NOT_FOR_US} AND id = x'${hex(alice.db.raw("SELECT id FROM envelope WHERE own = 1")[0][0] as ByteArray)}'"))
+        assertEquals(1, bob.count("due"))
+        assertTrue(bob.texts(toAlice).isEmpty())
+        bob.assertConsistent()
+    }
+
+    @Test fun aFullStoreMakesRoomByTheRuleAndNeverDropsOwnMessages() {
+        repeat(3) { alice.node.send(toBob, "mine $it", 7) }
+        // One giver fills the store; what it gave has not been here for two hours, so its next ones are refused.
+        val filled = alice.node.import(file(fresh(Limits.CARRIED + 2, 1).map { it.first.raw }))
+        assertEquals(listOf(Limits.CARRIED - 3, 5), listOf(filled.stored, filled.refused))
+        assertEquals(Limits.CARRIED - 3, alice.node.overview().carried)
+        // Another neighbour takes places from the one that occupies most; the ids of what went stay known.
+        val other = stranger("other")
+        val given = load(other, 10, 3)
+        assertEquals(List(10) { 1 }, meet(other, alice).acks('R'))
+        assertEquals(10L, alice.node.counters()["envelopes_evicted"])
+        assertEquals(listOf(Limits.CARRIED - 3, 3, 10), listOf(alice.node.overview().carried, alice.count("envelope", "own = 1"),
+            alice.count("envelope", "held = 0")))
+        assertTrue(given.all { alice.node.hold.envelope(it.first.id) != null })
+        // An own message always finds a place.
+        assertEquals(SendResult.SAVED, alice.node.send(toBob, "one more", 3))
+        assertEquals(listOf(Limits.CARRIED - 4, 4), listOf(alice.node.overview().carried, alice.count("envelope", "own = 1 AND held = 1")))
+        alice.assertConsistent()
+    }
+
+    @Test fun receiptsHaveTheirOwnLimitAndThoseForCarriedEnvelopesComeFirst() {
+        val many = fresh(Limits.RECEIPTS, 51)
+        assertEquals(Limits.RECEIPTS, carol.node.import(file(many.map { it.second.raw })).stored)
+        val (envelope, receipt) = fresh(1, 52).single()
+        carol.node.import(file(listOf(envelope.raw)))
+        assertEquals(1, carol.node.import(file(listOf(receipt.raw))).stored)
+        assertEquals(listOf(Limits.RECEIPTS, 1, 0), listOf(carol.count("receipt"), carol.count("envelope", "held = 0"),
+            carol.count("envelope", "held = 1")))
+        assertEquals(1, carol.node.import(file(listOf(fresh(1, 53).single().second.raw))).refused)
+        carol.assertConsistent()
+
+        // More receipts than one encounter gives: 256 at a time.
+        val giver = stranger("giver")
+        giver.node.import(file(many.take(600).map { it.second.raw }))
+        val taker = stranger("taker")
+        assertEquals(moved, meet(giver, taker).outcomes)
+        assertEquals(256, taker.count("receipt"))
+        repeat(2) { meet(taker, giver) }
+        assertEquals(idle, meet(giver, taker).outcomes)
+        assertEquals(600, taker.count("receipt"))
+        assertEquals(600L, taker.node.counters()["receipts_learned"])
+    }
+
+    @Test fun envelopesWrittenHereAreOfferedLikeTheOthers() {
+        load(alice, 300, 21)
+        repeat(3) { alice.node.send(toBob, "mine $it", 3) }
+        val own = alice.db.raw("SELECT id FROM envelope WHERE own = 1").map { hex(it[0] as ByteArray) }
+        val rounds = List(8) { round ->
+            val got = meet(alice, stranger("taker$round")).log.filter { it.second[0].toInt() == 6 }
+                .map { hex(Envelope(it.second.copyOfRange(1, it.second.size)).id.bytes) }
+            assertEquals(Limits.ROOM, got.size)
+            assertNotEquals(got.sorted(), got)
+            got
+        }
+        // 64 of 303 chosen at random: about two of the three own ones in three rounds, never all three every time.
+        assertTrue(rounds.none { it.containsAll(own) })
+        assertTrue(rounds.sumOf { got -> own.count { it in got } } in 1..12)
+        assertTrue(rounds.toSet().size == 8)
+    }
+
+    @Test fun anEnvelopeThatGoesWhileItWaitsToLeaveIsNotSentAndTheEncounterGoesOn() {
+        val made = load(alice, 40, 25)
+        var sent = 0
+        val meeting = meet(alice, carol) { side, frame ->
+            // After the first envelope left, the receipts of all of them arrive here.
+            if (side == 'I' && frame[0].toInt() == 6 && sent++ == 0) alice.node.import(file(made.map { it.second.raw }))
+            frame
+        }
+        assertEquals(1, sent)
+        assertEquals("done" to null, meeting.closed)
+        assertEquals(moved, meeting.outcomes)
+        assertEquals(listOf(STORED), meeting.acks('R'))
+        assertEquals(1L, alice.node.counters()["envelopes_taken"])
+        assertEquals(0, alice.count("envelope", "held = 1"))
+        listOf(alice, carol).forEach { it.assertConsistent() }
+    }
+
+    @Test fun newReceiptsHaveALimitInTenMinutesAndThoseBeyondAreIgnored() {
+        val giver = stranger("giver")
+        val taker = stranger("taker")
+        giver.node.import(file(fresh(1_300, 54).map { it.second.raw }))
+        repeat(6) { meet(giver, taker) }
+        assertEquals(Limits.RECEIPTS_PER_WINDOW, taker.count("receipt"))
+        assertEquals(Limits.RECEIPTS_PER_WINDOW.toLong(), taker.node.counters()["receipts_learned"])
+        // Ignoring them is not an error of the neighbour.
+        assertEquals("done", meet(giver, taker).closed.first)
+        time.advance(Limits.WINDOW_MILLIS)
+        meet(giver, taker)
+        assertEquals(Limits.RECEIPTS_PER_WINDOW + 256, taker.count("receipt"))
+        // A file is not a link: its receipts have the limit of files only.
+        val other = stranger("other")
+        assertEquals(1_300, other.node.import(exported(giver).inputStream()).stored)
+        taker.assertConsistent()
+    }
+
+    // Privacy
+    // Privacy
+
+    @Test fun whatANodeLearnsByOpeningNeverShowsOnALink() {
+        alice.node.send(toBob, "secret", 3)
+        val letter = exported(alice)
+        val others = dropFile(fresh(30, 5).map { it.first.raw })
+        /** Everything [receiver] says and hears, as recipient or not: first with room, then with its window used up. */
+        fun world(receiver: Peer): List<Any> {
+            val seen = ArrayList<Any>()
+            fun note(meeting: Meeting) {
+                seen.add(meeting.log.map { "${it.first} ${hex(it.second)}" })
+                seen.add(listOf(meeting.closed, meeting.outcomes, receiver.node.overview().carried, receiver.node.overview().bytes))
+            }
+            receiver.node.random = Random(11)
+            val full = stranger("full").also { it.node.random = Random(12) }
+            repeat(4) {
+                load(full, 64, 60L + it)
+                note(meet(full, receiver))
+            }
+            val giver = stranger("giver").also { it.node.random = Random(13) }
+            giver.node.import(letter.inputStream())
+            giver.node.import(others.inputStream())
+            val third = stranger("third").also { it.node.random = Random(14) }
+            note(meet(giver, receiver))
+            note(meet(receiver, third))
+            time.advance(11 * minute)
+            for ((a, b) in listOf(giver to receiver, receiver to third, third to receiver, receiver to giver)) note(meet(a, b))
+            time.advance(-11 * minute)
+            return seen
+        }
+        val recipient = world(bob)
+        val bystander = world(carol)
+        assertEquals(listOf("secret"), bob.texts(toAlice))
+        assertEquals(1, bob.count("due"))
+        assertEquals(20, recipient.size)
+        assertEquals(bystander, recipient)
+    }
+
+    // Contacts
+
+    @Test fun aSenderNotVerifiedIsHeldBackUntilTheUserVerifies() {
+        val dave = Peer("dave", time)
+        dave.node.send(dave.knows(bob), "who?", 3)
+        meet(dave, bob)
+        assertEquals(listOf(1, 0), bob.node.overview().let { listOf(it.heldBack, it.unread) })
+        val added = bob.node.addContact("dave", dave.code(), false)
+        assertEquals(ContactState.PENDING, added.contact!!.state)
+        bob.node.maintain()
+        assertEquals(1, bob.node.overview().heldBack)
+        assertEquals(SendResult.NOT_VERIFIED, bob.node.send(added.contact!!.id, "hello?", 3))
+
+        assertFalse(bob.node.verify(added.contact!!.id, alice.node.me!!))
+        assertTrue(bob.node.verify(added.contact!!.id, dave.node.me!!))
+        bob.node.maintain()
+        assertEquals(listOf("who?"), bob.texts(added.contact!!.id))
+        assertEquals(listOf(0, 1), bob.node.overview().let { listOf(it.heldBack, it.unread) })
+        assertEquals(1, bob.count("due"))
+    }
+
+    @Test fun aContactWhoseKeyChangedNeitherReceivesNorIsShownUntilVerified() {
+        alice.node.send(toBob, "before", 3)
+        meet(alice, bob)
+        assertNotNull(bob.db.raw("SELECT receive_key FROM contact")[0][0])
+        val other = Peer("other alice", time)
+        assertEquals(AddResult.KEY_CHANGED, bob.node.addContact("alice", other.code(), true).result)
+        assertEquals(SendResult.NOT_VERIFIED, bob.node.send(toAlice, "to whom?", 3))
+        alice.node.send(toBob, "old key", 3)
+        other.node.send(other.knows(bob), "new key", 3)
+        meet(alice, bob)
+        meet(other, bob)
+        assertEquals(listOf("before"), bob.texts(toAlice))
+        assertEquals(2, bob.node.overview().heldBack)
+
+        assertTrue(bob.node.verify(toAlice, bob.node.contacts().single().shownKey))
+        assertNull(bob.db.raw("SELECT receive_key FROM contact")[0][0])
+        bob.node.maintain()
+        assertEquals(listOf("before", "new key"), bob.texts(toAlice))
+        assertEquals(1, bob.node.overview().heldBack)
+        assertEquals(SendResult.SAVED, bob.node.send(toAlice, "to the new key", 3))
+        meet(bob, alice)
+        meet(bob, other)
+        assertTrue(alice.texts(toBob).none { it == "to the new key" })
+        assertEquals(listOf("to the new key"), other.texts(1).filter { it != "new key" })
+    }
+
+    @Test fun contactsFollowTheSharedRulesAndRemovingOneCancelsWhatIsOnItsWay() {
+        val node = alice.node
+        assertEquals(AddResult.INVALID_NAME, node.addContact(" ", "bad", true).result)
+        assertEquals(AddResult.INVALID_CODE, node.addContact("x", "bad", true).result)
+        assertEquals(AddResult.SELF, node.addContact("me", alice.code(), true).result)
+        assertEquals(AddResult.DUPLICATE_KEY, node.addContact("bob again", bob.code(), true).result)
+        // The same name in another spelling is the same contact, and the spelling saved stays.
+        for (name in listOf("bob", " BOB ", "\uFF22ob")) {
+            assertEquals(toBob, node.addContact(name, bob.code(), true).let { assertEquals(AddResult.UNCHANGED, it.result); it.contact!!.id })
+        }
+        assertEquals(listOf("bob"), node.contacts().map { it.name })
+        val toCarol = alice.knows(carol, inPerson = false)
+        assertEquals(listOf("bob", "carol"), node.contacts().map { it.name })
+        for (name in listOf("bob", "Bob", "\uFF22OB")) assertEquals(AddResult.NAME_TAKEN, node.rename(toCarol, name))
+        assertEquals(AddResult.INVALID_NAME, node.rename(toCarol, " "))
+        assertEquals(listOf("bob", "carol"), node.contacts().map { it.name })
+        // Only the spelling of its own name changes.
+        assertEquals(AddResult.REPLACED, node.rename(toCarol, "CAROL"))
+        assertEquals(AddResult.UNCHANGED, node.rename(99, "nobody"))
+        assertEquals(AddResult.REPLACED, node.rename(toCarol, " Carol "))
+        assertEquals("Carol", node.contacts().single { it.id == toCarol }.name)
+
+        node.send(toBob, "on its way", 3)
+        meet(alice, carol)
+        node.removeContact(toBob)
+        assertEquals(listOf("Carol"), node.contacts().map { it.name })
+        assertEquals(listOf(0, 0, 1), listOf(alice.count("message"), alice.count("envelope"), alice.count("receipt")))
+        assertTrue(node.chats().isEmpty())
+        meet(alice, carol)
+        assertEquals(0, carol.count("envelope"))
+    }
+
+    @Test fun sendingFollowsItsRules() {
+        val node = alice.node
+        assertEquals(SendResult.EMPTY, node.send(toBob, "  \n", 3))
+        assertEquals(SendResult.TOO_LONG, node.send(toBob, "x".repeat(MAX_TEXT_BYTES + 1), 3))
+        assertEquals(SendResult.NOT_VERIFIED, node.send(99, "x", 3))
+        assertEquals(SendResult.NOT_VERIFIED, node.send(alice.knows(carol, inPerson = false), "x", 3))
+        failure<IllegalArgumentException> { node.send(toBob, "x", 2) }
+        assertEquals(0, alice.count("envelope"))
+        assertEquals(SendResult.SAVED, node.send(toBob, "é".repeat(MAX_TEXT_BYTES / 2), 7))
+        repeat(Limits.ON_THE_WAY - 1) { assertEquals(SendResult.SAVED, node.send(toBob, "message $it", 1)) }
+        assertEquals(SendResult.FULL, node.send(toBob, "too many", 1))
+        val written = node.messages(toBob, 1_000)
+        assertEquals(Limits.ON_THE_WAY, written.size)
+        // Written in the same instant, they still have their order.
+        assertTrue(written.zipWithNext().all { (a, b) -> a.created < b.created })
+        assertEquals(ENVELOPE_SIZES[1], (alice.db.raw("SELECT max(length(raw)) FROM envelope")[0][0] as Number).toInt())
+        assertTrue(node.cancel(written[5].id))
+        assertEquals(SendResult.SAVED, node.send(toBob, "one left", 1))
+        // The expiry is spread: not all on the same hour.
+        assertTrue(written.drop(1).map { it.expires }.distinct().size > 3)
+        assertTrue(written.all { it.expires % HOUR_MILLIS == 0L })
+        assertEquals(1, node.chats().single().let { it.last.text == "one left"; it.unread + 1 })
+    }
+
+    @Test fun archivedMessagesAreHistoryOnly() {
+        val node = bob.node
+        node.archive(toAlice, "old in", 1_000, 2_000, false)
+        node.archive(toAlice, "old out", 3_000, 9_999, true)
+        node.archive(99, "nobody", 1, 1, true)
+        val list = node.messages(toAlice, 10)
+        assertEquals(listOf("old in", "old out"), list.map { it.text })
+        assertEquals(listOf(MessageState.RECEIVED, MessageState.EXPIRED), list.map { it.state })
+        assertEquals(listOf(2_000L, 3_000L), list.map { it.received })
+        assertEquals(listOf(2, 0, 0, 0), listOf(bob.count("message"), bob.count("envelope"), bob.count("due"), node.overview().unread))
+        assertTrue(bob.changes.none { it == Change.ARRIVED })
+        assertFalse(node.cancel(list[1].id))
+        // What arrives now comes after the history, whatever its sender's clock said.
+        alice.node.send(toBob, "new", 3)
+        meet(alice, bob)
+        assertEquals(listOf("old in", "old out", "new"), bob.texts(toAlice))
+        assertTrue(node.delete(list[1].id))
+        assertEquals(listOf("old in", "new"), bob.texts(toAlice))
+    }
+
+    // Receive keys
+
+    @Test fun receiveKeysAreUsedStayOutOfTheDatabaseAndGoOnlyWhenTwiceDue() {
+        alice.node.send(toBob, "first", 3)
+        meet(alice, bob)
+        bob.node.send(toAlice, "reply", 3)
+        meet(bob, alice)
+        assertEquals(listOf("reply"), alice.texts(toBob).filter { it != "first" })
+        // The reply was sealed to the receive key that came with the first message, not to the permanent key.
+        assertArrayEquals(alice.db.raw("SELECT public FROM receive_key")[0][0] as ByteArray,
+            bob.db.raw("SELECT receive_key FROM contact")[0][0] as ByteArray)
+        val reply = Envelope(bob.db.raw("SELECT raw FROM envelope WHERE own = 1")[0][0] as ByteArray)
+        val permanent = Sealing.keyPair(alice.identity!!.export().copyOfRange(32, 64))
+        assertEquals(Reject.NOT_MINE, failure<Rejected> { Sealing.open(reply, alice.identity.public, listOf(permanent)) { null } }.reason)
+
+        for (peer in listOf(alice, bob)) {
+            val dump = peer.db.raw("SELECT name FROM sqlite_master WHERE type = 'table'").joinToString { table ->
+                peer.db.raw("SELECT * FROM ${table[0]}").joinToString { row -> row.joinToString { if (it is ByteArray) hex(it) else "$it" } }
+            }
+            val secrets = peer.vault.secrets.values + peer.identity!!.export().let { listOf(it.copyOf(32), it.copyOfRange(32, 64)) }
+            assertEquals(3, secrets.size)
+            assertTrue(secrets.none { hex(it) in dump })
+        }
+
+        // A new pair every week, four at most.
+        repeat(3) {
+            time.advance(Limits.NEW_KEY_HOURS * HOUR_MILLIS - 11 * minute)
+            alice.node.maintain()
+            assertEquals(1 + it, alice.vault.secrets.size)
+            time.advance(11 * minute)
+            alice.node.maintain()
+            assertEquals(2 + it, alice.vault.secrets.size)
+        }
+        // The first is due after 335 + 192 hours; it goes when it has been due at two moments an hour apart.
+        time.advance(23 * HOUR_MILLIS)
+        alice.node.maintain()
+        assertTrue(alice.vault.deleted.isEmpty())
+        time.advance(HOUR_MILLIS)
+        alice.node.maintain()
+        assertTrue(alice.vault.deleted.isEmpty())
+        time.advance(HOUR_MILLIS)
+        alice.node.maintain()
+        assertEquals(1, alice.vault.deleted.size)
+        assertEquals(listOf(3, 3), listOf(alice.vault.secrets.size, alice.count("receive_key")))
+
+        // A clock that is wrong for a moment deletes nothing, and the key made meanwhile is not the one announced.
+        alice.shift = 400 * 24 * HOUR_MILLIS
+        alice.node.maintain()
+        alice.shift = 0
+        repeat(3) {
+            alice.node.maintain()
+            time.advance(HOUR_MILLIS)
+        }
+        assertEquals(1, alice.vault.deleted.size)
+        alice.node.send(toBob, "after the jump", 3)
+        meet(alice, bob)
+        assertEquals("after the jump", bob.texts(toAlice).last())
+        val announced = bob.db.raw("SELECT receive_last FROM contact")[0][0] as Number
+        assertTrue(announced.toLong() - time.wall / HOUR_MILLIS in 0..RECEIVE_KEY_HOURS)
+    }
+
+    // Files
+
+    @Test fun filesCarryEnvelopesAndReceiptsLikeOneNeighbour() {
+        alice.node.send(toBob, "by file", 3)
+        load(alice, 5, 41)
+        val out = ByteArrayOutputStream()
+        assertEquals(6, alice.node.export(out))
+        val first = bob.node.import(out.toByteArray().inputStream())
+        assertEquals(listOf(6, 0, 0, false), listOf(first.stored, first.known, first.refused, first.damaged))
+        assertEquals(listOf("by file"), bob.texts(toAlice))
+        assertEquals(6, bob.node.import(out.toByteArray().inputStream()).known)
+
+        time.advance(61 * minute)
+        bob.node.maintain()
+        val back = alice.node.import(exported(bob).inputStream())
+        assertEquals(listOf(1, 5), listOf(back.stored, back.known))
+        assertEquals(MessageState.DELIVERED, only(alice, toBob).state)
+
+        // What is before a damaged end is kept; what is not live is refused; nothing is thrown.
+        val cut = carol.node.import((dropFile(fresh(3, 42).map { it.first.raw }) + byteArrayOf(0, 9, 1)).inputStream())
+        assertEquals(listOf(3, true), listOf(cut.stored, cut.damaged))
+        val stale = items(Random(43), 2) { time.wall / HOUR_MILLIS }.map { it.first.raw } +
+            items(Random(44), 2) { time.wall / HOUR_MILLIS + MAX_AHEAD_HOURS + 1 }.map { it.second.raw }
+        assertEquals(4, carol.node.import(file(stale)).refused)
+        assertTrue(carol.node.import("not a file".toByteArray().inputStream()).damaged)
+        carol.assertConsistent()
+    }
+
+    @Test fun aFileIsReadSixteenItemsAtATimeAndTheNodeIsFreeBetweenTheSteps() {
+        val made = fresh(40, 46)
+        val log = ArrayList<String>().also { carol.db.seen = it }
+        val steps = carol.node.importSteps(file(made.map { it.first.raw } + made.take(8).map { it.second.raw }))
+        val totals = ArrayList<Int>()
+        while (steps.hasNext()) {
+            log.clear()
+            val step = steps.next()
+            assertFalse(step.damaged)
+            assertTrue(log.count { it == Sql.ENVELOPE_INSERT } + log.count { it == Sql.RECEIPT_INSERT } <= Limits.FILE_STEP)
+            totals += step.stored
+            // Between two steps nothing of the database is held: the node meets, sends and is consistent.
+            alice.node.send(toBob, "between ${totals.size}", 3)
+            assertEquals("done", meet(alice, carol).closed.first)
+            carol.assertConsistent()
+        }
+        // The last answer is the outcome: 40 envelopes, of which 8 gave way to their receipts.
+        assertEquals(listOf(16, 32, 48), totals)
+        assertEquals(listOf(32 + 3, 8), listOf(carol.count("envelope", "held = 1"), carol.count("receipt")))
+        // A file that ends with a step has no step more, and its last answer is the outcome all the same.
+        val even = bob.node.importSteps(file(made.take(32).map { it.first.raw })).asSequence().toList()
+        assertEquals(listOf(16, 32), even.map { it.stored })
+        // Whoever stops in the middle leaves what entered, and nothing broken.
+        val other = stranger("other")
+        assertEquals(16, other.node.importSteps(file(made.map { it.first.raw })).next().stored)
+        assertEquals(16, other.count("envelope"))
+        other.assertConsistent()
+        val rest = other.node.import(file(made.map { it.first.raw }))
+        assertEquals(listOf(24, 16, 0), listOf(rest.stored, rest.known, rest.refused))
+        // A damaged end is told by the step that meets it.
+        val cut = stranger("cut").node.importSteps((dropFile(made.take(20).map { it.first.raw }) + byteArrayOf(0, 9, 1)).inputStream())
+        assertEquals(listOf(16 to false, 20 to true), cut.asSequence().map { it.stored to it.damaged }.toList())
+    }
+
+    @Test fun aFileGivesNoMoreNewItemsThanItsLimitAndOnlySoManyAreLookedAt() {
+        val envelopes = fresh(2_000, 47).map { it.first.raw }
+        val receipts = fresh(2_200, 48).map { it.second.raw }
+        val known = envelopes.take(60) + receipts.take(40)
+        assertEquals(100, carol.node.import(file(known)).stored)
+        // 4,100 new items after 100 known ones: the known ones do not count, the four beyond the limit are left out.
+        val long = carol.node.import(file(known + envelopes.drop(60) + receipts.drop(40)))
+        assertEquals(listOf(Limits.FILE_ITEMS, 100, 4, false), listOf(long.stored, long.known, long.refused, long.damaged))
+        assertEquals(listOf(2_000, 2_196), listOf(carol.count("envelope"), carol.count("receipt")))
+        carol.assertConsistent()
+
+        // Of a longer file only the first 100,000 items are looked at, whatever they are.
+        val other = ByteArray(3 * (Limits.FILE_SEEN - 1)) { if (it % 3 == 1) 1 else 0 }
+        val (last, beyond) = fresh(2, 49).map { it.first.raw }
+        val seen = bob.node.import((FILE_MAGIC + other + DropFile.item(last) + DropFile.item(beyond)).inputStream())
+        assertEquals(listOf(1, 0, 0, false), listOf(seen.stored, seen.known, seen.refused, seen.damaged))
+        assertEquals(1, bob.count("envelope", "id = x'${hex(Envelope(last).id.bytes)}'"))
+    }
+
+    @Test fun aFileIsWrittenWithTheEnvelopesFirstInRandomOrderThenTheReceipts() {
+        val made = load(alice, 30, 55)
+        alice.node.import(file(fresh(20, 56).map { it.second.raw }))
+        alice.node.send(toBob, "mine", 3)
+        fun written(): List<Any> {
+            val reader = DropFile.Reader(exported(alice).inputStream())
+            assertTrue(reader.header())
+            return generateSequence { reader.next() }.toList()
+        }
+        val first = written()
+        assertEquals(List(31) { true } + List(20) { false }, first.map { it is Envelope })
+        val orders = List(4) { written().filterIsInstance<Envelope>().map { it.id } }
+        assertEquals(4, orders.toSet().size)
+        assertTrue(orders.all { it.toSet() == orders[0].toSet() })
+        // Neither the order of arrival nor the own message first.
+        val stored = alice.db.raw("SELECT id FROM envelope ORDER BY rowid").map { Id(it[0] as ByteArray) }
+        assertEquals(made.map { it.first.id }, stored.take(30))
+        assertTrue(orders.none { it == stored })
+        assertTrue(orders.any { it.first() != stored.last() })
+    }
+
+    // Damaged rows, deletion, statistics
+
+    @Test fun aDamagedItemIsRemovedAndTheNodeGoesOn() {
+        val made = load(carol, 6, 57)
+        carol.node.import(file(fresh(3, 58).map { it.second.raw }))
+        alice.node.send(toBob, "to open", 3)
+        meet(alice, bob)
+        fun id(index: Int) = hex(made[index].first.id.bytes)
+        carol.db.raw("UPDATE envelope SET raw = x'd400' WHERE id = x'${id(0)}'")
+        carol.db.raw("UPDATE envelope SET expires = expires + 1 WHERE id = x'${id(1)}'")
+        carol.db.raw("UPDATE receipt SET raw = substr(raw, 1, 20) WHERE rowid = (SELECT min(rowid) FROM receipt)")
+        carol.restart()
+        val taker = stranger("taker")
+        val meeting = meet(carol, taker)
+        assertEquals("done", meeting.closed.first)
+        assertEquals(listOf(4, 2), listOf(taker.count("envelope"), taker.count("receipt")))
+        assertEquals(listOf(4, 2), listOf(carol.count("envelope"), carol.count("receipt")))
+        assertEquals(4, carol.node.export(ByteArrayOutputStream()) - 2)
+        carol.node.maintain()
+        carol.assertConsistent()
+
+        // A stored envelope found damaged when it is to be opened, and a receipt found damaged when it is due.
+        bob.db.raw("UPDATE envelope SET opened = ${Opening.NOT_TRIED}, raw = x'00'")
+        bob.db.raw("UPDATE due SET raw = x'00'")
+        bob.restart()
+        time.advance(61 * minute)
+        bob.node.maintain()
+        assertEquals(listOf(0, 0, 0), listOf(bob.count("envelope"), bob.count("due"), bob.count("receipt")))
+        assertEquals(listOf("to open"), bob.texts(toAlice))
+        bob.assertConsistent()
+    }
+
+    @Test fun whatThePersonDeletesIsOverwrittenAndLeavesTheJournal() {
+        val file = File.createTempFile("dropnet-node", ".db")
+        try {
+            val log = ArrayList<String>()
+            val db = JdbcDb(file.path).also { it.seen = log }
+            db.raw("PRAGMA journal_mode = WAL")
+            val peer = Peer("dana", time, db = db)
+            assertEquals(Sql.SECURE_DELETE, log.first { !it.startsWith("SELECT") })
+            assertEquals(1, (db.raw("PRAGMA secure_delete")[0][0] as Number).toInt())
+            val contact = peer.knows(bob)
+            val journal = File(file.path + "-wal")
+            fun text(index: Int) = "erase me $index " + "x".repeat(700)
+            fun traces(index: Int) = listOf(file, journal).filter { it.exists() && text(index) in String(it.readBytes(), Charsets.ISO_8859_1) }
+
+            peer.node.send(contact, text(0), 3)
+            val message = peer.node.messages(contact, 1).single().id
+            assertTrue(peer.node.cancel(message))
+            assertTrue(journal in traces(0))
+            log.clear()
+            assertTrue(peer.node.delete(message))
+            assertEquals(Sql.CHECKPOINT, log.last())
+            assertEquals(emptyList<File>(), traces(0))
+            assertEquals(0L, journal.length())
+
+            peer.node.send(contact, text(1), 3)
+            peer.node.archive(contact, text(2), time.wall, time.wall, true)
+            log.clear()
+            peer.node.removeContact(contact)
+            assertEquals(Sql.CHECKPOINT, log.last())
+            assertEquals(emptyList<File>(), traces(1) + traces(2))
+            assertEquals(0L, journal.length())
+            db.close()
+        } finally {
+            listOf("", "-wal", "-shm").forEach { File(file.path + it).delete() }
+        }
+    }
+
+    @Test fun linksThatComeAndGoWriteNothingAndTheStatisticsAreRightAfterClosing() {
+        fun changes() = (carol.db.raw("SELECT total_changes()")[0][0] as Number).toLong()
+        fun saved(name: String) = carol.db.raw("SELECT value FROM meta WHERE name = '$name'").firstOrNull()?.get(0)?.let { (it as Number).toLong() } ?: 0L
+        carol.node.maintain()
+        val before = carol.db.writes to changes()
+        repeat(1_000) {
+            val session = carol.node.open(it % 2 == 0, "passer$it", LinkKind.NETWORK)!!
+            session.start()
+            session.poll()
+            session.end()
+            time.advance(10)
+        }
+        assertEquals(before, carol.db.writes to changes())
+        // What is shown includes what is not written yet.
+        assertEquals(1_000L, carol.node.counters()["encounters_broken"])
+        assertEquals(0L, saved("encounters_broken"))
+        // Maintenance writes at most once a minute.
+        time.advance(50_000)
+        carol.node.maintain()
+        assertEquals(1_000L, saved("encounters_broken"))
+        carol.node.open(true, "one more", LinkKind.NETWORK)!!.end()
+        time.advance(59_000)
+        carol.node.maintain()
+        assertEquals(1_000L, saved("encounters_broken"))
+        time.advance(1_000)
+        carol.node.maintain()
+        assertEquals(1_001L, saved("encounters_broken"))
+
+        // A change of content takes the statistics along, and so does closing.
+        meet(bob, carol)
+        assertEquals(listOf(0L, 1L), listOf(saved("encounters_done"), carol.node.counters()["encounters_done"]))
+        assertEquals(0, carol.count("met"))
+        load(carol, 1, 59)
+        assertEquals(listOf(1L, 1L), listOf(saved("encounters_done"), carol.count("met").toLong()))
+        assertEquals(time.wall, saved("last_encounter"))
+        meet(bob, carol)
+        val shown = carol.node.counters() to carol.node.overview()
+        assertEquals(2 to 1, shown.second.encounters to carol.count("met"))
+        carol.restart()
+        assertEquals(shown.first, carol.node.counters())
+        assertEquals(listOf(2, 2), listOf(carol.node.overview().encounters, carol.count("met")))
+        assertEquals(shown.second.lastEncounter, carol.node.overview().lastEncounter)
+        // Without closing, what was not written is lost and nothing else.
+        meet(bob, carol)
+        carol.restart(close = false)
+        assertEquals(shown.first, carol.node.counters())
+        carol.assertConsistent()
+    }
+
+    @Test fun theEncountersKeptInMemoryAndInTheDatabaseHaveALimit() {
+        val stats = Stats(carol.db)
+        repeat(Stats.MET_KEPT + 500) { stats.encounter(time.wall + it, "n$it", it % 2 == 0) }
+        stats.mark = time.wall + 10_000
+        assertEquals(Stats.MET_KEPT, stats.day(time.wall + 10_000).size)
+        stats.flush()
+        assertFalse(stats.dirty)
+        assertEquals(Stats.MET_KEPT, carol.count("met"))
+        repeat(700) { stats.encounter(time.wall + 5_000 + it, "m$it", false) }
+        stats.flush()
+        assertEquals(Stats.MET_KEPT, carol.count("met"))
+        val again = Stats(carol.db).day(time.wall + 10_000)
+        assertEquals(stats.day(time.wall + 10_000).map { it.via }, again.map { it.via })
+        // After a day they are gone from both.
+        stats.mark = time.wall + 10_000 + Stats.DAY_MILLIS
+        assertTrue(stats.day(stats.mark!!).isEmpty())
+        stats.flush()
+        assertEquals(0, carol.count("met"))
+    }
+
+    @Test fun aConversationIsInTheOrderOfArrivalForWhatWasReceivedAndOfWritingForWhatWasSent() {
+        alice.node.send(toBob, "written first", 3)
+        time.advance(minute)
+        alice.node.send(toBob, "written second", 3)
+        val (first, second) = alice.db.raw("SELECT raw FROM envelope WHERE own = 1 ORDER BY rowid").map { it[0] as ByteArray }
+        time.advance(minute)
+        bob.node.import(file(listOf(second)))
+        time.advance(minute)
+        bob.node.send(toAlice, "sent between", 3)
+        time.advance(minute)
+        bob.node.import(file(listOf(first)))
+        assertEquals(listOf("written second", "sent between", "written first"), bob.texts(toAlice))
+        assertEquals(listOf("written first", "written second"), alice.texts(toBob))
+        bob.restart()
+        assertEquals(listOf("written second", "sent between", "written first"), bob.texts(toAlice))
+        assertEquals("written first", bob.node.chats().single().last.text)
+    }
+
+    @Test fun aTextComesBackFromTheDatabaseAsItWentIn() {
+        val text = "\uFEFFzero\u0000inside \uD83D\uDE00"
+        assertEquals(SendResult.SAVED, alice.node.send(toBob, text, 3))
+        meet(alice, bob)
+        bob.node.archive(toAlice, text, time.wall, time.wall, false)
+        for (peer in listOf(alice, bob)) {
+            peer.restart()
+            assertEquals(setOf("blob"), peer.db.raw("SELECT typeof(body) FROM message").map { it[0] }.toSet())
+        }
+        assertEquals(listOf(text), alice.texts(toBob))
+        assertEquals(listOf(text, text), bob.texts(toAlice))
+        assertEquals(text, bob.node.chats().single().last.text)
+    }
+
+    @Test fun aFullMemoryOfWhatWasDeliveredMakesAMessageWaitUntilThereIsRoom() {
+        val sender = hex(alice.identity!!.public.contactId)
+        fun fill(from: String, count: Int) = bob.db.raw("INSERT INTO delivered(sender, commitment, until) " +
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < $count) " +
+            "SELECT x'$from', CAST(printf('%032d', i) AS BLOB), ${time.wall + 10 * minute} FROM n")
+        fill(sender, Limits.DELIVERED_PER_CONTACT - 1)
+        alice.node.send(toBob, "last place", 3)
+        alice.node.send(toBob, "waits", 3)
+        assertEquals(listOf(1, 1), meet(alice, bob).acks('R'))
+        // One place was left for this contact: the second message waits in its envelope, without a receipt.
+        assertEquals(1, bob.texts(toAlice).size)
+        assertEquals(listOf(1, 1, 1), listOf(bob.count("envelope", "opened = ${Opening.WAITS}"), bob.count("due"), bob.node.overview().unread))
+        bob.restart()
+        bob.node.maintain()
+        assertEquals(1, bob.texts(toAlice).size)
+        // When the memory has room again it is shown, once.
+        time.advance(HOUR_MILLIS)
+        bob.node.maintain()
+        assertEquals(setOf("last place", "waits"), bob.texts(toAlice).toSet())
+        assertEquals(listOf(0, 2, 2), listOf(bob.count("envelope", "opened = ${Opening.WAITS}"), bob.count("due") + bob.count("receipt"),
+            bob.count("delivered")))
+
+        // The limit for all contacts together works the same way.
+        val dana = Peer("dana", time)
+        val toDana = dana.knows(alice)
+        val fromDana = alice.knows(dana)
+        dana.db.raw("INSERT INTO delivered(sender, commitment, until) " +
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${Limits.DELIVERED}) " +
+            "SELECT CAST(printf('%016d', i / 5000) AS BLOB), CAST(printf('%032d', i) AS BLOB), ${time.wall + 10 * minute} FROM n")
+        alice.node.send(fromDana, "too many", 3)
+        meet(alice, dana)
+        assertTrue(dana.texts(toDana).isEmpty())
+        assertEquals(1, dana.count("envelope", "opened = ${Opening.WAITS}"))
+        time.advance(HOUR_MILLIS)
+        dana.node.maintain()
+        assertEquals(listOf("too many"), dana.texts(toDana))
+    }
+
+    // Hostile data
+
+    private fun mutate(frame: ByteArray, random: Random): ByteArray? = when (random.nextInt(6)) {
+        0 -> ByteArray(random.nextInt(1_100)).also(random::nextBytes)
+        1 -> frame.copyOf().also { if (it.isNotEmpty()) it[random.nextInt(it.size)] = random.nextInt(256).toByte() }
+        2 -> frame.copyOf(random.nextInt(frame.size + 1))
+        3 -> frame + ByteArray(1 + random.nextInt(600)).also(random::nextBytes)
+        4 -> byteArrayOf((1 + random.nextInt(9)).toByte()) + ByteArray(random.nextInt(1_100)).also(random::nextBytes)
+        else -> null
+    }
+
+    @Test fun aHostileNeighbourNeverBreaksTheNode() {
+        val random = Random(20_261_223)
+        val giver = stranger("giver")
+        alice.node.send(toBob, "after all that", 7)
+        var last = emptyList<Pair<Envelope, Receipt>>()
+        repeat(240) { round ->
+            val made = load(giver, 4, 1_000L + round)
+            if (round % 3 == 0) giver.node.import(file(last.map { it.second.raw }))
+            last = made
+            val (a, b) = if (round % 2 == 0) giver to bob else bob to giver
+            val target = random.nextInt(14)
+            var seen = 0
+            meet(a, b) { _, frame -> if (seen++ == target || random.nextInt(40) == 0) mutate(frame, random) else frame }
+            bob.assertConsistent()
+            giver.assertConsistent()
+            if (round % 10 == 0) listOf(bob, giver).forEach { it.node.maintain() }
+            time.advance(11 * minute)
+        }
+        assertTrue(bob.count("envelope") > 100)
+
+        // Frames that are only noise, from the first one.
+        repeat(300) {
+            val session = bob.node.open(random.nextBoolean(), "noise", LinkKind.BLUETOOTH)!!
+            session.start()
+            repeat(1 + random.nextInt(6)) {
+                session.received(mutate(ByteArray(random.nextInt(64)), random) ?: ByteArray(0))
+                session.poll()
+                session.tick()
+            }
+            session.end()
+        }
+        // Files that are damaged anywhere.
+        val good = exported(giver)
+        repeat(200) {
+            val bad = good.copyOf(9 + random.nextInt(20_000))
+            repeat(3) { bad[random.nextInt(bad.size)] = random.nextInt(256).toByte() }
+            bob.node.import(bad.inputStream())
+        }
+        bob.assertConsistent()
+        assertEquals(moved, meet(alice, bob).outcomes)
+        assertEquals(listOf("after all that"), bob.texts(toAlice))
+    }
+
+    @Test fun theStoreMayChangeWhileALinkIsOpen() {
+        load(carol, 40, 31)
+        alice.node.send(toBob, "going", 3)
+        load(alice, 40, 32)
+        var seen = 0
+        meet(alice, carol) { _, frame ->
+            if (++seen == 5) {
+                alice.node.cancel(only(alice, toBob).id)
+                load(carol, 10, 33)
+                carol.node.maintain()
+            }
+            frame
+        }
+        listOf(alice, carol).forEach { it.assertConsistent() }
+        meet(alice, carol)
+        val id = alice.db.raw("SELECT id FROM receipt").single()[0] as ByteArray
+        assertEquals(listOf(1, 0), listOf(carol.count("receipt", "id = x'${hex(id)}'"), carol.count("envelope", "id = x'${hex(id)}'")))
+        assertEquals(90, carol.count("envelope"))
+    }
+}
