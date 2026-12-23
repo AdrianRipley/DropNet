@@ -113,7 +113,7 @@ final class AppTextTests: XCTestCase {
     private func symbols(_ source: String) -> Set<String> {
         Set(literals(source).filter { before, text in
             if before.hasSuffix("systemImage: ") || before.hasSuffix("systemName: ") { return true }
-            return text.contains(".") && !text.contains("dropnet") && !before.hasSuffix("appendingPathComponent(")
+            return text.contains(".") && !text.hasSuffix(".") && !text.contains("dropnet") && !before.hasSuffix("appendingPathComponent(")
                 && !before.hasSuffix("appending(path: ") && text.allSatisfy { $0.isLowercase || $0.isNumber || $0 == "." }
         }.map(\.text))
     }

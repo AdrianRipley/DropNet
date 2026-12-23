@@ -15,7 +15,7 @@
         <item name="android:navigationBarColor">@color/navigation_bar</item>
         <item name="android:windowLightStatusBar">@bool/light</item>
         <item name="android:windowLightNavigationBar" tools:targetApi="27">@bool/light</item>
-        <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="30">always</item>
+        <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="27">@integer/cutout</item>
         <item name="android:alertDialogTheme">@style/Question</item>
     </style>
 

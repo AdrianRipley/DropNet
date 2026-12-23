@@ -16,6 +16,7 @@ internal class RelayCheck(private val test: SelfTestInstrumentation) {
     private val cache = test.targetContext.cacheDir
     private var offset = 0L // changed only on the node thread, between encounters
     private var ended = 0
+    private val unread = ArrayList<Exception>() // what the key store of the system refused, on the node thread
 
     private fun <T> ask(work: (NodeApi) -> T): T {
         val result = CompletableFuture<Result<T>>()
@@ -34,7 +35,10 @@ internal class RelayCheck(private val test: SelfTestInstrumentation) {
         val reset = CompletableFuture<Boolean>()
         test.runOnMainSync {
             host = Participation.of(test.targetContext) { db, identity, vault ->
-                Node(db, checkNotNull(identity), vault, { System.currentTimeMillis() + offset },
+                val watched = object : KeyVault by vault {
+                    override fun load(name: String) = try { vault.load(name) } catch (e: Exception) { unread += e; throw e }
+                }
+                Node(db, checkNotNull(identity), watched, { System.currentTimeMillis() + offset },
                     { SystemClock.elapsedRealtime() + offset })
             }
             host.eraseEverything { reset.complete(it) }
@@ -117,7 +121,10 @@ internal class RelayCheck(private val test: SelfTestInstrumentation) {
             check(node.overview().carried == 2)
             offset += 3_600_000
             node.maintain()
-            check(node.overview().carried == 0 && node.counters()["receipts_released"] == 2L)
+            check(node.overview().carried == 0 && node.counters()["receipts_released"] == 2L) {
+                "receipts not released: ${node.overview()} ${node.counters()}, clock ${System.currentTimeMillis()} " +
+                    "+ $offset, messages ${node.messages(contact, 10).map { it.state to it.received }}, keys not read $unread"
+            }
         }
         status("released")
         encounter()

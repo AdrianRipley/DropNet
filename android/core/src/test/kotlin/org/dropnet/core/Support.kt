@@ -112,7 +112,10 @@ internal class MemoryVault : KeyVault {
 
     /** The system can refuse to read a key for a while. */
     var failing = false
-    override fun save(name: String, secret: ByteArray) { secrets[name] = secret.copyOf() }
+    override fun save(name: String, secret: ByteArray) {
+        check(!failing) { "The vault cannot be written now" }
+        secrets[name] = secret.copyOf()
+    }
     override fun load(name: String): ByteArray? {
         check(!failing) { "The vault cannot be read now" }
         return secrets[name]?.copyOf()

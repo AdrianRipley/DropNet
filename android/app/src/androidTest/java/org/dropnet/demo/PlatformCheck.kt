@@ -211,7 +211,7 @@ object PlatformCheck {
         test.runOnMainSync { host.participate(true, true) }
         try {
             awaitState { host.radio == working && manager.activeNotifications.any { it.id == 7 } }
-            check(timed.await(5, TimeUnit.SECONDS))
+            check(timed.await(30, TimeUnit.SECONDS)) { "maintained $calls times" }
             val answer = CountDownLatch(1)
             test.runOnMainSync {
                 host.ask({

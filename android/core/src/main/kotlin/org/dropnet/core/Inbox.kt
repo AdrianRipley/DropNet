@@ -181,18 +181,20 @@ internal class Inbox(private val db: Db, private val identity: LocalIdentity?, p
             if (due != (seen != null)) db.exec(Sql.KEY_SEEN, if (due) now else null, public)
             true
         }.map { it.first to it.second }
-        var readable = true
+        val waiting = ArrayList<Pair<ByteArray, Long>>()
         val here = kept.mapNotNull { pair ->
             // Null: the private part is gone for good. A failure: it may come back, and what it opens waits for it.
-            val private = try { vault.load(name(pair.first)) } catch (_: Exception) { readable = false; null }
+            val private = try { vault.load(name(pair.first)) } catch (_: Exception) { waiting += pair; null }
             private?.takeIf { it.size == 32 && Sealing.publicOf(it).contentEquals(pair.first) }?.let { pair to Sealing.keyPair(it) }
         }
         // A pair made while the clock was wrong and ahead is kept, but it is not the one announced.
-        val current = here.map { it.first }.filter { it.second - RECEIVE_KEY_HOURS <= hour }.maxByOrNull { it.second }
+        fun newest(pairs: List<Pair<ByteArray, Long>>) = pairs.filter { it.second - RECEIVE_KEY_HOURS <= hour }.maxByOrNull { it.second }
         keys = keys.take(1) + here.map { it.second }
-        newest = current
-        if (readable && !complete) retry(Opening.NO_KEY)
-        complete = readable
+        newest = newest(here.map { it.first })
+        if (waiting.isEmpty() && !complete) retry(Opening.NO_KEY)
+        complete = waiting.isEmpty()
+        // One that may come back still counts as the pair of its week: another at every failure would take all the places.
+        val current = newest(here.map { it.first } + waiting)
         if (kept.size < Limits.RECEIVE_KEYS && (current == null || hour - (current.second - RECEIVE_KEY_HOURS) >= Limits.NEW_KEY_HOURS)) {
             val private = X25519PrivateKeyParameters(random).encoded
             val made = Sealing.publicOf(private) to hour + RECEIVE_KEY_HOURS

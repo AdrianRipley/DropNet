@@ -314,6 +314,8 @@ class Node(db: Db, private val identity: LocalIdentity?, vault: KeyVault, wall: 
         val hour = now / HOUR_MILLIS
         var next = (hour + 1) * HOUR_MILLIS
         try {
+            // First: keys that cannot be read now must not hold back the receipts.
+            inbox.release(now)
             if (hour != swept) {
                 val gone = hold.expire(hour)
                 inbox.forget(now)
@@ -322,7 +324,6 @@ class Node(db: Db, private val identity: LocalIdentity?, vault: KeyVault, wall: 
                 swept = hour
                 if (gone) changed(Change.OTHER)
             } else if (!inbox.complete) inbox.rotate(now)
-            inbox.release(now)
             if (inbox.unopened) inbox.resume()
             inbox.nextRelease()?.let { next = minOf(next, it) }
             if (!inbox.complete) next = minOf(next, now + RETRY_MILLIS)

@@ -181,9 +181,15 @@ class ScreenDriver(val test: SelfTestInstrumentation) {
     fun openNotification() = open()
 
     /** Leaves the app and comes back with its icon. */
-    fun awayAndBack() {
+    fun awayAndBack() { leave(); comeBack() }
+
+    fun leave() {
         phone.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
         until("the app is in the background") { away() }
+        settle()
+    }
+
+    fun comeBack() {
         open(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClass(context, MainActivity::class.java))
         until("the app is back") { phone.rootInActiveWindow?.packageName == context.packageName }
     }

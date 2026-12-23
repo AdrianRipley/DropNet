@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.parse import unquote, urlsplit
 
 WINDOWS = sys.platform == 'win32'
 MESSAGE = 'See you at eight?'
@@ -162,13 +163,21 @@ class Trial:
         self.say('Status, page, export and clean shutdown passed')
 
     def default_launch(self):
+        """Without arguments the program opens its page, through a private file that sends the browser there."""
         browser = self.folder / 'browser'
-        marker = self.folder / 'browser-opened'
-        browser.write_text('#!/bin/sh\ncase "$1" in http://127.0.0.1:*\\#*) : > "$0-opened";; esac\n',
-                           encoding='utf-8')
+        opened = self.folder / 'browser-opened'
+        browser.write_text('#!/bin/sh\nprintf %s "$1" > "$0-opened.part"\n'
+                           '/bin/mv "$0-opened.part" "$0-opened"\n', encoding='utf-8')
         browser.chmod(0o700)
         with self.node('data/dropnet', default=True, BROWSER=str(browser), DISPLAY=':dropnet-test'):
-            self.until('Default launch opened its browser ticket', marker.is_file)
+            self.until('Default launch opened its browser', opened.is_file)
+            address = opened.read_text(encoding='utf-8')
+            check(address.startswith('file:///') and '#' not in address, f'The browser was given {address}')
+            page = Path(unquote(urlsplit(address).path))
+            check(page.stat().st_mode & 0o077 == 0, 'Other users can read the ticket')
+            check(re.search(r'url=http://127\.0\.0\.1:\d+/#[\w-]{43}"', page.read_text(encoding='ascii')),
+                  'The file does not lead to the page')
+        check(not page.exists(), 'The ticket is still there after shutdown')
 
     def relay(self):
         with ExitStack() as carrier, self.node('A', '--no-bluetooth'):

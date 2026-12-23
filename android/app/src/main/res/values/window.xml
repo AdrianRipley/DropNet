@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <!-- LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT; another value from Android 11 on, see values-v30. -->
+    <integer name="cutout">0</integer>
+</resources>

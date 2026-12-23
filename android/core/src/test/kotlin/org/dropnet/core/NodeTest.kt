@@ -265,6 +265,18 @@ class NodeTest {
         bob.node.maintain()
         assertEquals(listOf("question", "answer"), bob.texts(toAlice))
         assertEquals(0, bob.count("envelope", "opened = ${Opening.NO_KEY}"))
+        assertEquals("a key that comes back needs no other in its place", 1, bob.count("receive_key"))
+    }
+
+    @Test fun aVaultThatFailsDoesNotHoldBackReceipts() {
+        alice.node.send(toBob, "question", 3)
+        meet(alice, bob)
+        assertEquals(1, bob.count("due"))
+        bob.vault.failing = true
+        time.advance(HOUR_MILLIS)
+        bob.node.maintain()
+        assertEquals(1L, bob.node.counters()["receipts_released"])
+        assertEquals(0, bob.count("due"))
     }
 
     @Test fun aFailedWriteAnswersZeroAndTheNodeStaysUsable() {

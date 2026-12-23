@@ -364,14 +364,20 @@ object ScreenCheck {
         on.open()
         on.seeText("Marta")
         on.look("19-chats")
-        // Closed again before anything could be read.
+        // Closed again, then left for another app, before anything could be read.
         host.busy {
             on.tapText("Marta")
             on.see(R.string.contact_details)
             on.back()
         }
         host.live { check(overview().unread == 5) { "what was never on the screen counts as read" } }
-        on.tapText("Marta")
+        host.busy {
+            on.tapText("Marta")
+            on.see(R.string.contact_details)
+            on.leave()
+        }
+        repeat(3) { host.live { check(overview().unread == 5) { "what came while the app was away counts as read" } }; on.settle() }
+        on.comeBack()
         on.seePart("Porta anche una torcia")
         on.look("20-conversation")
         on.until("the messages count as read") { node.overview().unread == 2 }
