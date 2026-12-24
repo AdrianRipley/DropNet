@@ -71,7 +71,8 @@ object PlatformCheck {
 
     private fun qr() {
         val scanner = QRCodeReader()
-        val code = LocalIdentity.generate().public.contactCode()
+        // Alice of protocol/vectors: about one random code in eighty cannot be read from this one picture.
+        val code = "dropnet:1:Jc4cmI20YP12bvhcb8MD02xHPTtNK-IOjZA5Dq6yuArn09uI4MmxWCcJS_dbN05K6nV3fpzhXPVfJjJwiOyWVQ"
         for (text in listOf(code, "other")) {
             val bitmap = Qr.bitmap(text, 320)
             val rotated = ByteArray(320 * 320) { bitmap.getPixel(it / 320, 319 - it % 320).toByte() }

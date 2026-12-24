@@ -8,6 +8,7 @@ import android.app.Application
 import android.app.UiAutomation
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.Parcel
@@ -246,8 +247,12 @@ class ScreenDriver(val test: SelfTestInstrumentation) {
 
     fun picture(): Bitmap = phone.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false)
 
+    private var looks = 0
+
+    /** As a camera in a hand: every look is turned a little more. From one exact position about one code in a hundred cannot be read. */
     fun codeOnScreen(): String {
-        val picture = picture()
+        val screen = picture()
+        val picture = Bitmap.createBitmap(screen, 0, 0, screen.width, screen.height, Matrix().apply { setRotate(looks++ % 6 * 3f) }, true)
         val pixels = IntArray(picture.width * picture.height)
         picture.getPixels(pixels, 0, picture.width, 0, 0, picture.width, picture.height)
         return QRCodeReader().decode(BinaryBitmap(HybridBinarizer(RGBLuminanceSource(picture.width, picture.height, pixels)))).text

@@ -224,7 +224,13 @@ object ScreenCheck {
 
     private fun outcomes() {
         populate()
-        fun add(code: String, name: String) { link(code); on.see(R.string.code_received); on.type(name); on.tap(R.string.add) }
+        fun add(code: String, name: String) {
+            link(code)
+            // After a refusal the page before is still there with its name: only the new one has a code and an empty field.
+            on.until("a new page for the name") { on.find(on.words(R.string.code_received)) != null && on.field() != null && on.written().isEmpty() }
+            on.type(name)
+            on.tap(R.string.add)
+        }
         link(node.me!!.contactCode())
         on.see(R.string.added_self)
         add(newCode(), "   ")
