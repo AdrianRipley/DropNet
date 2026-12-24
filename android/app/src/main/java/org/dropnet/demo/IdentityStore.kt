@@ -26,7 +26,8 @@ object IdentityStore {
     private val MAGIC = byteArrayOf('D'.code.toByte(), 'N'.code.toByte(), 'I'.code.toByte(), 1)
     private val AAD = "DropNet/identity/1".toByteArray(Charsets.US_ASCII)
 
-    class Lost : IllegalStateException("Le chiavi dell’identità non sono più disponibili su questo telefono. Puoi creare una nuova identità e farla verificare ai contatti.")
+    /** The keys are gone for good; the user may confirm a new identity, which contacts have to verify again. */
+    class Lost : IllegalStateException("identity lost")
 
     @Synchronized
     fun loadOrCreate(context: Context, replaceLost: Boolean = false): LocalIdentity {
@@ -35,8 +36,8 @@ object IdentityStore {
         fun record(identity: LocalIdentity): LocalIdentity {
             val fingerprint = identity.public.fingerprint.joinToString("") { "%02x".format(it) }
             if (recorded != fingerprint) {
-                check(recorded == null || replaceLost) { "L’impronta dell’identità è diversa da quella salvata" }
-                check(prefs.edit().putString("identityFingerprint", fingerprint).commit()) { "Impossibile salvare l’impronta" }
+                check(recorded == null || replaceLost) { "the fingerprint differs from the recorded one" }
+                check(prefs.edit().putString("identityFingerprint", fingerprint).commit()) { "cannot record the fingerprint" }
             }
             return identity
         }
@@ -46,13 +47,13 @@ object IdentityStore {
         // when the user confirms, so a Keystore that was only temporarily unavailable replaces nothing.
         val readable = file.exists() && keyStore.containsAlias(ALIAS)
         if (replaceLost) {
-            check(!readable) { "L’identità non risulta persa" }
+            check(!readable) { "the identity is not lost" }
             // Forgotten first: if this stops halfway, the old fingerprint must not refuse the new identity.
-            check(prefs.edit().remove("identityFingerprint").commit()) { "Impossibile aggiornare l’impronta" }
+            check(prefs.edit().remove("identityFingerprint").commit()) { "cannot forget the fingerprint" }
         } else if (!readable && (file.exists() || recorded != null)) throw Lost()
         if (readable) {
             val key = keyStore.getKey(ALIAS, null) as? SecretKey
-                ?: throw IllegalStateException("Chiave di cifratura dell'identità assente")
+                ?: throw IllegalStateException("wrapping key missing")
             return record(unwrap(key, file.readBytes()))
         }
         // A new key cannot open the old file: left there, it would look readable if saving the new one failed.
@@ -71,7 +72,7 @@ object IdentityStore {
                 out.write(MAGIC); out.write(iv); out.write(ct)
                 out.fd.sync()
             }
-            check(tmp.renameTo(file)) { "Salvataggio identità non riuscito" }
+            check(tmp.renameTo(file)) { "cannot save the identity" }
             // Best effort: the identity is already saved, so a file system that cannot sync a directory must not disable it.
             runCatching {
                 val directory = android.system.Os.open(context.noBackupFilesDir.path, android.system.OsConstants.O_RDONLY, 0)
@@ -82,8 +83,17 @@ object IdentityStore {
         return record(unwrap(key, file.readBytes()).also { check(it.public == identity.public) })
     }
 
+    @Synchronized
+    internal fun erase(context: Context) {
+        KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(ALIAS)
+        for (name in listOf(FILE, "$FILE.tmp")) {
+            val file = File(context.noBackupFilesDir, name)
+            check(!file.exists() || file.delete())
+        }
+    }
+
     private fun unwrap(key: SecretKey, blob: ByteArray): LocalIdentity {
-        require(blob.size == 4 + 12 + 64 + 16 && blob.copyOfRange(0, 4).contentEquals(MAGIC)) { "Identità danneggiata" }
+        require(blob.size == 4 + 12 + 64 + 16 && blob.copyOfRange(0, 4).contentEquals(MAGIC)) { "damaged identity file" }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, blob, 4, 12))
         cipher.updateAAD(AAD)

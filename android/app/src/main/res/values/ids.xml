@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Views made in code whose scroll position or content is kept when the screen is made again. -->
+<resources>
+    <item name="page" type="id" />
+    <item name="list" type="id" />
+    <item name="name_field" type="id" />
+    <item name="code_field" type="id" />
+    <item name="understood" type="id" />
+</resources>

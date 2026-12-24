@@ -1,0 +1,512 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+import io
+import random
+import sqlite3
+import tempfile
+import unittest
+from dataclasses import replace
+from pathlib import Path
+from unittest.mock import patch
+
+from dropnet_node import envelope as e, frames as f
+from dropnet_node.api import AddResult, Change, ContactState, LinkKind, MessageState, Outcome, SendResult
+from dropnet_node.encounter import digest
+from dropnet_node.node import Node, PHONE
+from dropnet_node.policy import HOUR, WINDOW
+from memory import fake_envelope
+
+START = 494_000
+
+
+def exchange(a, b, label='peer', observe=None):
+    left, right = a.open(True, label, LinkKind.NETWORK), b.open(False, label, LinkKind.NETWORK)
+    log = []
+    left.start()
+    right.start()
+    for _ in range(5000):
+        progress = False
+        for source, target in ((left, right), (right, left)):
+            if raw := source.poll():
+                progress = True
+                log.append((source is left, raw))
+                if observe:
+                    observe(source, target, raw)
+                target.received(raw)
+        if not progress:
+            break
+    if left.closed != 'done' or right.closed:
+        raise AssertionError((left.closed, right.closed))
+    outcomes = left.end(), right.end()
+    return log, outcomes
+
+
+def contents(node):
+    out = io.BytesIO()
+    node.export(out)
+    return list(f.read_file(out.getvalue()))
+
+
+def load(node, items):
+    return node.import_(io.BytesIO(f.write_file(items)))
+
+
+class NodeTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.wall, self.elapsed = START * HOUR, 0
+        self.rng = random.Random(123)
+        self.a, self.b = self.node('a'), self.node('b')
+        self.to_b = self.add(self.a, self.b)
+        self.to_a = self.add(self.b, self.a)
+
+    def node(self, folder, **kwargs):
+        node = Node(self.root / folder, wall=lambda: self.wall, elapsed=lambda: self.elapsed,
+                    rng=random.Random(44), **kwargs)
+        self.addCleanup(node.close)
+        return node
+
+    def add(self, node, other, verified=True, name='contact'):
+        result, contact = node.add_contact(name, other.me.code(), verified)
+        self.assertEqual(AddResult.ADDED, result)
+        return contact.id
+
+    def send(self, text='test', days=3):
+        self.assertEqual(SendResult.SAVED, self.a.send(self.to_b, text, days))
+
+    def test_delivery_events_and_receipt_after_restart(self):
+        changes = []
+        self.b.on_change = changes.append
+        self.send('  hello  ')
+        self.assertEqual(MessageState.WAITING, self.a.messages(self.to_b, 1)[0].state)
+
+        def before_ack(source, target, raw):
+            if raw[0] == 7:
+                self.b.maintain()
+                self.assertEqual(0, self.b.overview().unread)
+                db = sqlite3.connect(self.root / 'b' / 'node.db')
+                self.assertEqual(1, db.execute('SELECT count(*) FROM envelope').fetchone()[0])
+                db.close()
+        self.assertEqual((Outcome.MOVED,) * 2, exchange(self.a, self.b, observe=before_ack)[1])
+        self.assertEqual(1, changes.count(Change.ARRIVED))
+        self.assertIn(Change.OFFER, changes)
+        chat, = self.b.chats()
+        self.assertEqual(('hello', 1), (chat.last.text, chat.unread))
+        self.b.mark_read(self.to_a)
+        self.assertEqual(0, self.b.overview().unread)
+        msg, = self.a.messages(self.to_b, 2)
+        self.assertEqual((MessageState.TRAVELLING, 1), (msg.state, msg.taken_by))
+        due = self.b._store.scalar('SELECT release FROM due')
+        self.assertTrue(600_000 <= due - self.wall <= HOUR)
+        self.b.close()
+        self.wall = due - 1
+        self.b = self.node('b')
+        self.assertEqual(due, self.b.maintain())
+        self.assertEqual((Outcome.IDLE,) * 2, exchange(self.b, self.a)[1])
+        self.wall += 1
+        self.b.maintain()
+        self.assertEqual(0, self.b.overview().carried)
+        self.assertIsInstance(contents(self.b)[0], e.Receipt)
+        exchange(self.b, self.a)
+        self.assertEqual(MessageState.DELIVERED, self.a.messages(self.to_b, 1)[0].state)
+        self.assertEqual(1, self.b.counters()['receipts_released'])
+        self.assertEqual(1, self.a.counters()['receipts_learned'])
+
+    def test_off_expiry_and_cancellation(self):
+        self.send(days=1)
+        exchange(self.a, self.b)
+        due = self.b._db.execute('SELECT * FROM due').fetchone()
+        self.b.receipts = False
+        self.assertEqual(0, self.b._store.scalar('SELECT count(*) FROM due'))
+        # A stale pending row must not override the current preference.
+        with self.b._db:
+            self.b._db.execute('INSERT INTO due VALUES (?,?,?,?)', tuple(due))
+        self.wall += HOUR
+        self.b.maintain()
+        self.assertEqual(1, self.b.overview().carried)
+        self.wall = self.a.messages(self.to_b, 1)[0].expires
+        self.a.maintain()
+        self.b.maintain()
+        self.assertEqual(MessageState.EXPIRED, self.a.messages(self.to_b, 1)[0].state)
+        self.assertEqual(0, self.b.overview().carried)
+        self.assertEqual(1, self.b.overview().unread)
+        self.send('cancel')
+        mid = self.a.messages(self.to_b, 1)[0].id
+        self.assertFalse(self.a.delete(mid))
+        self.assertTrue(self.a.cancel(mid))
+        self.assertFalse(self.a.cancel(mid))
+        self.assertEqual(MessageState.CANCELLED, self.a.messages(self.to_b, 1)[0].state)
+        self.assertTrue(self.a.delete(mid))
+        self.send('remove')
+        self.a.remove_contact(self.to_b)
+        self.assertFalse(self.a.messages(self.to_b, 5))
+        self.assertEqual([e.Receipt, e.Receipt], list(map(type, contents(self.a))))
+
+    def test_changed_key_and_verification(self):
+        self.send()
+        exchange(self.a, self.b)
+        self.assertIsNotNone(self.b._store.scalar('SELECT weekly FROM contact'))
+        other = self.node('c')
+        to_b = self.add(other, self.b)
+        result, contact = self.b.add_contact('contact', other.me.code(), True)
+        self.assertEqual((AddResult.KEY_CHANGED, ContactState.KEY_CHANGED), (result, contact.state))
+        self.assertFalse(self.b.verify(self.to_a, self.a.me))
+        self.assertEqual(SendResult.NOT_VERIFIED, self.b.send(self.to_a, 'blocked', 3))
+        other.send(to_b, 'unknown', 3)
+        exchange(other, self.b)
+        self.assertEqual(1, self.b.overview().held_back)
+        self.assertEqual(['test'], [m.text for m in self.b.messages(self.to_a, 9)])
+        self.assertTrue(self.b.verify(self.to_a, other.me))
+        self.assertIsNone(self.b._store.scalar('SELECT weekly FROM contact'))
+        self.b.maintain()
+        self.assertEqual('unknown', self.b.messages(self.to_a, 1)[0].text)
+        self.assertEqual(0, self.b.overview().held_back)
+
+    def test_pending_names_and_text(self):
+        other = self.node('c')
+        contact = self.add(other, self.a, False)
+        self.assertEqual(SendResult.NOT_VERIFIED, other.send(contact, 'x', 1))
+        self.assertEqual(AddResult.INVALID_NAME, other.rename(contact, ' '))
+        self.assertEqual(AddResult.REPLACED, other.rename(contact, 'new'))
+        self.assertEqual(AddResult.SELF, other.add_contact('self', other.me.code(), True)[0])
+        self.assertEqual(AddResult.INVALID_CODE, other.add_contact('bad', 'x', True)[0])
+        self.assertEqual(AddResult.DUPLICATE_KEY, other.add_contact('copy', self.a.me.code(), True)[0])
+        self.assertTrue(other.verify(contact, self.a.me))
+        self.assertEqual(SendResult.EMPTY, other.send(contact, '  ', 1))
+        self.assertEqual(SendResult.TOO_LONG, other.send(contact, 'è' * 401, 1))
+        self.assertEqual(SendResult.SAVED, other.send(contact, 'è' * 400, 1))
+
+    def test_weekly_key_selection_and_fallback(self):
+        self.send()
+        exchange(self.a, self.b)
+        first = self.a._keys.weeks[0][2]
+        self.assertEqual(e.x_public(first), self.b._store.scalar('SELECT weekly FROM contact'))
+        for offset, expected in ((335, first), (336, self.a._keys.identity.x_private)):
+            self.wall = (START + offset) * HOUR
+            self.b.send(self.to_a, str(offset), 1)
+            latest = self.b._store.scalar('SELECT raw FROM envelope WHERE via IS NULL ORDER BY rowid DESC LIMIT 1')
+            env = e.Envelope(latest)
+            msg = e.open_envelope(env, self.a.me, [expected], lambda _: self.b.me)
+            self.assertEqual(str(offset), msg.text)
+        self.a.maintain()
+        self.assertNotEqual(first, self.a._keys.weeks[-1][2])
+
+    def test_privacy_including_frame_order_room_and_eviction(self):
+        recipient = self.b
+        other = self.node('c')
+        carrier = self.node('d', carrier=True)
+        for i in range(7):
+            self.send(str(i))
+        load(carrier, contents(self.a))
+        before = carrier._rng.getstate()
+        first = exchange(carrier, recipient)[0]
+        carrier._rng.setstate(before)
+        self.assertEqual(first, exchange(carrier, other)[0])
+        self.assertEqual((7, 0), (recipient.overview().unread, other.overview().unread))
+        fake = fake_envelope(self.rng, b'f' * 16)
+        for node in (recipient, other):
+            node._store.limits = replace(PHONE, envelopes=7)
+            load(node, [fake])
+        self.assertEqual(exchange(recipient, self.node('e'))[0], exchange(other, self.node('f'))[0])
+
+    def test_carrier_and_refusal_opened_once(self):
+        self.send()
+        relay = self.node('c', carrier=True)
+        self.assertIsNone(relay.me)
+        self.assertEqual(SendResult.NO_IDENTITY, relay.send(0, 'x', 1))
+        with patch('dropnet_node.node.open_envelope', side_effect=AssertionError):
+            exchange(self.a, relay)
+        self.b._store.limits = replace(PHONE, envelopes=0)
+        with patch('dropnet_node.node.open_envelope', wraps=e.open_envelope) as attempt:
+            for _ in range(2):
+                frames, _ = exchange(relay, self.b)
+                self.assertEqual([0], [f.decode(x).status for _, x in frames if x[0] == 7])
+            self.assertEqual(1, attempt.call_count)
+        self.assertEqual((0, 1), (self.b.overview().carried, self.b.overview().unread))
+        self.assertEqual([], contents(self.b))
+        mid = self.b.messages(self.to_a, 1)[0].id
+        self.assertTrue(self.b.delete(mid))
+        self.b._store.limits = PHONE
+        exchange(self.a, self.b)
+        self.assertEqual(0, self.b.overview().unread)
+        self.assertEqual(1, self.b.overview().carried)
+
+    def test_receipt_preference_and_remembered_ids(self):
+        relay = self.node('c', carrier=True, limits=replace(PHONE, envelopes=2, receipts=1, remembered=2))
+        one, two, three, four = [fake_envelope(self.rng, b'a' * 16) for _ in range(4)]
+        self.assertEqual(2, load(relay, [one, two]).stored)
+        self.assertEqual(1, load(relay, [three]).stored)
+        self.assertEqual(1, relay.counters()['envelopes_evicted'])
+        self.assertEqual(2, load(relay, [one, two]).known)
+        self.assertEqual(1, load(relay, [one.receipt(b'a' * 16)]).stored)
+        self.assertEqual(1, load(relay, [four.receipt(b'a' * 16)]).refused)
+        self.assertEqual(1, load(relay, [two.receipt(b'a' * 16)]).stored)
+        self.assertEqual(2, load(relay, [one, two]).known)
+        self.assertEqual(554, relay.overview().bytes)
+        self.assertEqual({two.id, three.id}, {item.id for item in contents(relay)})
+
+    def test_own_never_evicted_and_full(self):
+        self.a._store.limits = replace(PHONE, envelopes=1)
+        self.send()
+        self.assertEqual(SendResult.FULL, self.a.send(self.to_b, 'full', 3))
+        self.wall += 3 * HOUR
+        self.assertEqual(1, load(self.a, [fake_envelope(self.rng, bytes(16))]).refused)
+        self.assertEqual(1, self.a.overview().travelling)
+
+    def test_commit_failure_and_rollback(self):
+        self.send()
+        # A deferred constraint fails on COMMIT, after INSERT has succeeded.
+        self.b._db.executescript("""
+            CREATE TABLE failure(x INTEGER REFERENCES contact(id) DEFERRABLE INITIALLY DEFERRED);
+            CREATE TRIGGER fail AFTER INSERT ON envelope BEGIN INSERT INTO failure VALUES(-1); END;
+        """)
+        frames, _ = exchange(self.a, self.b)
+        self.assertEqual([0], [f.decode(x).status for _, x in frames if x[0] == 7])
+        self.assertEqual(0, self.b.overview().carried)
+        self.assertEqual(1, self.b.overview().unread)
+        self.b._db.execute('DROP TRIGGER fail')
+        exchange(self.a, self.b)
+        self.assertEqual(1, self.b.overview().carried)
+        self.assertEqual(1, self.b.overview().unread)
+
+    def test_three_transactions(self):
+        def fail(node, table):
+            node._db.execute(f"CREATE TRIGGER fail AFTER INSERT ON {table} BEGIN SELECT RAISE(ABORT,'fail'); END")
+        fail(self.a, 'message')
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.send()
+        self.assertEqual([], contents(self.a))
+        self.a._db.execute('DROP TRIGGER fail')
+        self.send()
+        fail(self.b, 'due')
+        exchange(self.a, self.b)
+        self.assertEqual(0, self.b.overview().unread)
+        self.assertEqual(0, self.b._store.scalar('SELECT count(*) FROM delivered'))
+        self.b._db.execute('DROP TRIGGER fail')
+        self.b.close()
+        self.b = self.node('b')
+        self.assertEqual(1, self.b.overview().unread)
+        fail(self.a, 'receipt')
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.a.cancel(self.a.messages(self.to_b, 1)[0].id)
+        self.assertEqual(1, self.a.overview().travelling)
+        self.assertEqual(MessageState.TRAVELLING, self.a.messages(self.to_b, 1)[0].state)
+
+    def test_private_capacity_and_24_hours(self):
+        self.b._limits = replace(PHONE, delivered=1)
+        self.send('first', 1)
+        exchange(self.a, self.b)
+        until = self.a.messages(self.to_b, 1)[0].expires + 24 * HOUR
+        self.send('second', 7)
+        exchange(self.a, self.b)
+        self.wall = until - 2 * HOUR
+        self.b.maintain()
+        self.wall = until - 1
+        self.b.maintain()
+        self.assertEqual(1, self.b.overview().unread)
+        self.wall += 1
+        self.b.maintain()
+        self.assertEqual(1, self.b.overview().unread)
+        self.wall += HOUR
+        self.b.maintain()
+        self.assertEqual(2, self.b.overview().unread)
+
+    def test_reservation_reconnect_and_windows(self):
+        node = self.node('c', limits=replace(PHONE, room=8, tries=12, stored=1, share=1, ceiling=3))
+        first, second, third = [node.open(True, 'p', LinkKind.NETWORK) for _ in range(3)]
+        self.assertIsNone(node.open(False, 'p', LinkKind.BLUETOOTH))
+        for link, room in zip((first, second, third), (8, 4, 0)):
+            link.start()
+            self.assertEqual(room, f.decode(link.poll()).room)
+        for link in (third, first, second):
+            self.assertEqual(Outcome.FAILED, link.end())
+        for i in range(12):
+            self.send(str(i))
+        frames, _ = exchange(self.a, node)
+        self.assertEqual(8, f.decode(frames[1][1]).room)
+        self.assertEqual(1, node.overview().carried)
+        self.wall += 2 * HOUR
+        frames, _ = exchange(self.a, node)
+        self.assertEqual(4, f.decode(frames[1][1]).room)
+        self.assertEqual(1, node.overview().carried)
+        self.assertEqual(0, f.decode(exchange(self.a, node)[0][1][1]).room)
+        self.elapsed += WINDOW
+        self.assertEqual(8, f.decode(exchange(self.a, node)[0][1][1]).room)
+        self.assertEqual(2, node.overview().carried)
+        self.assertEqual(1, load(node, [fake_envelope(self.rng, bytes(16))]).stored)
+
+    def test_suspect_uses_distinct_peers_and_last_day(self):
+        for label in ('a', 'a', 'b', 'c', 'd'):
+            session = self.b.open(False, label, LinkKind.NETWORK)
+            session.start()
+            h = START + (2 if label in ('a', 'b') else 1)
+            session.received(f.Hello(bytes(8), h, 0, 0, digest(bytes(8), {})).encode())
+            session.received(f.Done().encode())
+            session.end()
+            self.assertEqual(label in ('b', 'c'), self.b.overview().clock_suspect)
+        self.assertEqual(5, self.b.overview().encounters)
+        self.wall += 24 * HOUR
+        self.assertEqual(0, self.b.overview().encounters)
+
+    def test_more_than_100000_tokens_and_timeout(self):
+        session = self.a.open(False, 'x', LinkKind.BLUETOOTH)
+        session.start()
+        session.received(f.Hello(bytes(8), START, 0, 0, bytes(8)).encode())
+        session.received(f.Sketch((1,)).encode())
+        for i in range(0, 99960, 255):
+            session.received(f.List(f.GO_ON, tuple(range(i, i + 255))).encode())
+        self.assertIsNone(session.closed)
+        session.received(f.List(f.END, tuple(range(99960, 100001))).encode())
+        self.assertTrue(session.closed.startswith('error'))
+        self.assertIsNone(session.poll())
+        session.end()
+        link = self.a.open(False, 'x', LinkKind.NETWORK)
+        link.start()
+        self.elapsed += 8000
+        link.tick()
+        self.assertEqual('silence', link.closed)
+        link.end()
+
+    def test_hostile_frames(self):
+        for i in range(200):
+            session = self.b.open(False, 'peer', LinkKind.NETWORK)
+            session.start()
+            inv = session.inventory()
+            hello = f.Hello(bytes(8), START, len(inv).bit_length(), 4, digest(bytes(8), inv)).encode()
+            if i % 2:
+                session.received(hello)
+                raw = bytearray(f.Data(fake_envelope(self.rng, bytes(16))).encode())
+            else:
+                raw = bytearray(hello)
+            raw[self.rng.randrange(len(raw))] ^= 1 << self.rng.randrange(8)
+            session.received(bytes(raw))
+            session.received(self.rng.randbytes(self.rng.randrange(1500)))
+            session.end()
+        self.assertEqual('ok', self.b._store.scalar('PRAGMA integrity_check'))
+        self.assertTrue(all(isinstance(x, e.Envelope) for x in contents(self.b)))
+        self.assertEqual(0, self.b.overview().unread)
+        self.assertEqual(0, self.b._budget.reserved)
+
+    def test_expired_and_future_traffic_never_crosses(self):
+        old = fake_envelope(self.rng, bytes(16), START)
+        future = fake_envelope(self.rng, bytes(16), START + 193)
+        items = [old, future, old.receipt(bytes(16)), future.receipt(bytes(16))]
+        self.assertEqual(4, load(self.a, items).refused)
+        self.wall += HOUR
+        self.assertEqual(1, load(self.a, [future]).stored)
+        # More than a day back accepts the new clock but hides entries outside its live window.
+        self.wall -= 25 * HOUR
+        self.a.maintain()
+        self.assertEqual([], contents(self.a))
+        hello = f.decode(exchange(self.a, self.b)[0][0][1])
+        self.assertEqual((0, digest(hello.nonce, {})), (hello.size, hello.digest))
+
+    def test_cancellation_between_queue_and_poll(self):
+        self.send()
+        left = self.a.open(True, 'p', LinkKind.NETWORK)
+        right = self.b.open(False, 'p', LinkKind.NETWORK)
+        left.start()
+        right.start()
+        for _ in range(10):
+            if any(frame[0] == 6 for frame in left.engine.outbox):
+                break
+            source, target = (left, right) if left.engine.ready else (right, left)
+            target.received(source.poll())
+        self.assertTrue(any(frame[0] == 6 for frame in left.engine.outbox))
+        self.assertTrue(self.a.cancel(self.a.messages(self.to_b, 1)[0].id))
+        while raw := left.poll():
+            self.assertNotEqual(6, raw[0])
+            right.received(raw)
+        while raw := right.poll():
+            left.received(raw)
+        self.assertEqual('done', left.closed)
+        self.assertEqual(0, left.engine._refusals)
+        self.assertEqual((Outcome.IDLE, Outcome.IDLE), (left.end(), right.end()))
+
+    def test_delivery_disabled_when_a_receipt_is_already_known(self):
+        self.send()
+        exchange(self.a, self.b)
+        self.assertTrue(self.a.cancel(self.a.messages(self.to_b, 1)[0].id))
+        exchange(self.a, self.b)
+        self.assertEqual(0, self.b._store.scalar('SELECT count(*) FROM due'))
+        self.wall += HOUR
+        self.b.maintain()
+        self.assertEqual(0, self.b.counters()['receipts_released'])
+        self.assertEqual(1, self.b.overview().unread)
+
+    def test_batched_open_and_contact_retry(self):
+        self.b.remove_contact(self.to_a)
+        for i in range(41):
+            self.send(str(i))
+        self.assertEqual(41, load(self.b, contents(self.a)).stored)
+        self.assertTrue(0 < self.b.overview().held_back < 41)
+        while self.b.maintain() <= self.wall + 1:
+            pass
+        self.assertEqual(41, self.b.overview().held_back)
+        contact = self.add(self.b, self.a, False)
+        self.assertTrue(self.b.verify(contact, self.a.me))
+        self.assertLessEqual(self.b.maintain(), self.wall + 1)
+        self.assertLess(self.b.overview().unread, 41)
+        while self.b.maintain() <= self.wall + 1:
+            pass
+        self.assertEqual(41, self.b.overview().unread)
+        self.assertEqual(0, self.b.overview().held_back)
+
+    def test_budget_on_total_own_messages(self):
+        self.a._limits = replace(PHONE, travelling=1)
+        self.send()
+        self.assertEqual(SendResult.FULL, self.a.send(self.to_b, 'second', 3))
+
+    def test_file_item_limit_ignores_unknown_kinds(self):
+        relay = self.node('relay', limits=replace(PHONE, file_items=2))
+        one, two = [fake_envelope(self.rng, bytes(16)) for i in range(2)]
+        result = relay.import_(io.BytesIO(f.FILE_MAGIC + b'\x00\x01z' + f.write_file([one, two])[8:]))
+        self.assertEqual((2, 0, False), (result.stored, result.refused, result.damaged))
+        self.assertEqual({one.id, two.id}, {x.id for x in contents(relay)})
+
+    def test_offers_skip_remembered_entries(self):
+        self.send()
+        mine = contents(self.a)[0].id
+        self.a._store.limits = replace(PHONE, envelopes=8)
+        load(self.a, [fake_envelope(self.rng, bytes(16)) for _ in range(7)])
+        load(self.a, [fake_envelope(self.rng, bytes(16)) for _ in range(3)])
+        relay = self.node('relay', carrier=True, limits=replace(PHONE, room=4))
+        log, _ = exchange(self.a, relay)
+        sent = [f.decode(raw).envelope.id for _, raw in log if raw[0] == 6]
+        carried = {x.id for x in contents(self.a)}
+        self.assertIn(mine, carried)
+        self.assertTrue(set(sent) <= carried)
+        self.assertEqual(4, len(sent))
+
+    def test_refused_non_recipient_is_not_opened_repeatedly(self):
+        relay = self.node('relay', limits=replace(PHONE, envelopes=0))
+        self.send()
+        with patch('dropnet_node.node.open_envelope', wraps=e.open_envelope) as attempt:
+            exchange(self.a, relay)
+            exchange(self.a, relay)
+            self.assertEqual(1, attempt.call_count)
+        self.assertEqual(0, relay.overview().carried)
+        self.assertEqual(0, relay.overview().unread)
+
+    def test_receive_key_tie_and_older_key_cannot_replace_newer(self):
+        low, high = sorted(e.x_public(bytes([i]) * 32) for i in (1, 2))
+        for key, last in ((low, START + 10), (high, START + 10), (low, START + 10), (low, START + 9)):
+            env = e.seal(self.a._keys.identity, self.b.me, 'key', self.wall, START + 1, e.new_secret(),
+                         ext={1: key + last.to_bytes(4, 'big')})
+            load(self.b, [env])
+        self.assertEqual(high, self.b._store.scalar('SELECT weekly FROM contact'))
+
+    def test_large_import_is_streamed_including_short_reads_and_io_failure(self):
+        class Partial(io.BytesIO):
+            def read(self, size):
+                if size > 1024:
+                    raise AssertionError('read too large')
+                if self.tell() == 8 + 503:
+                    raise OSError('device gone')
+                return super().read(min(5, size))
+
+        items = [fake_envelope(self.rng, bytes(16)) for i in range(2)]
+        result = self.a.import_(Partial(f.write_file(items)))
+        self.assertEqual((1, True), (result.stored, result.damaged))
+        self.assertEqual(items[0].id, contents(self.a)[0].id)

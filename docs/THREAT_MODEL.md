@@ -1,102 +1,98 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Threat model
 
-The released versions (v0.4.0-demo, v0.5.0-demo) carry **plaintext only**. The unreleased
-development version adds sealed messages (wire v3): content is encrypted to a verified
-contact and authenticated, see [SECURITY_DESIGN.md](SECURITY_DESIGN.md). That cryptography has
-had **no external review**, and no radio behaviour has been validated on real devices. Do not
-use DropNet for private communications, sensitive locations, verified public alerts or
-emergency dependence.
+The released versions (v0.4.0-demo, v0.5.0-demo) carry **plaintext only**. The unreleased 0.7.0-dev
+carries encrypted messages only, described in [SECURITY_DESIGN.md](SECURITY_DESIGN.md). Its
+cryptography has had **no external review**, and nothing in it has been tried on real devices. Do not
+use DropNet for private communications, sensitive locations, verified public alerts or emergency
+dependence.
 
 ## Assets and boundaries
 
-Relevant assets are message contents and metadata, stored queue/dedup state,
-device availability, radio/battery budget and the user's ability to stop the
-experiment. The trust boundary is the BLE peer: received bytes, UUIDs, summaries,
-timestamps, hop counts and acknowledgments are untrusted input. A device being
-nearby or completing a GATT operation does not authenticate its owner.
+Relevant assets are message contents, who writes to whom, keys and contacts, the stored queue, device
+availability, radio and battery budget and the user's ability to stop taking part.
 
-The app's local test controls and JVM tests establish protocol behavior under
-declared inputs. They do not establish that an arbitrary remote peer follows the
-rules or that an operating system keeps the process alive.
+Everything that comes from outside is untrusted: frames and values from a neighbour, envelopes,
+receipts, files, contact codes, clocks of other devices. A device that is nearby or completes an exchange
+is not thereby authenticated: **anyone can be a neighbour**. Devices you have not verified are strangers,
+including most of those that carry your messages.
 
 ## Implemented containment
 
-- Fixed versions, strict field/length checks and UTF-8 validation reject malformed
-  messages. UUID identifiers and bounded text avoid unbounded identifier/text
-  allocations in the DATA format.
-- Message expiry, hop bounds, local storage quotas and retained dedup state limit
-  cooperative forwarding. These are local rules; an attacker can lie about them.
-- Fragment size/count, total assembled size, simultaneous incomplete transfers,
-  per-peer assemblies and first-fragment timeouts bound reassembly memory.
-  Duplicate fragments cannot indefinitely extend an assembly's lifetime.
-- Retries are finite. A missing summary causes ordinary forwarding rather than
-  blocking every DATA transfer. Missing ACKs do not permit unbounded retransmission
-  within one contact.
-- Protocol parsers do not execute remote code or deserialize arbitrary objects.
+- Parsers reject wrong lengths, unknown versions and values out of range. Contact codes with weak or
+  non-canonical keys are refused.
+- Messages are encrypted and signed; only verified contacts are shown.
+- Expiry of at most 8 days, limits on stored envelopes and receipts, on new envelopes in a time window,
+  on each neighbour's share, on decryption tries, on simultaneous links and on file size
+  ([SPEC section 11](../protocol/SPEC.md#11-local-limits-policy)). The limits belong to the device, so
+  reconnecting does not reset them. Messages written on the device are never evicted.
+- A link closes on a malformed or unexpected frame, and after fixed time limits.
+- A database that cannot be opened is reported and not replaced.
 
-These controls reduce particular accidental failures and some resource-amplifying
-inputs. They are not a proof against denial of service. An attacker can repeatedly
-occupy the allowed quota, reconnect under new transport identities, send valid
-garbage or force the device to do bounded work many times.
+These limits reduce accidents and some attacks. They are not a proof against denial of service.
 
 ## Explicitly absent protections
 
-**Confidentiality:** sealed (v3) text is readable only by the verified contact it was written
-for. Plaintext (v1/v2) DATA is readable by every relay and observer; release builds no longer
-offer to write it, but still relay the plaintext copies of released versions.
+**Anonymity.** DropNet does not provide it. Anyone nearby can see that a device takes part and can ask
+whether it knows a given envelope, so a device can be recognised by what it carries. A neighbour can
+notice which envelopes or receipts it saw first at which device. Someone who follows a device
+continuously can learn when it writes and receives. On a local network the host name may identify it.
+Random delays, random order and the absence of addresses and hop counts make this less telling, no more.
 
-**Authentication and integrity:** sealed messages are signed; expiry and hop limit are covered by
-that signature, the hop count is not. Everything else is unauthenticated: plaintext messages,
-HELLO, summaries and ACKs. A peer can forge plaintext, claim to possess a message to suppress its
-forwarding, or acknowledge a copy and then drop it. "Taken by a neighbour" is therefore never a
-receipt, and is not proof that anybody will carry the message.
+**Secrecy of the meeting.** The exchange between two devices is not encrypted. A listener nearby sees what
+the neighbour sees: the hour, the size class and which envelopes are compared.
 
-**Privacy and unlinkability:** a sealed copy shows its destination routing ID, which is stable:
-an observer can tell that two messages are for the same person, and recognise that person after
-learning their contact code. Creation time, lifetime, hop count and size class are visible too.
-HELLO carries a new random ID on every link (test builds show their permanent plaintext ID to
-v1/v2 peers). Own messages start from a random hop count and leave mixed with relayed copies, and
-a recipient answers like any relay; these measures make a single encounter less telling, and do
-not provide anonymity. A neighbour that follows a phone through several encounters can still
-notice which messages first appeared there, or that it never offers the messages addressed to it.
-Salted inventory fingerprints are comparison tokens, not encryption: whoever knows a message ID
-can test whether a phone has seen it. Advertising reveals that DropNet is running nearby.
+**A compromised or unlocked device.** It reveals its messages, contacts and keys, and whoever holds it can
+write in the owner's name. Whoever has copied only the signing key can also read what is written to the owner
+from then on, by announcing a receive key of their own. The stored texts are not encrypted by DropNet. On
+computers the key file is not encrypted either, and every program of the same user can read it. There is no remote deletion and no key revocation: other people have to remove the old
+contact.
 
-**Sybil and flood resistance:** no admission authority, anti-Sybil mechanism or
-per-human fairness rule exists. Storage is shared fairly among neighbour *addresses*: one address
-cannot fill a phone or use up the admission budget for the others, but a device that keeps
-changing address counts as many neighbours. Local quotas do not prevent many cooperating or
-spoofed peers from using radio time, storage or battery.
+**Full forward secrecy.** Weekly receive keys limit what a stolen key opens, only
+[in some cases](SECURITY_DESIGN.md#weekly-receive-keys).
 
-**Exactly-once delivery forever:** deduplication is bounded by retention and
-expiry. If a live ID is evicted and later reappears, it can be accepted again.
-Same-ID conflicting contents are not protected by a signed content commitment.
+**Deniability.** The signature lets a recipient prove to others who wrote a message.
 
-**Clock trust:** expiry uses each phone's wall clock. Clock errors or deliberate
-timestamp manipulation can change acceptance. Monotonic local assembly/retry
-timers avoid ordinary wall-clock jumps but do not make remote time trustworthy.
+**A future quantum computer.** X25519 does not resist it.
 
-**Availability and radio behavior:** a working APK, JVM test or local self-test
-does not prove background execution, discovery, BLE role support, usable range,
-delivery probability or energy consumption. Disconnected populations still need
-a physical sequence of participating nodes to transport messages.
+**Delivery.** Nobody guarantees it. A neighbour can claim to have stored a message and drop it: "Travelling ·
+taken by N" proves nothing about the future. A neighbour that keeps envelopes to itself cannot be told
+from one that meets nobody. "Delivered" means that the recipient's device opened the message. Missing
+receipts do not mean that it did not arrive.
+
+**Floods and many identities.** Anyone can create envelopes and receipts that mean nothing. There is no
+admission authority and no rule per person. Limits per neighbour bound the damage of one device; many
+devices can crowd out other people's messages and use radio time, storage and battery. Radio jamming is
+not addressed.
+
+**Places for links.** A phone keeps three links at a time, two of them at most started by others. Somebody
+nearby with a few devices, or with many addresses on the same Wi-Fi network, can occupy those two and make
+this device miss the neighbours who call it. One place is always kept for the calls it makes itself.
+
+**Hiding by constant traffic.** DropNet sends nothing to cover the moments in which a message is written or
+received.
+
+**Clock trust.** Expiry depends on each device's clock. A wrong or manipulated clock can drop messages
+early or refuse them. DropNet keeps the highest time seen within bounds and warns when several neighbours
+differ; it never takes a neighbour's time. Two strangers who lie about the hour are enough to make the warning
+appear, so it only says that others have a different time.
+
+**Wrong or swapped contact code.** Pasting or scanning the wrong code pins the wrong key. Only the in-person
+scan or the comparison of the safety number protects against this.
+
+**Who the person is, and whether it is true.** A verified contact is a key that you checked. A signature does
+not say that a statement is true.
+
+**Availability and radio behaviour.** Tests on a computer, an emulator or a virtual radio do not show
+background operation, discovery, range, delivery probability or energy use. An iPhone whose app is not on
+the screen can be found only by other Apple devices and finds others less often. People who never meet, and
+have no chain of devices between them, cannot communicate.
 
 ## Before private or public-safety use
 
-Define authenticated identities and offline key exchange, choose established
-end-to-end encryption/signature protocols and maintained cryptographic libraries,
-and obtain an independent review. Do not invent an encryption scheme in this
-prototype. Public alert authenticity must be distinguished from whether an alert
-is true; signatures alone would not establish the truth of a report.
-
-Run real-device tests with explicit consent and synthetic content first: relay
-restart with the source absent, partial-transfer interruption, lost ACK, repeated
-contacts, clock skew, storage exhaustion, screen-off/background behavior and
-measured traffic/energy. Publish failures as well as successes and identify the
-tested devices/OS versions. Findings from the synthetic simulator must remain
-separate from those measurements.
-
-Keep user start/stop control clear and collect only the diagnostics needed for
-the experiment. An authenticated, encrypted design and physical tests would still
-need further abuse, privacy and reliability evaluation before safety claims.
+Obtain an independent review of the design and the code. Run real-device tests with consent and synthetic
+content ([TESTING.md](../TESTING.md)), including relaying with the sender away, interrupted transfers,
+repeated meetings, wrong clocks, full storage, screen off and measured traffic and energy. Publish
+failures as well as successes and name the tested devices and system versions. Keep results of the
+[simulator](../simulator/README.md) separate from those measurements. Even after that, safety use would
+need further work on abuse, privacy and reliability.

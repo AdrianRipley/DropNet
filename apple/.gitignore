@@ -1,0 +1,7 @@
+# Made by XcodeGen, Xcode and SwiftPM
+*.xcodeproj/
+App/Info.plist
+App/LiveActivity/Info.plist
+.build/
+.swiftpm/
+output/

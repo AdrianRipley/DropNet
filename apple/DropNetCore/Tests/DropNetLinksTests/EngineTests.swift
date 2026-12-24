@@ -1,0 +1,329 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import DropNetCore
+import XCTest
+@testable import DropNetLinks
+
+/// Sends `out`, answers nothing, closes after `expected` frames have arrived, also with frames still to send.
+final class ScriptedSession: Session {
+    var out: [Data]
+    var got: [Data] = []
+    let expected: Int
+    var ticks = 0, ends = 0, polls = 0
+    var failure: String?
+    init(out: [Data], expected: Int) { self.out = out; self.expected = expected }
+    func start() {}
+    func received(_ frame: Data) { got.append(frame) }
+    func tick() { ticks += 1 }
+    func poll() -> Data? { polls += 1; return out.isEmpty ? nil : out.removeFirst() }
+    var closed: String? { failure ?? (got.count >= expected ? "done" : nil) }
+    func end() -> Outcome { ends += 1; return got.isEmpty ? .failed : .moved }
+}
+
+final class StubNode: NodeAPI {
+    var me: PublicIdentity? { nil }
+    var receipts = true
+    var onChange: ((Change) -> Void)?
+    var maintained = 0
+    var due: () -> Int64 = { .max }
+    var session: Session?
+    var steps: [() throws -> Imported?] = []
+    func overview() throws -> Overview {
+        Overview(carried: 7, travelling: 0, capacity: 0, bytes: 0, encounters: 0, lastEncounter: nil, unread: 0,
+                 heldBack: 0, clockSuspect: false)
+    }
+    func chats() throws -> [Chat] { [] }
+    func messages(contact: Int64, limit: Int) throws -> [ChatMessage] { [] }
+    func markRead(contact: Int64) throws {}
+    func send(contact: Int64, text: String, days: Int) throws -> SendResult { .saved }
+    func cancel(message: Int64) throws -> Bool { false }
+    func delete(message: Int64) throws -> Bool { false }
+    func contacts() throws -> [Contact] { [] }
+    func addContact(name: String, code: String, inPerson: Bool) throws -> (AddResult, Contact?) { (.invalidCode, nil) }
+    func verify(contact: Int64, shown: PublicIdentity) throws -> Bool { false }
+    func rename(contact: Int64, name: String) throws -> AddResult { .unchanged }
+    func removeContact(_ contact: Int64) throws {}
+    func counters() throws -> [String: Int64] { [:] }
+    func export() throws -> (Data, Int) { (Data(), 0) }
+    func importSteps(_ data: Data) throws -> () throws -> Imported? {
+        { [self] in steps.isEmpty ? nil : try steps.removeFirst()() }
+    }
+    func open(initiator: Bool, neighbour: String, link: LinkKind) throws -> Session? { session }
+    func maintain() throws -> Int64 { maintained += 1; return due() }
+}
+
+final class StubTransport: Transport {
+    var state = LinkState.off
+    var calls: [String] = []
+    func start() { calls.append("start") }
+    func stop() { calls.append("stop") }
+    func hurry() { calls.append("hurry") }
+    func foreground(_ yes: Bool) { calls.append("foreground \(yes)") }
+}
+
+final class EngineTests: XCTestCase {
+    private func milliseconds() -> Int64 { Int64(DispatchTime.now().uptimeNanoseconds / 1_000_000) }
+
+    func testTwoDriversExchangeFramesOverSmallValues() {
+        let frames = [1, 501, 1013, 1024].map { Data(repeating: UInt8($0 & 0xFF), count: $0) }
+        let a = ScriptedSession(out: frames, expected: 1), b = ScriptedSession(out: [Data([9])], expected: 4)
+        let left = LinkDriver(session: a, framing: ValueFraming(), now: 0, stall: 10_000)
+        let right = LinkDriver(session: b, framing: ValueFraming(), now: 0, stall: 10_000)
+        left.start(); right.start()
+        for _ in 0..<500 {
+            if let piece = left.next(limit: 20, now: 0) {
+                XCTAssertNil(left.next(limit: 20, now: 0), "one piece at a time")
+                XCTAssertNil(left.finished, "not before everything has left")
+                left.sent(piece); right.received(piece)
+            }
+            if let piece = right.next(limit: 182, now: 0) { right.sent(piece); left.received(piece) }
+        }
+        XCTAssertEqual(b.got, frames)
+        XCTAssertEqual(left.finished, "done"); XCTAssertEqual(right.finished, "done")
+        XCTAssertEqual(right.end(), .moved)
+        XCTAssertNil(right.next(limit: 20, now: 0))
+    }
+
+    func testTheNextFrameIsAskedOnlyWhenTheOneBeforeHasLeft() {
+        let session = ScriptedSession(out: [Data(count: 30), Data([9])], expected: 1)
+        let driver = LinkDriver(session: session, framing: ValueFraming(), now: 0)
+        driver.start()
+        XCTAssertEqual(session.polls, 0)
+        let first = driver.next(limit: 20, now: 0)!
+        driver.tick(now: 1); XCTAssertNil(driver.next(limit: 20, now: 1))
+        driver.sent(first)
+        let second = driver.next(limit: 20, now: 2)!
+        XCTAssertEqual(second.count, 12)
+        driver.sent(second, ok: false)
+        XCTAssertEqual(driver.next(limit: 20, now: 3), second)
+        XCTAssertEqual(session.polls, 1, "the first frame has not left yet")
+        driver.sent(second)
+        // Closed now, but the last frame still has to leave.
+        driver.received(Data([0x80, 9]))
+        XCTAssertNil(driver.finished)
+        let last = driver.next(limit: 20, now: 4)!
+        XCTAssertEqual(session.polls, 2)
+        XCTAssertNil(driver.next(limit: 20, now: 4)); XCTAssertNil(driver.finished, "not before it has left")
+        driver.sent(last)
+        XCTAssertNil(driver.next(limit: 20, now: 5))
+        XCTAssertEqual(driver.finished, "done")
+        driver.tick(now: 6)
+        XCTAssertEqual(session.ticks, 1, "a closed session is left alone")
+    }
+
+    func testAfterAFailureNotEvenTheRestOfAFrameLeaves() {
+        let session = ScriptedSession(out: [Data(count: 30)], expected: 9)
+        let driver = LinkDriver(session: session, framing: ValueFraming(), now: 0)
+        let first = driver.next(limit: 20, now: 0)!
+        session.failure = "silence"
+        XCTAssertNil(driver.next(limit: 20, now: 8_000)); XCTAssertNil(driver.finished, "the first piece is still leaving")
+        driver.sent(first)
+        XCTAssertNil(driver.next(limit: 20, now: 8_001))
+        XCTAssertEqual(driver.finished, "silence")
+    }
+
+    func testOnlyAValidFrameIsAGreeting() {
+        let session = ScriptedSession(out: [], expected: 9)
+        let driver = LinkDriver(session: session, framing: ValueFraming(), now: 0)
+        driver.received(Data([0, 1]))
+        XCTAssertFalse(driver.greeted, "half a frame")
+        driver.received(Data([0x81, 1]))
+        XCTAssertTrue(driver.greeted)
+        let bad = ScriptedSession(out: [], expected: 1)
+        let other = LinkDriver(session: bad, framing: ValueFraming(), now: 0)
+        other.received(Data([0x80, 1]))
+        XCTAssertFalse(other.greeted, "the session has closed")
+    }
+
+    func testAPieceThatCannotLeaveClosesTheLink() {
+        let driver = LinkDriver(session: ScriptedSession(out: [Data([9])], expected: 1), framing: ValueFraming(), now: 0, stall: 10_000)
+        driver.start()
+        for time in stride(from: Int64(0), to: 10_000, by: 1_000) {
+            guard let piece = driver.next(limit: 20, now: time) else { return XCTFail("the same piece again") }
+            driver.sent(piece, ok: false)
+            driver.tick(now: time)
+            XCTAssertNil(driver.finished)
+        }
+        driver.tick(now: 10_000)
+        XCTAssertEqual(driver.finished, "cannot send")
+    }
+
+    func testDamagedPieceClosesTheLinkAtOnce() {
+        let session = ScriptedSession(out: [Data([9])], expected: 9)
+        let driver = LinkDriver(session: session, framing: ValueFraming(), now: 0)
+        driver.received(Data([0x85, 1]))
+        XCTAssertEqual(driver.finished, "bad framing")
+        driver.received(Data([0x80, 1]))
+        XCTAssertTrue(session.got.isEmpty)
+        XCTAssertNil(driver.next(limit: 20, now: 0), "nothing more is sent")
+        let refused = LinkDriver(session: ScriptedSession(out: [], expected: 9), framing: ValueFraming(), now: 0)
+        refused.received(ValueFraming.close)
+        XCTAssertNotNil(refused.finished, "the closing value of a peripheral ends the link")
+    }
+
+    func testCountsInTheReport() {
+        let session = ScriptedSession(out: [Data([6]) + Data(count: 501)], expected: 9)
+        let driver = LinkDriver(session: session, framing: StreamFraming(), now: 1_000, stall: 1)
+        driver.start()
+        let piece = driver.next(limit: 0, now: 1_000)!
+        driver.sent(piece)
+        var other = StreamFraming()
+        driver.received(other.cut(Data([8]) + Data(count: 106), limit: 0)[0])
+        XCTAssertEqual(driver.summary("tcp", now: 5_100, reason: "done"),
+                       "tcp sent=1 received=0 receipts=2 bytes=613 4.1 s done")
+        var time: Int64 = 0
+        let log = EventLog(capacity: 2) { time }
+        time = 12_400; log.add("one"); log.add("two"); log.add(String(repeating: "x", count: 500))
+        XCTAssertEqual(log.lines.count, 2)
+        XCTAssertEqual(log.lines[0], "+12.4 s two")
+        XCTAssertEqual(log.lines[1].count, 208)
+        XCTAssertEqual(testReport(header: ["h"], counters: ["b": 2, "a": 1], events: ["e"]), "h\n\na=1\nb=2\n\ne\n")
+    }
+
+    func testEngineKeepsTheNodeGoing() {
+        let queue = DispatchQueue(label: "test")
+        let node = StubNode(), link = StubTransport()
+        let engine = Engine(queue: queue, wall: milliseconds, elapsed: milliseconds, shortest: 20, hurryEvery: 200)
+        node.due = { [milliseconds] in milliseconds() } // always late: `shortest` keeps it from spinning
+        let refused = expectation(description: "no node yet")
+        engine.ask({ try $0.overview().carried }, answers: queue) { if case .failure = $0 { refused.fulfill() } }
+        queue.sync { engine.add(link); engine.participate(true); XCTAssertEqual(link.calls, []); engine.use(node) }
+        wait(for: [refused], timeout: 5)
+        queue.sync {
+            XCTAssertEqual(link.calls, ["start"])
+            (0..<50).forEach { _ in node.onChange?(.offer) }
+            node.onChange?(.other)
+            XCTAssertEqual(engine.revision, 50)
+            XCTAssertEqual(link.calls, ["start"], "never from inside a call of the node")
+        }
+        Thread.sleep(forTimeInterval: 0.1)
+        queue.sync {
+            XCTAssertEqual(link.calls, ["start", "hurry"])
+            node.onChange?(.offer)
+        }
+        Thread.sleep(forTimeInterval: 0.3)
+        queue.sync {
+            XCTAssertEqual(link.calls, ["start", "hurry", "hurry"])
+            XCTAssertTrue((3...21).contains(node.maintained), "\(node.maintained)")
+            engine.use(nil)
+            XCTAssertNil(node.onChange)
+            XCTAssertEqual(link.calls.last, "stop")
+            node.maintained = 0
+        }
+        Thread.sleep(forTimeInterval: 0.1)
+        queue.sync { XCTAssertEqual(node.maintained, 0) }
+    }
+
+    func testAMessageThatArrivesIsLookedAtAtOnce() {
+        let queue = DispatchQueue(label: "test")
+        let node = StubNode()
+        let engine = Engine(queue: queue, wall: milliseconds, elapsed: milliseconds)
+        queue.sync {
+            engine.use(node)
+            XCTAssertEqual(node.maintained, 1)
+            (0..<5).forEach { _ in node.onChange?(.arrived) }
+            node.onChange?(.other)
+            XCTAssertEqual(node.maintained, 1, "never from inside a call of the node")
+        }
+        queue.sync { XCTAssertEqual(node.maintained, 2, "once for all of them") }
+        queue.sync { node.onChange?(.arrived) }
+        queue.sync { XCTAssertEqual(node.maintained, 3) }
+    }
+
+    func testOnlyAPhoneOffScreenIsHidden() {
+        let queue = DispatchQueue(label: "test")
+        let phone = Engine(queue: queue, wall: milliseconds, elapsed: milliseconds, hidesOffScreen: true)
+        let mac = Engine(queue: queue, wall: milliseconds, elapsed: milliseconds)
+        XCTAssertTrue(phone.hidden); XCTAssertFalse(mac.hidden)
+        queue.sync { phone.foreground(true) }
+        XCTAssertFalse(phone.hidden)
+        queue.sync { phone.foreground(false); mac.foreground(false) }
+        XCTAssertTrue(phone.hidden); XCTAssertFalse(mac.hidden)
+    }
+
+    private struct Full: Error {}
+    private func part(_ stored: Int) -> Imported { Imported(stored: stored, known: 0, refused: 0, damaged: false) }
+
+    /// The outcome of an import with these steps, and what else ran on the queue meanwhile.
+    private func outcome(_ steps: [() throws -> Imported?], meanwhile: ((Engine, StubNode) -> Void)? = nil)
+        -> (Result<(last: Imported?, complete: Bool), Error>?) {
+        let queue = DispatchQueue(label: "test"), node = StubNode(), over = expectation(description: "over")
+        let engine = Engine(queue: queue, wall: milliseconds, elapsed: milliseconds)
+        node.steps = steps
+        var answer: Result<(last: Imported?, complete: Bool), Error>?
+        queue.sync {
+            engine.use(node)
+            engine.steps({ try $0.importSteps(Data()) }, answers: queue) { answer = $0; over.fulfill() }
+            if let meanwhile { queue.async { meanwhile(engine, node) } }
+        }
+        wait(for: [over], timeout: 5)
+        return queue.sync { answer }
+    }
+
+    func testLongWorkLeavesTurnsToTheLinks() throws {
+        var left: Int?
+        let whole = try XCTUnwrap(outcome([{ self.part(1) }, { self.part(2) }, { self.part(3) }]) { left = $1.steps.count }).get()
+        XCTAssertEqual(whole.last, part(3)); XCTAssertTrue(whole.complete)
+        XCTAssertEqual(left, 2, "something else ran after the first step")
+    }
+
+    func testWhatWasDoneBeforeAnInterruptionIsTold() throws {
+        let failed = try XCTUnwrap(outcome([{ self.part(1) }, { throw Full() }])).get()
+        XCTAssertEqual(failed.last, part(1)); XCTAssertFalse(failed.complete)
+        XCTAssertThrowsError(try XCTUnwrap(outcome([{ throw Full() }])).get())
+        // Everything was erased, or another node opened.
+        XCTAssertThrowsError(try XCTUnwrap(outcome([{ self.part(1) }, { self.part(2) }]) { engine, _ in engine.use(nil) }).get())
+        XCTAssertThrowsError(try XCTUnwrap(outcome([{ self.part(1) }, { self.part(2) }]) { engine, _ in engine.use(StubNode()) }).get())
+    }
+
+    func testNothingNewStartsWhenTheTimeInTheBackgroundIsOver() throws {
+        let queue = DispatchQueue(label: "test"), node = StubNode()
+        let engine = Engine(queue: queue, wall: milliseconds, elapsed: milliseconds, shortest: 20)
+        node.due = { [milliseconds] in milliseconds() }
+        node.steps = (1...1_000).map { number in { Thread.sleep(forTimeInterval: 0.001); return self.part(number) } }
+        let over = expectation(description: "over")
+        var answer: (last: Imported?, complete: Bool)?
+        queue.sync { engine.use(node) }
+        engine.steps({ try $0.importSteps(Data()) }, answers: queue) { answer = try? $0.get(); over.fulfill() }
+        Thread.sleep(forTimeInterval: 0.05)
+        engine.hold()
+        wait(for: [over], timeout: 5)
+        queue.sync {
+            XCTAssertEqual(answer?.complete, false)
+            XCTAssertEqual(answer?.last?.stored, 1_000 - node.steps.count, "what was done is told")
+            XCTAssertFalse(node.steps.isEmpty)
+            node.maintained = 0
+        }
+        let refused = expectation(description: "refused")
+        engine.ask({ try $0.overview() }, answers: queue) { if case .failure = $0 { refused.fulfill() } }
+        wait(for: [refused], timeout: 5)
+        Thread.sleep(forTimeInterval: 0.1)
+        queue.sync {
+            XCTAssertEqual(node.maintained, 0, "no timer writes")
+            engine.foreground(true)
+            XCTAssertEqual(node.maintained, 1)
+            XCTAssertFalse(engine.held)
+        }
+    }
+
+    func testOnlyAHiddenAppRests() {
+        let queue = DispatchQueue(label: "test"), node = StubNode()
+        let engine = Engine(queue: queue, wall: milliseconds, elapsed: milliseconds, hidesOffScreen: true, shortest: 20)
+        node.due = { [milliseconds] in milliseconds() }
+        queue.sync { engine.use(node); engine.foreground(true); engine.rest(); XCTAssertFalse(engine.held) }
+        queue.sync { engine.foreground(false); engine.rest(); XCTAssertTrue(engine.held); node.maintained = 0 }
+        Thread.sleep(forTimeInterval: 0.1)
+        queue.sync {
+            XCTAssertEqual(node.maintained, 0, "no timer writes")
+            // A neighbour that wakes the app is served, and what is due is done then.
+            engine.wake()
+            XCTAssertEqual(node.maintained, 1)
+        }
+        queue.sync { engine.foreground(true); XCTAssertFalse(engine.held) }
+    }
+
+    func testRoomIsCountedInBytes() {
+        XCTAssertNil(MessageRoom.left("short"))
+        XCTAssertEqual(MessageRoom.left(String(repeating: "a", count: 700)), 100)
+        XCTAssertEqual(MessageRoom.left(String(repeating: "è", count: 401)), -2)
+    }
+}

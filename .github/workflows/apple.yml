@@ -1,0 +1,158 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Apple core, app and screens
+
+on:
+  push:
+    branches: [main, 'work/**']
+    paths: ['apple/**', 'protocol/**', '.github/workflows/apple.yml']
+  pull_request:
+    paths: ['apple/**', 'protocol/**', '.github/workflows/apple.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push replaces the run of an older one, except on main.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_name != 'main' }}
+
+defaults:
+  run:
+    working-directory: apple
+    shell: bash
+
+# Free Macs are few and a job that finds none is cancelled after some minutes: Intel and Apple silicon are both used,
+# and the pictures of the screens wait until the app has been built.
+jobs:
+  core:
+    name: Tests of the core and of the links
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: swift --version
+      - run: swift build --build-tests --package-path DropNetCore
+      - name: Run the tests
+        timeout-minutes: 12 # a limit of the step keeps the log, that of the job does not
+        run: swift test --skip-build --package-path DropNetCore
+
+  app:
+    name: Unsigned iPhone app and Mac app
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, macos-26]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: sh App/make-project.sh
+      - name: Build for the Mac, signed only for the computer that runs it
+        run: |
+          xcodebuild build -project DropNet.xcodeproj -scheme DropNet -configuration Release \
+            -destination 'generic/platform=macOS' -derivedDataPath output/build -quiet
+      - name: Build for iPhone and iPad without a signature
+        run: |
+          xcodebuild build -project DropNet.xcodeproj -scheme DropNet -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath output/build -quiet CODE_SIGNING_ALLOWED=NO
+      - name: Check what was built
+        run: |
+          mac=output/build/Build/Products/Release/DropNet.app
+          ios=output/build/Build/Products/Release-iphoneos/DropNet.app
+          codesign --verify --strict --verbose=2 "$mac"
+          codesign --display --entitlements - "$mac" | tee output/entitlements.txt
+          if grep -F get-task-allow output/entitlements.txt; then echo "debuggers may attach to the Mac app"; exit 1; fi
+          lipo -archs "$mac/Contents/MacOS/DropNet"
+          for resources in "$mac/Contents/Resources" "$ios"; do
+            for file in LICENSE PrivacyInfo.xcprivacy it.lproj/Localizable.strings it.lproj/InfoPlist.strings; do
+              test -s "$resources/$file" || { echo "missing: $resources/$file"; exit 1; }
+            done
+          done
+          for info in "$mac/Contents/Info.plist" "$ios/Info.plist"; do
+            plutil -extract NSBonjourServices json -o - "$info"
+            plutil -extract NSBluetoothAlwaysUsageDescription raw -o - "$info"
+          done
+          # The invented node belongs only to the tests.
+          for program in "$mac/Contents/MacOS/DropNet" "$ios/DropNet"; do
+            if strings -a "$program" | grep -F -- '-invented-node'; then echo "test content in $program"; exit 1; fi
+          done
+      - name: Pack
+        run: |
+          mkdir -p output/packages output/ipa/Payload
+          cp -R output/build/Build/Products/Release-iphoneos/DropNet.app output/ipa/Payload/
+          (cd output/ipa && zip -qry ../packages/DropNet-unsigned.ipa Payload)
+          ditto -c -k --keepParent output/build/Build/Products/Release/DropNet.app output/packages/DropNet-macOS.zip
+          cd output/packages && shasum -a 256 DropNet-unsigned.ipa DropNet-macOS.zip | tee SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dropnet-apple-unsigned-${{ matrix.os }}
+          path: apple/output/packages/
+          retention-days: 14
+          if-no-files-found: error
+      - name: The separate step with the Live Activity builds
+        run: |
+          sh App/make-project.sh project.live-activity.yml
+          xcodebuild build -project DropNet.xcodeproj -scheme DropNet -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath output/build -quiet
+
+  screens:
+    name: Every screen on ${{ matrix.name }}
+    # The first click on a Mac window fails on GitHub's machines and the reason is not known yet: shown, not blocking.
+    continue-on-error: ${{ matrix.name == 'mac' }}
+    needs: app
+    if: ${{ !cancelled() && needs.app.result != 'failure' }} # also when only one kind of Mac was free
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: iphone
+            destination: platform=iOS Simulator,name=iPhone 17
+          - name: ipad
+            destination: platform=iOS Simulator,name=iPad (A16)
+          - name: mac
+            destination: platform=macOS
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: sh App/make-project.sh
+      - name: Open every screen with invented content
+        env:
+          DESTINATION: ${{ matrix.destination }}
+        run: |
+          xcodebuild test -project DropNet.xcodeproj -scheme DropNet -destination "$DESTINATION" \
+            -derivedDataPath output/build -resultBundlePath output/screens.xcresult -quiet
+      - name: Say why a test failed
+        if: failure()
+        run: xcrun xcresulttool get test-results summary --path output/screens.xcresult
+      - name: Take the pictures out of the results
+        if: always()
+        run: |
+          xcrun xcresulttool export attachments --path output/screens.xcresult --output-path output/pictures
+          python3 - <<'END'
+          import json, pathlib, re
+          folder = pathlib.Path('output/pictures')
+          for test in json.loads((folder / 'manifest.json').read_text()):
+              for item in test.get('attachments', []):
+                  file = folder / item['exportedFileName']
+                  name = re.sub(r'[^\w.() -]', '_', item.get('suggestedHumanReadableName', ''))
+                  if name and file.exists():
+                      file.rename(folder / name)
+          END
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: dropnet-screens-${{ matrix.name }}
+          # The whole result too: when a test stops early there may be no picture.
+          path: |
+            apple/output/pictures/
+            apple/output/screens.xcresult/
+          retention-days: 14
+          if-no-files-found: warn

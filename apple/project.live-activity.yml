@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# project.yml plus a Live Activity that keeps the Bluetooth of the foreground in the background from iOS 26 on.
+# A separate step, because nobody has tried it on real devices yet: xcodegen --spec project.live-activity.yml
+include: project.yml
+
+targets:
+  DropNet:
+    sources:
+      - path: App/LiveActivity/ParticipationAttributes.swift
+        destinationFilters: [iOS]
+    dependencies:
+      - target: DropNetLiveActivity
+        destinationFilters: [iOS]
+    settings:
+      base:
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=iphone*]": $(inherited) LIVE_ACTIVITY
+    info:
+      properties:
+        NSSupportsLiveActivities: true
+
+  DropNetLiveActivity:
+    type: app-extension
+    platform: iOS
+    sources:
+      - App/LiveActivity
+      - App/Resources/Localizable.xcstrings
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.dropnet.app.live
+        SKIP_INSTALL: YES
+    info:
+      path: App/LiveActivity/Info.plist
+      properties:
+        CFBundleDisplayName: DropNet
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleLocalizations: [en, it]
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension

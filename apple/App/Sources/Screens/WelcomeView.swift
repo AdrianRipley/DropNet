@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import SwiftUI
+
+/// First start: what DropNet does, what it does not do, which permissions it needs.
+struct WelcomeView: View {
+    @EnvironmentObject private var node: Participation
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                Text("DropNet").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                point("point.3.connected.trianglepath.dotted",
+                      "Messages pass from one nearby device to the next, without Internet, until they meet the person they are for. They may arrive late or not at all.")
+                point("exclamationmark.shield",
+                      "This is a test version that no outside expert has reviewed. Do not use it for emergencies or for secrets.")
+                point("hand.raised",
+                      "Taking part needs Bluetooth and the local network. The camera is only used to scan a contact code. You will be asked when each one is needed.")
+                VStack(spacing: 12) {
+                    Button { node.finishWelcome(participate: true) } label: {
+                        Text("Start taking part").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("start")
+                    Button("Not now") { node.finishWelcome(participate: false) }
+                        .accessibilityIdentifier("notNow")
+                }
+                .controlSize(.large)
+            }
+            .padding(24)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private func point(_ image: String, _ text: LocalizedStringKey) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 16) {
+            Image(systemName: image).font(.title2).foregroundStyle(.tint).frame(width: 36).accessibilityHidden(true)
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}

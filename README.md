@@ -1,97 +1,69 @@
 # DropNet
 
-**Experimental store-carry-forward text communication between participating devices.**
+DropNet sends encrypted text messages from device to device, without Internet, server or account. When two
+devices meet, over Bluetooth, a local network or a file, they pass on what the other lacks, including other
+people's messages, which they cannot read. A message can take hours or days, and may never arrive.
 
-DropNet is initiated by Adrian Ripley. A participating node keeps a message when
-its recipient is unreachable and forwards it during a later encounter. Delivery
-requires a suitable sequence of contacts; disconnected communities still need a path.
+> **Test version 0.7.0-dev: unreleased, never tried on real devices, not reviewed by outside experts.**
 
-Original DropNet code, tests and documentation are **GPL-3.0-or-later**.
-See [COPYING.md](COPYING.md), [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
+**It may help** people who meet or cross paths and can wait: a neighbourhood, a campus, a group in a place
+with poor or no coverage, or anyone who wants to study or test this kind of network.
+**It is not for** emergencies, urgent or sensitive messages, anonymity, or reaching someone when no chain
+of devices moves between you.
 
-## Reproducible demo
+## Versions
 
-The Python demo needs Python 3.11 or newer and its standard library only.
-No AI account, API key, Internet service or package installation is needed to run it.
+All versions speak [protocol 4](protocol/SPEC.md). Both people must add and verify each other before they
+can write.
+
+| Version | Guide |
+|---|---|
+| Android 8 or later (Bluetooth and files) | [docs/ANDROID.md](docs/ANDROID.md) |
+| iPhone, iPad and Mac | [apple/README.md](apple/README.md) |
+| Computer and Raspberry Pi: Linux, macOS, Windows | [node/README.md](node/README.md) |
+| Windows and Linux, one program without Python | [Windows and Linux executable](node/README.md#windows-and-linux-executable) |
+| Linux carrier only, one file for Python 3.11+ | [Standalone carrier](node/README.md#standalone-carrier) |
+
+How to use them, for everyone: [guide in English](docs/GUIDE.md), [guida in italiano](docs/GUIDA.md).
+
+The published release is still
+[v0.5.0-demo](https://github.com/AdrianRipley/DropNet/releases/tag/v0.5.0-demo): **plaintext messages,
+Android only**, and it cannot talk to 0.7.0-dev.
+
+## What is checked and what is not
+
+| Level | What it covers |
+|---|---|
+| Tests of this code on a computer | the protocol against [shared vectors](protocol/vectors/README.md), rules of the implementations, the local page |
+| Simulated radio | the real Android app and the real computer node exchanging messages and receipts over virtual Bluetooth, also cut and resumed ([testbed](testbed/README.md)); one emulator with Android 15 only |
+| Whole nodes together | nodes over TCP on one computer ([interop](protocol/interop/README.md)) |
+| Simulator | networks of up to 400 people in a model of the current rules, without radio or encryption ([study](simulator/NETWORK_DESIGN_STUDY.md)) |
+| **Never tried** | real phones, computers or radios: discovery, range, battery, background and screen-off operation. GitHub's Macs build the Apple app with Xcode; nobody has used it yet |
+
+In that model one area carries about 1,500 short messages a day in total with about 97 % delivered in three days: for
+example 400 people writing 4 a day, or 60 writing 25. Delivery usually takes most of a day. No phone has
+confirmed these numbers.
+
+To repeat the checks, from the repository root:
 
 ```sh
-git clone https://github.com/AdrianRipley/DropNet.git
-cd DropNet/simulator
-python3 -m unittest discover -s tests -v
-python3 scripts/run_local_demo.py
-python3 scripts/run_experiments.py --output scripts/outputs/my-run
-python3 scripts/validate_campaign.py scripts/outputs/my-run
+# Computer program (Python 3.11+, package cryptography==51.0.1)
+(cd node && python3 -m unittest discover -s tests)
+# Android core and app (JDK 17, Android SDK)
+(cd android && sh gradlew :core:test :app:assembleDebug)
+# Apple core (Swift toolchain)
+(cd apple/DropNetCore && swift test)
+# Simulator
+(cd simulator && python3 -m unittest discover -s tests)
 ```
 
-Optional: the wire v3 sealed-message reference (`simulator/dropnet/sealed.py`) and its
-Kotlin interop tests in `tests/test_sealed.py` need the `cryptography` package (>= 47, with
-HPKE; tested with 51.0.1), e.g. `python3 -m pip install cryptography`. Without it those tests
-are skipped; the simulator, campaign and the pure-Python key check do not need it.
+## Take part
 
-Use a new output directory for each run. The local demo uses UDP sockets bound to
-127.0.0.1, independent processes and SQLite databases. It verifies delivery via a
-restarted relay, duplicate suppression and fallback after lost inventory summaries.
-The full campaign runs 2,160 experiments and compares every historical baseline
-field using the committed synthetic fixtures. Old outputs are never overwritten.
-See [simulator documentation](simulator/README.md) for assumptions and interpretation.
+The most useful help now is [testing on real devices](TESTING.md) and reviewing the
+[security design](docs/SECURITY_DESIGN.md) and [threat model](docs/THREAT_MODEL.md). Failed attempts and
+unclear instructions are useful reports too. See the [contribution guide](CONTRIBUTING.md),
+[roadmap](ROADMAP.md), [manifesto](MANIFESTO.md) and [governance proposal](GOVERNANCE.md). Report
+vulnerabilities as described in [SECURITY.md](SECURITY.md).
 
-## Android development demo
-
-The Android source is in [android/](android/) with a shared Kotlin core, compact
-summary conformance tests, bounded fragmentation and an experimental foreground
-BLE transport. Build and device-test instructions are in [docs/ANDROID.md](docs/ANDROID.md).
-The app is for synthetic text only. Radio interoperability and background operation
-require physical-device testing; an APK build is not evidence of those properties.
-
-```sh
-cd android
-# Set JAVA_HOME to a JDK 17 installation and ANDROID_HOME to your Android SDK.
-sh gradlew :core:test :app:assembleDebug
-# Full local check used for the sealed v3 branch (JVM tests, both APKs, instrumentation APK):
-sh gradlew --no-daemon :core:test :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest
-```
-
-First builds download pinned dependencies from official repositories. The Python
-demo remains runnable offline. The simulator's assumed DATA sizes are distinct
-from the Android binary format: see [protocol specification](docs/PROTOCOL.md).
-
-## Validation and limits
-
-The development version passes 111 Python tests, the complete 2,160-run campaign,
-12 independently accounted traces and exact regression against 1,620 previous runs.
-In one synthetic case (20 nodes, 40 messages, 240 encounters, 64 KiB/node, no loss),
-compact summaries delivered 83.67% compared with 64.67% for full inventories and
-58.33% for epidemic forwarding. These values are **not measured Bluetooth performance**.
-The compact policy does not dominate every condition; the reports include failures
-and total control/data traffic.
-
-Its 103 Kotlin core tests pass and the debug, test and release APKs compile. The automated
-Android workflow also opens the app on Android 10 and 15 emulators and checks its identity in
-the Keystore and its messages in SQLite. Consult the workflow result for that run; emulator
-success does not validate Bluetooth radio behavior.
-
-Reproducibility here means checked source, explicit build instructions and
-repeatable simulation results. Debug APK signatures and build timestamps may
-differ between machines; byte-identical APK reproduction is not claimed.
-
-This is an early research and development release. The released v0.5.0-demo has no
-end-to-end encryption. Unreleased work after v0.5.0-demo adds experimental identities and
-sealed (end-to-end encrypted) messages, wire v3: see [docs/SECURITY_DESIGN.md](docs/SECURITY_DESIGN.md).
-That cryptography is **unaudited and not verified on phones**; the development version is
-0.6.0-dev. It provides no anonymity guarantee, radio-range measurement or energy measurement.
-It is not ready for sensitive messages or emergency use. Retained deduplication
-state is bounded; do not infer unlimited exactly-once delivery.
-
-## Participate
-
-**Testers wanted:** use the [demo release](https://github.com/AdrianRipley/DropNet/releases/tag/v0.5.0-demo)
-and [testing guide](TESTING.md) for the three-phone relay experiment or independent
-Python reproduction. Failed attempts and unclear instructions are useful reports too.
-
-Read the [manifesto](MANIFESTO.md), [roadmap](ROADMAP.md),
-[contribution guide](CONTRIBUTING.md) and [governance proposal](GOVERNANCE.md).
-Use issues for reproducible problems and Discussions for project ideas.
-See [SECURITY.md](SECURITY.md) for responsible reporting.
-
-GitHub hosts development; it is not a proposed requirement for participating
-devices to communicate. Source and experiments can be mirrored elsewhere.
+DropNet was initiated by Adrian Ripley. Code, tests and documentation are **GPL-3.0-or-later**: see
+[COPYING.md](COPYING.md), [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).

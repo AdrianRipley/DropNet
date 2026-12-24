@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="@color/line">
+    <item>
+        <shape>
+            <solid android:color="@color/action_fill" />
+            <corners android:radius="24dp" />
+        </shape>
+    </item>
+</ripple>

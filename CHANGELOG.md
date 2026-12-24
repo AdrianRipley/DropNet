@@ -3,38 +3,46 @@
 All releases are experimental pre-releases for synthetic messages only.
 "Unverified" means not yet tested on physical phones.
 
-## Unreleased (0.6.0-dev)
+## Unreleased (0.7.0-dev)
 
-Not on any phone yet: checked with JVM tests, on emulators without radio, and on simulated radio
-links with a local bench that is not in this repository.
+Includes the work of 0.6.0-dev, which was never released. Nothing here has been tried on real devices:
+it has been checked on a computer, on emulators and, for Android and the computer program, over a virtual radio. The cryptography has had
+**no external review**. This version cannot talk to v0.5.0-demo or earlier.
 
 ### Added
-- **Sealed messages (wire v3):** identities, verified contacts, content encrypted for the
-  recipient and signed. The cryptography has had **no external review**.
-- **A usable main screen:** contact picker, received messages, own messages with the number of
-  neighbours that took them and a Cancel button, network status, drafts that survive rotation.
-- **Self-sustaining node:** optional start after a phone restart, participation that resumes by itself
-  when Bluetooth returns, notification for a new sealed message (without its text).
-- **Lost identity:** if the keys can no longer be read, the app says so and never replaces them
-  silently.
-- App icon.
+- **[Protocol 4](protocol/SPEC.md)**, shared by all versions: encrypted envelopes of two sizes without
+  address or hop count, receipts that clear delivered copies, cancelling, weekly receive keys, shorter
+  comparison of what two devices have, and `.dropnet` files.
+- **App for iPhone, iPad and Mac** and **program for computers and Raspberry Pi**, which can also run
+  without identity and only carry messages of others.
+- **Programs without Python** for Windows and Linux, and a carrier in one file for Linux computers that have it.
+- **Local network** link next to Bluetooth, on Apple devices and computers.
+- Delivery receipts that reach the sender, message states, lifetimes of 1, 3 or 7 days.
+- Identities and verified contacts, contact codes scanned with the camera or pasted, safety numbers.
+- Texts in Italian and English; a test report that the user shares by choice.
+- [Shared test vectors](protocol/vectors/README.md), [nodes of different languages against each
+  other](protocol/interop/README.md) and [a virtual Bluetooth bench](testbed/README.md).
+- [User guide](docs/GUIDE.md) in English and Italian.
 
 ### Changed
-- **Storage that keeps moving:** 512 copies; relayed copies stay at most 48 h, and a full phone makes room
-  by replacing copies from the neighbour that occupies most, or that already had two hours.
-- **Complete inventories** on v2/v3 links, offers in random order, known copies answered before
-  any quota: no message can be kept out for ever by the others.
-- **Growing pauses** between encounters with the same neighbour when there is nothing new.
-- Own messages last 3 days with hop limit 11 (were 24 hours and 8).
-- **Less to observe:** random ID on every link, random first hop count, recipients answer like
-  relays, sealed message ID derived from its content.
-- Plaintext messages can be written only in test builds. Plaintext of released versions is still relayed.
-- CI also builds the release, runs lint, and opens the app on Android 10 and 15 emulators.
+- New screens: conversations, contacts and network; messages with their state and a way to cancel.
+- **Running by itself:** optional start after a restart of an Android phone, resuming when Bluetooth
+  returns, notification of a new message without its text or sender.
+- If the keys can no longer be read, the app says so and never replaces them silently.
+- Storage that keeps moving: limits per neighbour, a full device makes room, own messages are never
+  evicted. Offers in random order; growing pauses when there is nothing new.
+- New application icon on Android.
+- CI builds the Android, Apple and computer versions, opens the Android app on emulators and lets nodes
+  written in three languages meet.
+
+### Removed
+- Plaintext messages, including carrying those of older versions, and wire formats 1, 2 and 3.
+  Messages of the released demo are not carried over.
 
 ### Still missing
-- Any test on physical phones: radio, range, battery, Doze and manufacturer battery savers.
-- External review of the cryptography.
-- Delivery receipts from the recipient, camera scanning of contact codes, other platforms.
+- Any test on real devices: radio, range, battery, background operation, manufacturer battery savers.
+- The Apple app in somebody's hands: GitHub's Macs build it, nobody has used it yet.
+- External review of the design and the code.
 
 ## v0.5.0-demo
 

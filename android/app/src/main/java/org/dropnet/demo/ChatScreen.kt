@@ -1,0 +1,381 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package org.dropnet.demo
+
+import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.AbsListView
+import android.widget.BaseAdapter
+import android.widget.Button
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.LinearLayout
+import android.widget.TextView
+import org.dropnet.core.ChatMessage
+import org.dropnet.core.Contact
+import org.dropnet.core.ContactState
+import org.dropnet.core.MessageState
+import org.dropnet.core.Overview
+import org.dropnet.core.SendResult
+
+/** The messages with one contact and the field to write the next one. */
+class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
+    private class Data(val contact: Contact?, val messages: List<ChatMessage>, val identity: Boolean, val overview: Overview)
+
+    val contact = args.getLong(CONTACT)
+    private var limit = args.getInt(LIMIT, PAGE)
+    private lateinit var bar: Bar
+    private val list = WideList(ui)
+    private val head = Column(ui)
+    private val foot = Column(ui)
+    private val status = StatusLine(ui)
+    private lateinit var hint: TextView
+    private val adapter = MessageAdapter()
+    private lateinit var older: Button
+    private lateinit var empty: Column
+    private lateinit var emptyText: TextView
+    private lateinit var newer: Button
+    private lateinit var blocked: Column
+    private lateinit var blockedText: TextView
+    private lateinit var draftKept: TextView
+    private lateinit var blockedButton: Button
+    private lateinit var composer: View
+    private lateinit var field: EditText
+    private lateinit var room: TextView
+    private lateinit var send: ImageButton
+    private val footer = WideFrame(ui)
+    private var name = ""
+    private var messages = emptyList<ChatMessage>()
+    private var firstTime = true
+    private var waiting = false
+    override val lowerEdge: View get() = footer
+
+    override fun create(): View {
+        bar = Bar(ui, "", true)
+        bar.button(R.drawable.ic_info, R.string.contact_details) { ui.open(Place.CONTACT, ContactScreen.args(contact)) }
+
+        head.setPadding(ui.dp(20), 0, ui.dp(20), 0)
+        older = head.button(R.string.messages_older, R.style.Action_Quiet) { limit += PAGE; args.putInt(LIMIT, limit); refresh() }
+        empty = head.put(Column(ui)).apply {
+            emptyText = words("", above = 24)
+            button(R.string.my_code_show, R.style.Action_Quiet, R.drawable.ic_qr, 20) { ui.open(Place.MY_CODE) }
+        }
+        older.visibility = View.GONE
+        empty.visibility = View.GONE
+        list.id = R.id.list
+        list.setPadding(0, 0, 0, ui.dp(8))
+        list.addHeaderView(head, null, false)
+        foot.setPadding(ui.dp(20), 0, ui.dp(20), 0)
+        foot.put(status, 8)
+        hint = foot.point(R.drawable.ic_info, "", R.style.Words_Soft)
+        list.addFooterView(foot, null, false)
+        // The last message stays in view when the keyboard opens or the field grows.
+        list.transcriptMode = AbsListView.TRANSCRIPT_MODE_NORMAL
+        list.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> if (waiting) { waiting = false; list.post(::refresh) } }
+        list.adapter = adapter
+        list.setOnItemClickListener { _, _, position, _ -> messages.getOrNull(position - list.headerViewsCount)?.let(::details) }
+        list.setOnItemLongClickListener { _, _, position, _ ->
+            messages.getOrNull(position - list.headerViewsCount)?.let { details(it); true } ?: false
+        }
+        newer = Button(ui, null, 0, R.style.Action).apply {
+            setText(R.string.message_arrived)
+            setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_down, 0, 0, 0)
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            visibility = View.GONE
+            setOnClickListener { visibility = View.GONE; toEnd() }
+        }
+        val body = FrameLayout(ui).apply {
+            addView(list)
+            addView(newer, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+                bottomMargin = ui.dp(12)
+            })
+        }
+
+        blocked = Column(ui).apply {
+            setPadding(ui.dp(20), ui.dp(4), ui.dp(20), ui.dp(16))
+            blockedText = words("")
+            draftKept = words(R.string.chat_draft_kept, R.style.Words_Soft)
+            blockedButton = button(R.string.verify_go, icon = R.drawable.ic_verified) { ui.open(Place.CONTACT, ContactScreen.args(contact)) }
+            visibility = View.GONE
+        }
+        composer = ui.layoutInflater.inflate(R.layout.composer, footer, false).apply { visibility = View.GONE }
+        footer.addView(blocked)
+        footer.addView(composer)
+        footer.setBackgroundColor(ui.getColor(R.color.ground))
+        prepareComposer()
+        return stacked(bar, body, footer)
+    }
+
+    private fun prepareComposer() {
+        field = composer.findViewById(R.id.field)
+        room = composer.findViewById(R.id.room)
+        send = composer.findViewById(R.id.send)
+        showLifetime()
+        composer.findViewById<View>(R.id.lifetime).setOnClickListener { askLifetime() }
+        showDraft()
+        field.setSelection(args.getInt(CURSOR, field.length()).coerceIn(0, field.length()))
+        field.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(text: CharSequence, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(text: CharSequence, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(text: Editable) {
+                if (text.isEmpty()) Memory.drafts.remove(contact) else Memory.drafts[contact] = text.toString()
+                showRoom()
+            }
+        })
+        send.setOnClickListener { send() }
+        showRoom()
+    }
+
+    override fun save(): Bundle {
+        if (view != null) args.putInt(CURSOR, field.selectionEnd)
+        return super.save()
+    }
+
+    // Reading
+
+    override fun refresh() {
+        showDraft()
+        showRoom()
+        load({ node ->
+            val person = node.contacts().firstOrNull { it.id == contact }
+            val found = if (person == null) emptyList() else node.messages(contact, limit)
+            Data(person, found, node.me != null, node.overview())
+        }, ::show)
+    }
+
+    private fun show(data: Data) {
+        val person = data.contact ?: return ui.close(this)
+        name = person.name
+        bar.title.text = name
+        showFooter(person, data.identity)
+
+        // Until the list has placed its rows its position means nothing: reading again afterwards keeps it right.
+        if (!firstTime && list.isLayoutRequested) { waiting = true; return }
+
+        val before = messages
+        val atEnd = firstTime || endVisible()
+        // The first visible message stays where it is, also when older ones are added above.
+        val anchor = messages.getOrNull(maxOf(0, list.firstVisiblePosition - list.headerViewsCount))?.id
+        val anchorView = list.getChildAt(maxOf(0, list.headerViewsCount - list.firstVisiblePosition))
+        val offset = anchorView?.top ?: 0
+
+        messages = data.messages
+        older.visibility = if (messages.size >= limit) View.VISIBLE else View.GONE
+        empty.visibility = if (messages.isEmpty()) View.VISIBLE else View.GONE
+        emptyText.text = text(R.string.chat_empty, name)
+        showNext(data)
+        adapter.notifyDataSetChanged()
+
+        val arrived = !firstTime && messages.lastOrNull()?.let { new -> before.none { it.id == new.id } } == true
+        if (atEnd && messages.isNotEmpty()) toEnd()
+        else {
+            val index = messages.indexOfFirst { it.id == anchor }
+            if (index >= 0) list.setSelectionFromTop(index + list.headerViewsCount, offset)
+            if (arrived && messages.last().state == MessageState.RECEIVED) newer.visibility = View.VISIBLE
+        }
+        if (!firstTime) announce(before, arrived)
+        firstTime = false
+        // Only what has come to the screen counts as read.
+        val last = messages.lastOrNull { it.state == MessageState.RECEIVED } ?: return
+        if (ui.shows(this)) ask({ it.markRead(contact, last.id) }) {}
+    }
+
+    /**
+     * What to do while the last own message is on its way: what is missing on this phone or, as long as nothing ever went
+     * from one to the other, what two people who try the app together have to look at.
+     */
+    private fun showNext(data: Data) {
+        // Without keys the words in place of the field say enough.
+        val going = messages.lastOrNull { it.state != MessageState.RECEIVED }?.state?.takeIf { data.identity && Words.onItsWay(it) }
+        val missing = Status.of(ui, data.overview).takeIf { data.identity && it.problem && messages.any { m -> m.state == MessageState.WAITING } }
+        val met = messages.any { it.state == MessageState.RECEIVED || it.state == MessageState.DELIVERED }
+        status.visibility = if (missing == null) View.GONE else View.VISIBLE
+        missing?.let(status::show)
+        hint.visibility = if (going == null || met || missing != null) View.GONE else View.VISIBLE
+        hint.text = text(if (going == MessageState.TRAVELLING) R.string.chat_travelling else R.string.chat_waiting, name)
+    }
+
+    /** Whether the last message can be seen to its end; the words below it do not count. */
+    private fun endVisible(): Boolean {
+        val index = messages.lastIndex + list.headerViewsCount - list.firstVisiblePosition
+        return messages.isEmpty() || index < 0 || list.getChildAt(index).let { it != null && it.bottom <= list.height }
+    }
+
+    private fun toEnd() = list.setSelection(list.count - 1 - list.footerViewsCount)
+
+    /** Changes that a screen reader cannot notice, because the row they are in has not the focus. */
+    @Suppress("DEPRECATION") // A live region would read every row again while scrolling.
+    private fun announce(before: List<ChatMessage>, arrived: Boolean) {
+        val last = messages.lastOrNull() ?: return
+        if (arrived && last.state == MessageState.RECEIVED) {
+            list.announceForAccessibility(text(R.string.announce_message, name, Words.content(ui, last)))
+            return
+        }
+        val states = before.associate { it.id to it.state }
+        messages.lastOrNull { it.id in states && states[it.id] != it.state }
+            ?.let { list.announceForAccessibility(text(R.string.announce_state, text(Words.stateName(it.state)))) }
+    }
+
+    private fun showFooter(person: Contact, identity: Boolean) {
+        val open = identity && person.state == ContactState.VERIFIED
+        composer.visibility = if (open) View.VISIBLE else View.GONE
+        blocked.visibility = if (open) View.GONE else View.VISIBLE
+        blockedText.text = when {
+            !identity -> text(R.string.send_no_identity)
+            person.state == ContactState.KEY_CHANGED -> text(R.string.chat_changed, name)
+            else -> text(R.string.chat_pending, name)
+        }
+        draftKept.visibility = if (contact in Memory.drafts) View.VISIBLE else View.GONE
+        blockedButton.setText(if (identity) R.string.verify_go else R.string.explain)
+        blockedButton.setOnClickListener {
+            if (identity) ui.open(Place.CONTACT, ContactScreen.args(contact)) else ui.open(Place.IDENTITY)
+        }
+    }
+
+    private fun details(message: ChatMessage) = ui.ask {
+        val mine = message.state != MessageState.RECEIVED
+        setTitle(Words.stateName(message.state))
+        val lines = mutableListOf(text(if (message.unsupported) R.string.meaning_unsupported else Words.stateMeaning(message.state)))
+        lines += text(R.string.details_written, Words.dayAndHour(ui, message.created))
+        if (!mine) lines += text(R.string.details_arrived, Words.dayAndHour(ui, message.received))
+        if (Words.onItsWay(message.state)) lines += text(R.string.details_until, Words.dayAndHour(ui, message.expires))
+        setMessage(lines[0] + "\n\n" + lines.drop(1).joinToString("\n"))
+        if (!message.unsupported) setPositiveButton(R.string.copy) { _, _ -> ui.copy(message.text, private = true) }
+        if (Words.onItsWay(message.state)) setNegativeButton(R.string.message_cancel) { _, _ -> askCancel(message) }
+        else setNegativeButton(R.string.delete) { _, _ -> askDelete(message) }
+        setNeutralButton(R.string.close, null)
+    }
+
+    private fun askCancel(message: ChatMessage) = ui.ask {
+        setTitle(R.string.cancel_title)
+        setMessage(R.string.cancel_text)
+        setPositiveButton(R.string.message_cancel) { _, _ ->
+            ask({ it.cancel(message.id) }) { done -> if (!done) ui.say(R.string.cancel_too_late); refresh() }
+        }
+        setNegativeButton(R.string.leave_it, null)
+    }
+
+    private fun askDelete(message: ChatMessage) = ui.ask {
+        setTitle(R.string.delete_title)
+        setMessage(R.string.delete_text)
+        setPositiveButton(R.string.delete) { _, _ ->
+            ask({ it.delete(message.id) }) { done -> if (!done) ui.say(R.string.delete_failed); refresh() }
+        }
+        setNegativeButton(R.string.leave_it, null)
+    }
+
+    // Writing
+
+    private fun showDraft() {
+        val draft = Memory.drafts[contact].orEmpty()
+        if (field.text.toString() == draft) return
+        field.setText(draft)
+        field.setSelection(field.length())
+    }
+
+    private fun showRoom() {
+        val text = field.text.toString()
+        val left = MAX_BYTES - text.toByteArray().size
+        room.visibility = if (left <= SHOW_ROOM_BELOW) View.VISIBLE else View.GONE
+        room.text = if (left >= 0) text(R.string.room_left, left, MAX_BYTES) else text(R.string.room_over, -left)
+        room.setTextAppearance(if (left >= 0) R.style.Words_Soft else R.style.Words_Problem)
+        send.isEnabled = left >= 0 && text.isNotBlank() && contact !in Memory.sending
+    }
+
+    private var lifetime: Int
+        get() = Choices.lifetime(ui)
+        set(value) = Choices.setLifetime(ui, value)
+
+    private fun showLifetime() {
+        val days = Words.days(ui, lifetime)
+        field.hint = text(R.string.message_hint, days)
+        composer.findViewById<View>(R.id.lifetime).contentDescription = text(R.string.lifetime_button, days)
+    }
+
+    private fun askLifetime() = ui.ask {
+        setTitle(R.string.lifetime_title)
+        val names = LIFETIMES.map { Words.days(ui, it) + "\n" + text(when (it) { 1 -> R.string.lifetime_1; 3 -> R.string.lifetime_3; else -> R.string.lifetime_7 }) }
+        setSingleChoiceItems(names.map { it.split("\n").let { (title, detail) -> ui.titled(title, detail) } }.toTypedArray(),
+            LIFETIMES.indexOf(lifetime)) { dialog, index ->
+            lifetime = LIFETIMES[index]
+            showLifetime()
+            dialog.dismiss()
+        }
+        setNegativeButton(R.string.close, null)
+    }
+
+    private fun send() {
+        val written = field.text.toString()
+        val days = lifetime
+        if (!Memory.sending.add(contact)) return
+        showRoom()
+        val screen = this
+        // Not through ask(): the draft must go away also if the phone is turned before the answer comes.
+        ui.host.ask({ it.send(contact, written.trim(), days) }) { answer ->
+            Memory.sending.remove(contact)
+            val result = answer.getOrNull()
+            if (result == SendResult.SAVED && Memory.drafts[contact] == written) Memory.drafts.remove(contact)
+            if (ui.has(screen)) {
+                showDraft()
+                showRoom()
+                if (result == SendResult.SAVED) { toEnd(); firstTime = true; refresh() }
+                else ui.say(if (result == null) R.string.error_node else Words.notSent(result))
+            } else Memory.listener?.invoke()
+        }
+    }
+
+    private inner class MessageAdapter : BaseAdapter() {
+        override fun getCount() = messages.size
+        override fun getItem(position: Int) = messages[position]
+        override fun getItemId(position: Int) = messages[position].id
+        override fun hasStableIds() = true
+
+        override fun getView(position: Int, old: View?, parent: ViewGroup): View {
+            val message = messages[position]
+            val view = old ?: ui.layoutInflater.inflate(R.layout.message, parent, false)
+            val mine = message.state != MessageState.RECEIVED
+            val day = view.findViewById<TextView>(R.id.day)
+            val newDay = position == 0 || !Words.sameDay(messages[position - 1].received, message.received)
+            day.visibility = if (newDay) View.VISIBLE else View.GONE
+            if (newDay) day.text = Words.day(ui, message.received)
+
+            view.findViewById<LinearLayout>(R.id.bubble).apply {
+                setBackgroundResource(if (mine) R.drawable.bubble_mine else R.drawable.bubble_theirs)
+                layoutParams = (layoutParams as LinearLayout.LayoutParams).apply {
+                    gravity = if (mine) Gravity.END else Gravity.START
+                    marginStart = if (mine) ui.dp(48) else 0
+                    marginEnd = if (mine) 0 else ui.dp(48)
+                }
+            }
+            val content = Words.content(ui, message)
+            view.findViewById<TextView>(R.id.text).apply {
+                text = content
+                setTextAppearance(if (message.unsupported) R.style.Words_Soft else R.style.Words)
+            }
+            val shown = Words.time(message)
+            val time = if (Words.sameDay(shown, message.received)) Words.hour(ui, shown) else text(R.string.written_on, Words.dayAndHour(ui, shown))
+            val state = if (mine) text(R.string.time_and_state, time, Words.state(ui, message)) else time
+            view.findViewById<TextView>(R.id.state).text = state
+            view.contentDescription = listOfNotNull(if (newDay) day.text else null,
+                if (mine) text(R.string.from_you) else text(R.string.from_them, name), content, state).joinToString("\n")
+            return view
+        }
+    }
+
+    companion object {
+        private const val CONTACT = "contact"
+        private const val LIMIT = "limit"
+        private const val CURSOR = "cursor"
+        private const val PAGE = 200
+        private const val MAX_BYTES = 800
+        private const val SHOW_ROOM_BELOW = 120
+        private val LIFETIMES = listOf(1, 3, 7)
+        fun args(contact: Long) = Bundle().apply { putLong(CONTACT, contact) }
+    }
+}

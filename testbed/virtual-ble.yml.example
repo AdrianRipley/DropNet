@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Inactive example. Use a disposable Linux x86_64 runner with KVM and SDK licenses.
+name: Virtual BLE encounter
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  virtual-ble:
+    runs-on: [self-hosted, linux, x64, android-kvm]
+    timeout-minutes: 20
+    env:
+      BENCH: ${{ github.workspace }}/../dropnet-bench
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build debug and instrumentation APKs
+        working-directory: android
+        run: sh gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Prepare emulator and Python peer
+        run: testbed/prepare.sh
+      - name: Check link framing and evidence validation
+        shell: bash
+        run: |
+          source testbed/env.sh
+          python -m unittest discover -s testbed -v
+      - name: Check both Android roles
+        run: testbed/run.sh

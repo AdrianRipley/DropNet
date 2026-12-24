@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#if DEBUG
+import DropNetCore
+import DropNetLinks
+import Foundation
+
+/// Invented contacts and messages for the tests of the screens, only in debug builds:
+/// `-invented-node` shows them, `-first-start` also shows the first screen.
+extension Participation {
+    static var isInvented: Bool { ProcessInfo.processInfo.arguments.contains("-invented-node") }
+
+    static func invented(_ engine: Engine) -> Participation? {
+        guard isInvented else { return nil }
+        let first = ProcessInfo.processInfo.arguments.contains("-first-start")
+        return Participation(engine: engine, bluetooth: InventedLinks(engine), network: InventedLinks(engine),
+                             source: .invented(FakeNode(empty: first), welcomed: !first), settings: .standard)
+    }
+}
+
+private final class InventedLinks: Transport {
+    private let engine: Engine
+    private(set) var state = LinkState.off
+    init(_ engine: Engine) { self.engine = engine }
+    func start() { state = .on; engine.linksChanged?() }
+    func stop() { state = .off; engine.linksChanged?() }
+    func hurry() {}
+    func foreground(_ yes: Bool) {}
+}
+
+final class FakeNode: NodeAPI {
+    /// Test keys of protocol/vectors/identities.txt.
+    static let codes = [
+        "dropnet:1:Jc4cmI20YP12bvhcb8MD02xHPTtNK-IOjZA5Dq6yuArn09uI4MmxWCcJS_dbN05K6nV3fpzhXPVfJjJwiOyWVQ",
+        "dropnet:1:4UMp2bziLommwALk8fE_2RY4ZXtONQBtkGEupXgwcne4wSK066D-QB3HT0cqZGVqKyQQp2pMzOb5FGEAvafNFQ",
+        "dropnet:1:Z20l7BN-mDXkFSY6Wqm7RIZiXgUycsQRvpz5LClcecA8wqM5njInNZtyr62KJZiqkCETVGdslvTVQVGT3U9_Wg",
+    ]
+
+    let me: PublicIdentity?
+    var receipts = true
+    var onChange: ((Change) -> Void)?
+    private var people: [Contact] = []
+    private var texts: [ChatMessage] = []
+    private var unread: Set<Int64> = []
+    private var lastID: Int64 = 100
+    private var now: Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+
+    init(empty: Bool) {
+        let keys = Self.codes.compactMap { try? PublicIdentity(code: $0) }
+        me = keys.first
+        guard !empty, keys.count == 3 else { return }
+        people = [Contact(id: 1, name: "Bruno", key: keys[1], state: .verified),
+                  Contact(id: 2, name: "Carla", key: keys[2], state: .pending)]
+        let hour: Int64 = 3_600_000
+        func add(_ contact: Int64, _ text: String, _ ago: Int64, _ state: MessageState, _ taken: Int = 0) {
+            lastID += 1
+            texts.append(ChatMessage(id: lastID, contact: contact, text: text, created: now - ago * hour,
+                                     received: now - ago * hour, expires: now + 100 * hour, state: state, takenBy: taken))
+        }
+        add(1, "Are you coming to the meeting point?", 30, .received)
+        add(1, "Yes, on Saturday morning.", 29, .delivered, 4)
+        add(1, "Bring the map, please.", 5, .expired, 2)
+        add(1, "Never mind, I found it.", 4, .cancelled, 1)
+        add(1, "See you at the bridge at ten.", 2, .travelling, 3)
+        add(1, "I will wait for you there.", 1, .waiting)
+        add(2, "Hello! This is my new phone.", 3, .received)
+        unread = [lastID]
+    }
+
+    func overview() -> Overview {
+        Overview(carried: 128, travelling: texts.filter { $0.state == .travelling || $0.state == .waiting }.count,
+                 capacity: 4_096, bytes: 91_000, encounters: 7, lastEncounter: now - 240_000, unread: unread.count,
+                 heldBack: 1, clockSuspect: false)
+    }
+
+    func chats() -> [Chat] {
+        people.compactMap { person in
+            guard let last = texts.last(where: { $0.contact == person.id }) else { return nil }
+            return Chat(contact: person, last: last, unread: texts.filter { $0.contact == person.id && unread.contains($0.id) }.count)
+        }.sorted { $0.last.received > $1.last.received }
+    }
+
+    func messages(contact: Int64, limit: Int) -> [ChatMessage] { Array(texts.filter { $0.contact == contact }.suffix(limit)) }
+
+    func markRead(contact: Int64) {
+        let read = texts.filter { $0.contact == contact && unread.contains($0.id) }.map(\.id)
+        if !read.isEmpty { unread.subtract(read); onChange?(.other) }
+    }
+
+    func send(contact: Int64, text: String, days: Int) -> SendResult {
+        guard people.contains(where: { $0.id == contact && $0.state == .verified }) else { return .notVerified }
+        lastID += 1
+        texts.append(ChatMessage(id: lastID, contact: contact, text: text, created: now, received: now,
+                                 expires: now + Int64(days) * 86_400_000, state: .waiting))
+        onChange?(.offer)
+        return .saved
+    }
+
+    func cancel(message: Int64) -> Bool {
+        guard let index = texts.firstIndex(where: { $0.id == message }) else { return false }
+        texts[index].state = .cancelled
+        onChange?(.offer)
+        return true
+    }
+
+    func delete(message: Int64) -> Bool {
+        texts.removeAll { $0.id == message }
+        onChange?(.other)
+        return true
+    }
+
+    func contacts() -> [Contact] { people }
+
+    func addContact(name: String, code: String, inPerson: Bool) -> (AddResult, Contact?) {
+        guard let key = try? PublicIdentity(code: code) else { return (.invalidCode, nil) }
+        if key == me { return (.isSelf, nil) }
+        if let known = people.first(where: { $0.key == key }) { return (known.name == name ? .unchanged : .duplicateKey, known) }
+        if let index = people.firstIndex(where: { sameName($0.name, name) }) {
+            let wasVerified = people[index].state != .pending && !inPerson
+            if wasVerified { people[index].pendingKey = key; people[index].state = .keyChanged }
+            else { people[index].key = key; people[index].pendingKey = nil; people[index].state = inPerson ? .verified : .pending }
+            onChange?(.other)
+            return (wasVerified ? .keyChanged : .replaced, people[index])
+        }
+        lastID += 1
+        let contact = Contact(id: lastID, name: name, key: key, state: inPerson ? .verified : .pending)
+        people.append(contact)
+        onChange?(.other)
+        return (.added, contact)
+    }
+
+    func verify(contact: Int64, shown: PublicIdentity) -> Bool {
+        guard let index = people.firstIndex(where: { $0.id == contact && $0.shownKey == shown }) else { return false }
+        people[index].key = shown
+        people[index].pendingKey = nil
+        people[index].state = .verified
+        onChange?(.other)
+        return true
+    }
+
+    func rename(contact: Int64, name: String) -> AddResult {
+        guard let index = people.firstIndex(where: { $0.id == contact }), !name.isEmpty else { return .invalidName }
+        if people.contains(where: { $0.id != contact && sameName($0.name, name) }) { return .nameTaken }
+        people[index].name = name
+        onChange?(.other)
+        return .replaced
+    }
+
+    func removeContact(_ contact: Int64) {
+        people.removeAll { $0.id == contact }
+        texts.removeAll { $0.contact == contact }
+        onChange?(.other)
+    }
+
+    func counters() -> [String: Int64] { ["envelopes": 128, "encounters": 7] }
+    func export() -> (Data, Int) { (Data("DropNet4".utf8), 1) }
+    func importSteps(_ data: Data) -> () throws -> Imported? {
+        var steps = [Imported(stored: 3, known: 2, refused: 0, damaged: false)]
+        return { steps.popLast() }
+    }
+    func open(initiator: Bool, neighbour: String, link: LinkKind) -> Session? { nil }
+    func maintain() -> Int64 { now + 3_600_000 }
+}
+#endif
