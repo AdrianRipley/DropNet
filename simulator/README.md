@@ -207,6 +207,12 @@ predict real-world coverage, battery life or emergency reliability.
 queue sizes, fixed nodes, load, iPhones) in a simulated town. It uses its own modules, `dropnet/town.py` and
 `dropnet/netdesign.py`; the campaigns described here are unchanged. Model output, not radio measurements.
 
+## Participation study
+
+[PARTICIPATION_STUDY.md](PARTICIPATION_STUDY.md) uses the same town and the same model to see what changes when more or
+fewer people carry messages for others, and when many phones go silent. It holds the tables, the limits and the
+commands that repeat its 180 runs. Model output, not radio measurements.
+
 ## Interpretazione italiana
 
 L'esperimento verifica la logica di memorizzazione, trasporto e inoltro in una
