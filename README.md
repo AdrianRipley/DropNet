@@ -7,9 +7,32 @@ people's messages, which they cannot read. A message can take hours or days, and
 > **Test version 0.7.0-dev: unreleased, never tried on real devices, not reviewed by outside experts.**
 
 **It may help** people who meet or cross paths and can wait: a neighbourhood, a campus, a group in a place
-with poor or no coverage, or anyone who wants to study or test this kind of network.
+with poor or no coverage, or where the Internet is down for days, or anyone who wants to study or test this
+kind of network.
 **It is not for** emergencies, urgent or sensitive messages, anonymity, or reaching someone when no chain
 of devices moves between you.
+
+## Why it exists
+
+DropNet aims to be a decentralised network of people who lend their devices to carry each other's messages.
+Nobody owns it and nobody stands above the others: it rests on trust and mutual help, and its code is open to
+everyone. Two ideas guide it:
+
+- **No centre to block.** Messages do not cross the Internet, and there is no server, company or provider in
+  the middle that could be told to stop them. Copies wait on many devices: when one goes quiet, others may
+  still carry a copy.
+- **For when the Internet is off.** A storm or a disaster can break it, and somebody can switch it off on
+  purpose. People still meet, and messages can move with them. This suits news that can wait, such as "we are
+  all fine here", never a call for help.
+
+The more people take part, the more messages arrive, and the sooner. In a
+[model of a town](simulator/PARTICIPATION_STUDY.md) 34 of 100 arrive within three days if nobody carries for
+others, and 99 if everybody does.
+
+**None of this means that nothing can stop it.** Bluetooth can be jammed, devices can be taken or switched
+off, a carrier can throw copies away, a store can refuse the app, and anyone nearby can see that a device takes
+part. The two people must have verified each other beforehand. It has never been tried in a real outage. See
+[what DropNet does not protect against](docs/THREAT_MODEL.md#explicitly-absent-protections).
 
 ## Versions
 
