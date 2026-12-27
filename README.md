@@ -47,7 +47,7 @@ can write.
 | Windows and Linux, one program without Python | [Windows and Linux executable](node/README.md#windows-and-linux-executable) |
 | Linux carrier only, one file for Python 3.11+ | [Standalone carrier](node/README.md#standalone-carrier) |
 
-How to use them, for everyone: [guide in English](docs/GUIDE.md), [guida in italiano](docs/GUIDA.md).
+How to use them, for everyone: [user guide](docs/GUIDE.md).
 
 The published release is still
 [v0.5.0-demo](https://github.com/AdrianRipley/DropNet/releases/tag/v0.5.0-demo): **plaintext messages,
