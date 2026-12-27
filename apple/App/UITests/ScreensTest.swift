@@ -33,7 +33,7 @@ final class ScreensTest: XCTestCase {
     #endif
 
     func testFirstStart() throws {
-        start("it", ["-first-start"])
+        start("it", ["-first-start", "YES"])
         XCTAssertTrue(app.buttons["start"].waitForExistence(timeout: 20))
         picture("first-it")
         press(find("notNow"))
@@ -87,7 +87,12 @@ final class ScreensTest: XCTestCase {
         XCTAssertTrue(any("chat1").waitForExistence(timeout: 20))
         picture("\(name)-1-chats")
         press(any("chat1"))
-        let message = field("message")
+        var message = field("message")
+        // The first tap on a simulator that has just started can be lost.
+        if !message.exists {
+            press(any("chat1"))
+            message = field("message")
+        }
         XCTAssertTrue(message.waitForExistence(timeout: 10))
         picture("\(name)-2-conversation")
         press(message)
@@ -146,7 +151,14 @@ final class ScreensTest: XCTestCase {
     private func start(_ language: String, _ more: [String]) {
         app = XCUIApplication()
         let locales = ["en": "en_GB", "it": "it_IT", "fr": "fr_FR", "es": "es_ES", "de": "de_DE", "pt": "pt_PT"]
-        app.launchArguments = ["-invented-node", "-AppleLanguages", "(\(language))", "-AppleLocale", locales[language] ?? language] + more
+        // Every argument has a value: macOS reads them in pairs, takes one left alone for a file to open, and then does
+        // not open the usual window.
+        app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", locales[language] ?? language,
+                               "-invented-node", "YES"] + more
+        #if os(macOS)
+        // A window closed at the end of one test is not remembered in the next one.
+        app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
+        #endif
         #if os(iOS)
         XCUIDevice.shared.orientation = UIDevice.current.userInterfaceIdiom == .pad ? .landscapeLeft : .portrait
         #endif
@@ -190,7 +202,10 @@ final class ScreensTest: XCTestCase {
     }
 
     private func go(to place: String, tab: Int) {
-        press(app.tabBars.firstMatch.exists ? app.tabBars.buttons.element(boundBy: tab) : any(place))
+        if app.tabBars.firstMatch.exists { return press(app.tabBars.buttons.element(boundBy: tab)) }
+        // In a sidebar the icon of a row has the same identifier as its text and cannot be touched on iPad.
+        let text = app.staticTexts.matching(identifier: place).firstMatch
+        press(text.waitForExistence(timeout: 5) ? text : any(place))
     }
 
     /// With a sidebar the conversations have no button to go back.
