@@ -1,61 +1,79 @@
-# Proposed manifesto
+# DropNet manifesto
 
-This is a proposal for discussion. It describes the direction of DropNet, not
-features already implemented or rules already adopted by a community.
+DropNet aims to be a decentralised network made of people, who lend their devices to carry each
+other's messages. This is a proposal, open to discussion: it says where we want to go, not
+[what already works](README.md#what-is-checked-and-what-is-not).
 
-## Devices helping people communicate
+## People are the network
 
-We want participating devices to carry messages for one another, including when
-Internet and cellular connections are unavailable. Communication should not require
-permission from a mandatory central operator.
+When two devices meet, they pass on what the other lacks, including other people's messages, which
+they cannot read. Nobody has to go out of their way: messages move because people cross paths.
 
-## Voluntary participation
+The more people carry, the more messages arrive, and the sooner. When one device goes quiet, others
+may still have a copy. So far only [a simulation](simulator/PARTICIPATION_STUDY.md) says so: real
+phones in real streets have yet to confirm it.
 
-People should control whether their devices participate and how much storage,
-traffic and energy they contribute. Devices without compatible forwarding software
-and consent are not assumed to be relays.
+## No owners, no bosses
 
-## Local autonomy
+Nobody owns the network and nobody stands above the others. It rests on trust, mutual help and the
+ties between people.
 
-Groups should choose their contacts and rules. The protocol should not require a
-central identity registry or an authority that approves each communication.
+The idea has two roots. One is the trackers people hang on their keys, which strangers' phones help
+to find just by passing by. The other is anarchism, the idea of a society of equals that cooperates
+without hierarchies. You do not need to share that view to take part.
 
-## Open implementation
+Taking part is always a choice. Whoever lends a device decides when it helps, and should also decide
+how much space, traffic and battery it gives. People choose their contacts, and communities their
+rules.
 
-Original DropNet code, tests, specifications and documentation are published under
-GPL-3.0-or-later; third-party notices remain applicable. See [COPYING.md](COPYING.md).
-We document formats, support compatible implementations and make forks possible.
-We should reuse existing work where appropriate and contribute improvements back.
+The project itself is not there yet: one person still looks after the code. We want to share that
+work, as the [governance proposal](GOVERNANCE.md) says.
 
-## Verifiable trust
+## No centre to block
 
-People need ways to verify contacts and message authenticity. A signature can
-establish a relationship to a key; it cannot establish whether a claim is true.
-Spam, multiple identities and malicious relays require explicit design work.
+Talking to each other should not need anyone's permission. DropNet messages do not cross the
+Internet, so controlling the Internet is not enough to control them. There is no server, company or
+provider in the middle that could be told to stop them, and no central register of who may write.
+This is how we want to make censorship harder.
 
-## Privacy demonstrated by evidence
+## For when the Internet is off
 
-Encryption, authentication, metadata protection and anonymity are distinct
-properties. Each needs design and evaluation. The released demos do not implement
-these protections. The development version encrypts and authenticates messages but
-has not been reviewed outside the project and does not provide anonymity. Use
-synthetic messages only.
+A storm or a disaster can break the Internet, and somebody can switch it off on purpose. People
+still meet, and messages can move with them. This suits news that can wait, such as "we are all fine
+here", never a call for help.
 
-## Resistance with honest limits
+## What we do not promise
 
-Resistance to censorship is a design goal. We do not promise communication that
-cannot be disrupted. Isolation, radio interference, unavailable devices and message
-expiry can prevent delivery.
+None of this means that the network cannot be stopped. Bluetooth can be jammed, devices can be taken
+or switched off, a carrier can throw copies away and a store can refuse the app. A message can take
+days, or never arrive.
 
-## Shared responsibility
+DropNet does not make anyone anonymous: people nearby can notice that a device takes part. The
+released demos do not encrypt messages; the development version does, but nobody outside the project
+has reviewed it. For now, use it only for tests, with invented messages.
 
-Contributors should be able to question decisions, propose alternatives and take
-on responsibility. Roles and decision processes should be explicit. Moderation
-of collaboration spaces must allow disagreement while addressing harassment and
-disclosure of personal information; it is not central approval of network traffic.
+## Trust that can be checked
 
-## Reproducibility before promises
+Two people verify each other before they can write. Carriers should not be able to read a message,
+and its recipient should know who wrote it. A signature shows which key wrote it, not whether what
+it says is true.
 
-We distinguish simulations, local process tests and measurements on real devices.
-We document assumptions, failures and repeatable procedures. Our first physical
-milestone is a three-device experiment with a persistent intermediate relay.
+Some will send spam, pretend to be many people or drop what they carry. The design has to limit the
+damage without putting a judge at the centre.
+
+## Open to everyone
+
+DropNet is free software under GPL-3.0-or-later ([COPYING.md](COPYING.md)). Anyone can study it,
+change it, share it, write a compatible program or take it in another direction. We want to reuse
+good work that already exists and give improvements back.
+
+Roles and decisions should be public, and anyone who contributes can question them. Disagreement is
+welcome; harassment and exposing people's private information are not.
+
+## Evidence before promises
+
+We keep simulations, tests on a computer and trials on real devices apart. We publish the steps to
+repeat them, and the failures too. When a protection has not been tested or reviewed, we say so.
+
+The first goal on real devices is small: one writes, one carries, one receives, and the first is
+switched off before the message arrives. [You can help to try it](TESTING.md).
