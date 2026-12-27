@@ -51,7 +51,7 @@ final class ScreensTest: XCTestCase {
         press(button("Verifica"))
         let number = any("safetyNumber")
         XCTAssertTrue(number.waitForExistence(timeout: 10))
-        XCTAssertTrue(number.label.contains("ZRKG"), number.label)
+        XCTAssertTrue(words(number).contains("ZRKG"), words(number))
         press(find("verify"))
         press(button("Sì, verifica questo contatto"))
         XCTAssertTrue(any("verify").waitForNonExistence(timeout: 10))
@@ -61,8 +61,7 @@ final class ScreensTest: XCTestCase {
         press(message)
         message.typeText("Ciao")
         press(app.buttons["send"])
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Ciao'"))
-            .firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(showing("Ciao").waitForExistence(timeout: 10))
         picture("first-message")
     }
 
@@ -78,7 +77,22 @@ final class ScreensTest: XCTestCase {
     }
 
     /// For questions of the system, whose buttons have no identifier.
-    private func button(_ label: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch }
+    private func button(_ label: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label == %@ OR title == %@", label, label)).firstMatch
+    }
+
+    /// The Mac gives the words of a button as its title and those of a text as its value, not as its label.
+    private func words(_ element: XCUIElement) -> String {
+        [element.label, element.title, element.value as? String ?? ""].joined(separator: " ")
+    }
+
+    private func showing(_ text: String) -> XCUIElement {
+        #if os(iOS)
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+        #else
+        app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch
+        #endif
+    }
 
     private func everyScreen(_ language: String, name: String? = nil, _ more: [String] = []) throws {
         let name = name ?? language
@@ -98,8 +112,7 @@ final class ScreensTest: XCTestCase {
         press(message)
         message.typeText("On my way")
         press(app.buttons["send"])
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'On my way'"))
-            .firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(showing("On my way").waitForExistence(timeout: 10))
         picture("\(name)-3-sent")
 
         // Nothing can be written to a contact who is not verified.
@@ -112,7 +125,8 @@ final class ScreensTest: XCTestCase {
         go(to: "contacts", tab: 1)
         let myCodeLabels = ["en": "My code", "it": "Il mio codice", "fr": "Mon code", "es": "Mi código",
                             "de": "Mein Code", "pt": "O meu código"]
-        XCTAssertEqual(find("myCode").label, try XCTUnwrap(myCodeLabels[language]))
+        let myCode = find("myCode")
+        XCTAssertTrue(words(myCode).contains(try XCTUnwrap(myCodeLabels[language])), words(myCode))
         picture("\(name)-5-contacts")
         press(find("myCode"))
         XCTAssertTrue(any("safetyNumber").waitForExistence(timeout: 10))
