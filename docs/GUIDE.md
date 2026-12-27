@@ -1,8 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # DropNet guide
 
-[Italiano](GUIDA.md)
-
 DropNet is a **test version**: no outside expert has examined it and it has not yet been tried on real
 devices. This guide says how it is meant to work.
 

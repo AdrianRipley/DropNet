@@ -22,7 +22,7 @@ it has been checked on a computer, on emulators and, for Android and the compute
 - Texts in Italian and English; a test report that the user shares by choice.
 - [Shared test vectors](protocol/vectors/README.md), [nodes of different languages against each
   other](protocol/interop/README.md) and [a virtual Bluetooth bench](testbed/README.md).
-- [User guide](docs/GUIDE.md) in English and Italian.
+- [User guide](docs/GUIDE.md).
 - [Participation study](simulator/PARTICIPATION_STUDY.md): in simulated towns, how delivery changes when more or
   fewer people carry for others and when many phones go silent.
 
