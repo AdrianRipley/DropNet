@@ -15,6 +15,7 @@ final class AppTextTests: XCTestCase {
         struct Words: Decodable { var stringUnit: Unit?; var variations: Variations? }
         struct Variations: Decodable { var plural: [String: Words] }
         struct Unit: Decodable { var value: String }
+        var sourceLanguage: String
         var strings: [String: Entry]
     }
 
@@ -87,25 +88,46 @@ final class AppTextTests: XCTestCase {
         func values(_ text: String) -> [String] {
             text.split(separator: "%").dropFirst().map { $0.hasPrefix("lld") ? "lld" : String($0.prefix(1)) }
         }
-        for (key, entry) in try catalog("Localizable").strings where entry.shouldTranslate != false {
-            let italian = try XCTUnwrap(entry.localizations?["it"], key)
-            let texts = italian.stringUnit.map { [$0.value] } ?? italian.variations?.plural.values.compactMap(\.stringUnit?.value) ?? []
-            XCTAssertFalse(texts.isEmpty, key)
-            for text in texts {
-                XCTAssertFalse(text.isEmpty, key)
-                XCTAssertEqual(values("." + text), values("." + key), key)
+        let table = try catalog("Localizable")
+        XCTAssertEqual(table.sourceLanguage, "en")
+        for (key, entry) in table.strings where entry.shouldTranslate != false {
+            for language in ["en", "it", "fr", "es", "de", "pt"] {
+                let context = "\(language): \(key)"
+                let words = entry.localizations?[language]
+                let texts: [String]
+                if let sourcePlural = entry.localizations?["en"]?.variations?.plural {
+                    let plural = try XCTUnwrap(words?.variations?.plural, context)
+                    var categories = Set(sourcePlural.keys)
+                    if ["fr", "es", "pt"].contains(language) { categories.insert("many") }
+                    XCTAssertEqual(Set(plural.keys), categories, context)
+                    texts = try plural.values.map { try XCTUnwrap($0.stringUnit?.value, context) }
+                } else if language == "en" {
+                    texts = [words?.stringUnit?.value ?? key]
+                } else {
+                    texts = [try XCTUnwrap(words?.stringUnit?.value, context)]
+                }
+                for text in texts {
+                    XCTAssertFalse(text.isEmpty, context)
+                    XCTAssertEqual(values("." + text), values("." + key), context)
+                }
             }
         }
     }
 
-    func testPermissionsAreExplainedInBothLanguages() throws {
+    func testPermissionsAndDocumentTypeAreLocalized() throws {
         let project = try String(contentsOf: apple.appending(path: "project.yml"), encoding: .utf8)
-        let strings = try catalog("InfoPlist").strings
-        for permission in ["NSBluetoothAlwaysUsageDescription", "NSLocalNetworkUsageDescription", "NSCameraUsageDescription"] {
-            let words = try XCTUnwrap(strings[permission]?.localizations)
-            let english = try XCTUnwrap(words["en"]?.stringUnit?.value), italian = try XCTUnwrap(words["it"]?.stringUnit?.value)
-            XCTAssertTrue(project.contains("\(permission): \(english)\n"), permission)
-            XCTAssertNotEqual(english, italian)
+        let table = try catalog("InfoPlist")
+        XCTAssertEqual(table.sourceLanguage, "en")
+        for key in ["NSBluetoothAlwaysUsageDescription", "NSLocalNetworkUsageDescription",
+                    "NSCameraUsageDescription", "DropNet messages"] {
+            let words = try XCTUnwrap(table.strings[key]?.localizations)
+            let english = try XCTUnwrap(words["en"]?.stringUnit?.value)
+            if key.hasPrefix("NS") { XCTAssertTrue(project.contains("\(key): \(english)\n"), key) }
+            for language in ["it", "fr", "es", "de", "pt"] {
+                let text = try XCTUnwrap(words[language]?.stringUnit?.value)
+                XCTAssertFalse(text.isEmpty, key)
+                XCTAssertNotEqual(text, english, key)
+            }
         }
     }
 

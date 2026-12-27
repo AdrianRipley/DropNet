@@ -5,7 +5,7 @@ import UIKit
 #endif
 
 /// Opens every screen with invented content and keeps a picture of each. Elements are found by identifier, so the same
-/// steps work in both languages, with tabs (iPhone) and with a sidebar (iPad, Mac).
+/// steps work in all six languages, with tabs (iPhone) and with a sidebar (iPad, Mac).
 @MainActor
 final class ScreensTest: XCTestCase {
     private var app: XCUIApplication!
@@ -14,6 +14,11 @@ final class ScreensTest: XCTestCase {
 
     func testEnglish() throws { try everyScreen("en") }
     func testItalian() throws { try everyScreen("it") }
+
+    func testFrench() throws { try everyScreen("fr") }
+    func testSpanish() throws { try everyScreen("es") }
+    func testGerman() throws { try everyScreen("de") }
+    func testPortuguese() throws { try everyScreen("pt") }
 
     #if os(iOS)
     func testDark() throws {
@@ -41,7 +46,7 @@ final class ScreensTest: XCTestCase {
         go(to: "contacts", tab: 1)
         press(app.buttons["addContact"].firstMatch)
         give(code: "dropnet:1:4UMp2bziLommwALk8fE_2RY4ZXtONQBtkGEupXgwcne4wSK066D-QB3HT0cqZGVqKyQQp2pMzOb5FGEAvafNFQ",
-             name: "Bruno")
+             name: "Test")
         press(button("Apri il contatto"))
         press(button("Verifica"))
         let number = any("safetyNumber")
@@ -100,7 +105,9 @@ final class ScreensTest: XCTestCase {
 
         back()
         go(to: "contacts", tab: 1)
-        XCTAssertTrue(find("myCode").exists)
+        let myCodeLabels = ["en": "My code", "it": "Il mio codice", "fr": "Mon code", "es": "Mi código",
+                            "de": "Mein Code", "pt": "O meu código"]
+        XCTAssertEqual(find("myCode").label, try XCTUnwrap(myCodeLabels[language]))
         picture("\(name)-5-contacts")
         press(find("myCode"))
         XCTAssertTrue(any("safetyNumber").waitForExistence(timeout: 10))
@@ -138,7 +145,8 @@ final class ScreensTest: XCTestCase {
 
     private func start(_ language: String, _ more: [String]) {
         app = XCUIApplication()
-        app.launchArguments = ["-invented-node", "-AppleLanguages", "(\(language))", "-AppleLocale", language == "it" ? "it_IT" : "en_GB"] + more
+        let locales = ["en": "en_GB", "it": "it_IT", "fr": "fr_FR", "es": "es_ES", "de": "de_DE", "pt": "pt_PT"]
+        app.launchArguments = ["-invented-node", "-AppleLanguages", "(\(language))", "-AppleLocale", locales[language] ?? language] + more
         #if os(iOS)
         XCUIDevice.shared.orientation = UIDevice.current.userInterfaceIdiom == .pad ? .landscapeLeft : .portrait
         #endif
@@ -193,7 +201,7 @@ final class ScreensTest: XCTestCase {
             app.navigationBars.buttons.element(boundBy: 0).tap()
         }
         #else
-        let button = app.toolbars.buttons.matching(NSPredicate(format: "label IN {'Back', 'Indietro'}")).firstMatch
+        let button = app.toolbars.buttons.matching(NSPredicate(format: "label IN {'Back', 'Indietro', 'Retour', 'Atrás', 'Zurück', 'Anterior', 'Voltar'}")).firstMatch
         if button.exists, button.isEnabled { button.click() }
         #endif
     }

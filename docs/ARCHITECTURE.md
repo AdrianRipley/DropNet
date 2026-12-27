@@ -203,7 +203,7 @@ It never holds names, texts, keys, ids, addresses, places or absolute times.
   permission.
 - Only maintained libraries for cryptography. No key, token or text in logs.
 - Everything that comes from outside has a limit: size, number, time and memory.
-- Texts in Italian and English, large text and screen readers supported, colours never the only sign.
+- Texts in English, Italian, French, Spanish, German and Portuguese, large text and screen readers supported, colours never the only sign.
 - A test that fails when the rule is removed accompanies every rule of the protocol and of this page.
 
 ## 10. Whom to call and when

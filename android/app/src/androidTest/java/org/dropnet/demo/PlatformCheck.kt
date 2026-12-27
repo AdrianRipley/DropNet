@@ -6,6 +6,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.bluetooth.BluetoothManager
 import android.content.Context
+import android.content.res.Configuration
 import android.content.Intent
 import android.net.Uri
 import android.os.Handler
@@ -19,6 +20,7 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.lang.reflect.Proxy
 import java.security.KeyStore
+import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -36,6 +38,7 @@ object PlatformCheck {
             return BleCheck.run(test, role, mtu.toInt(), fields.getOrNull(2) == "close")
         }
         BleCheck.policy()
+        languages(context)
         reportEvents()
         check(BootReceiver.restart(Intent.ACTION_MY_PACKAGE_REPLACED, true, false))
         check(!BootReceiver.restart(Intent.ACTION_MY_PACKAGE_REPLACED, false, true))
@@ -48,6 +51,20 @@ object PlatformCheck {
         if (test.disposable) {
             identity(context)
             service(test)
+        }
+    }
+
+    private fun languages(context: Context) {
+        val delivered = mapOf(
+            "en" to "Delivered", "it" to "Consegnato", "fr" to "Remis",
+            "es" to "Entregado", "de" to "Zugestellt", "pt-PT" to "Entregue",
+            "ja" to "Delivered", // An unsupported language uses the English resources.
+        )
+        for ((tag, text) in delivered) {
+            val configuration = Configuration(context.resources.configuration)
+            configuration.setLocale(Locale.forLanguageTag(tag))
+            val localized = context.createConfigurationContext(configuration)
+            check(localized.getString(R.string.state_delivered) == text) { tag }
         }
     }
 

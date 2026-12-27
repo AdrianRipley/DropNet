@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="service_channel">Participación en DropNet</string>
+    <string name="service_running">DropNet activo por Bluetooth</string>
+    <string name="service_stop">Detener</string>
+    <string name="service_messages">Mensajes</string>
+    <string name="service_new_message">Nuevo mensaje</string>
+    <string name="scan_preview">Apunta la cámara a un código de contacto de DropNet.</string>
+    <string name="scan_denied">Para leer un código QR hace falta acceso a la cámara. También puedes pegar un código de contacto.</string>
+    <string name="scan_unavailable">La cámara no está disponible. Vuelve a intentarlo o pega el código de contacto.</string>
+    <string name="scan_not_contact">Este código QR no es un código de contacto de DropNet.</string>
+    <string name="service_denied">Android ha detenido la participación en segundo plano. DropNet volverá a intentarlo cuando abras de nuevo la aplicación.</string>
+    <string name="service_interrupted">Se ha interrumpido la participación en segundo plano. DropNet está volviendo a intentarlo. Si se repite, comprueba los ajustes de batería de DropNet.</string>
+    <string name="service_location">Si faltan dispositivos cercanos después de reiniciar, abre DropNet para permitir la búsqueda.</string>
+</resources>

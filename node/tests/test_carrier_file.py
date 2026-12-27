@@ -44,7 +44,7 @@ with tempfile.TemporaryDirectory() as root:
     def test_missing_before_creating_or_changing_a_folder(self):
         with tempfile.TemporaryDirectory() as root:
             folder = Path(root) / 'new'
-            for lang in ('it', 'en'):
+            for lang in ('it', 'en', 'fr', 'es', 'de', 'pt'):
                 result = subprocess.run([sys.executable, '-S', '-m', 'dropnet_node', 'run', '--folder', folder],
                                         cwd=NODE, env=dict(os.environ, LC_ALL=lang, PYTHONPATH=''),
                                         capture_output=True, text=True, timeout=5)

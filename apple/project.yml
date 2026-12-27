@@ -55,7 +55,7 @@ targets:
         CFBundleDisplayName: DropNet
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        CFBundleLocalizations: [en, it]
+        CFBundleLocalizations: [en, it, fr, es, de, pt]
         LSApplicationCategoryType: public.app-category.social-networking
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
         LSRequiresIPhoneOS: true

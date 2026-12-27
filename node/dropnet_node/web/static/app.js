@@ -5,6 +5,7 @@
 const app = document.getElementById('app');
 const live = document.getElementById('live');
 const PAGE = 100;
+const languages = { it: 'Italiano', en: 'English', fr: 'Français', es: 'Español', de: 'Deutsch', pt: 'Português (Portugal)' };
 
 let strings = null;
 let lang = 'en';
@@ -92,7 +93,7 @@ function text(node, value) {
 // Words
 
 function t(key, values) {
-  let out = strings?.[lang]?.[key] ?? key;
+  let out = strings?.[lang]?.[key] ?? strings?.en?.[key] ?? key;
   for (const [name, value] of Object.entries(values || {})) out = out.split(`{${name}}`).join(String(value));
   return out;
 }
@@ -109,12 +110,12 @@ function remember(name, value) {
 
 function chooseLanguage() {
   const chosen = cookie('dropnet_lang');
-  if (chosen === 'it' || chosen === 'en') lang = chosen;
+  if (Object.hasOwn(languages, chosen)) lang = chosen;
   else {
-    const wanted = (navigator.languages || [navigator.language]).map(l => String(l).slice(0, 2).toLowerCase());
-    lang = wanted.find(l => l === 'it' || l === 'en') || 'en';
+    const wanted = (navigator.languages || [navigator.language]).map(l => String(l).split('-')[0].toLowerCase());
+    lang = wanted.find(l => Object.hasOwn(languages, l)) || 'en';
   }
-  document.documentElement.lang = lang;
+  document.documentElement.lang = lang === 'pt' ? 'pt-PT' : lang;
 }
 
 function time(ms) {
@@ -122,14 +123,14 @@ function time(ms) {
   const today = new Date().toDateString() === date.toDateString();
   const format = today ? { hour: '2-digit', minute: '2-digit' }
     : { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' };
-  return new Intl.DateTimeFormat(lang, format).format(date);
+  return new Intl.DateTimeFormat(document.documentElement.lang, format).format(date);
 }
 
 function size(bytes) {
   const units = ['B', 'kB', 'MB', 'GB'];
   let at = 0;
   while (bytes >= 1000 && at < units.length - 1) { bytes /= 1000; at++; }
-  return `${new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }).format(bytes)} ${units[at]}`;
+  return `${new Intl.NumberFormat(document.documentElement.lang, { maximumFractionDigits: 1 }).format(bytes)} ${units[at]}`;
 }
 
 function stateText(message) {
@@ -810,7 +811,7 @@ function networkView() {
       render();
       document.getElementById('language')?.focus();
     },
-  }, [['auto', t('net.auto')], ['it', 'Italiano'], ['en', 'English']].map(([value, label]) =>
+  }, [['auto', t('net.auto')], ...Object.entries(languages)].map(([value, label]) =>
     h('option', { value, selected: (cookie('dropnet_lang') || 'auto') === value }, label)));
 
   const erase = () => confirm('net.eraseTitle', me ? 'net.eraseText' : 'net.eraseCarrier', 'net.erase', async () => {
@@ -870,7 +871,7 @@ function networkView() {
       ['net.capacity', o.capacity],
     ].filter(Boolean);
     sync(numbers, rows, r => r[0], r => r[1], ([key, value]) =>
-      h('div', null, h('dt', null, t(key)), h('dd', null, typeof value === 'number' ? new Intl.NumberFormat(lang).format(value) : value)));
+      h('div', null, h('dt', null, t(key)), h('dd', null, typeof value === 'number' ? new Intl.NumberFormat(document.documentElement.lang).format(value) : value)));
     text(about, t('net.about', { version: data.version }));
     sync(notices, data.notices, n => n[0], n => n[1], ([component, licence]) => h('li', null, `${component}: ${licence}`));
   }

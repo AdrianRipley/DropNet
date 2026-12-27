@@ -213,10 +213,11 @@ def main():
         licenses = trial.cmd('licenses')
         for component in ('Python/LICENSE.txt', 'OpenSSL/LICENSE.txt', 'pyinstaller-6.22.3/', 'cryptography-51.0.1/'):
             check(component in licenses, f'Missing bundled notices for {component}')
-        for language in ('en', 'it'):
+        for language, wording in (('en', 'as a service'), ('it', 'come servizio'), ('fr', 'comme service'),
+                                  ('es', 'como servicio'), ('de', 'als Dienst'), ('pt', 'como serviço')):
             message = trial.cmd('service', 'install', '--carrier', who='service', code=1, LC_ALL=language)
-            check('pipx' in message and 'come servizio' in message and not (trial.folder / 'service').exists(),
-                  'Service install should refer to pipx in both languages')
+            check('pipx' in message and wording in message and not (trial.folder / 'service').exists(),
+                  'Service install should refer to pipx in the selected language')
         trial.bluetooth(args.expect_no_radio)
         if WINDOWS:
             trial.say('Windows smoke test uses no pseudo-terminal and omits the three-node relay.')

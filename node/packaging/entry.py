@@ -34,8 +34,7 @@ def run(words):
 
     def service(args):
         if args.action == 'install':
-            print('To install DropNet as a service, install it with pipx. / '
-                  'Per installare DropNet come servizio, installalo con pipx.')
+            cli.say('bundle.service')
             return 1
         return original_service(args)
 
@@ -45,8 +44,7 @@ def run(words):
             return cli.main(words)
         except SystemExit as result:
             if result.code == 0:
-                help_text = ('mostra le licenze incluse' if cli.language() == 'it'
-                             else 'show the bundled licence texts')
+                help_text = cli.text('bundle.licenses')
                 print(f'  licenses    {help_text}')
             return result.code
     if words or sys.stdout.isatty() or not cli.has_screen():
@@ -92,7 +90,9 @@ def main():
             if error is not None:
                 print(f'DropNet: {type(error).__name__}', file=sys.stderr)
             try:
-                input('Press Enter to close / Premi Invio per chiudere.')
+                from dropnet_node import cli
+                cli.load_texts(cli.language())
+                input(cli.text('bundle.close'))
             except (EOFError, KeyboardInterrupt):
                 pass
 
