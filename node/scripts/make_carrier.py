@@ -11,15 +11,23 @@ import zipfile
 from pathlib import Path
 
 NODE = Path(__file__).resolve().parents[1]
-MAIN = b"""# SPDX-License-Identifier: GPL-3.0-or-later
+MAIN = """# SPDX-License-Identifier: GPL-3.0-or-later
 import sys
 if sys.version_info < (3, 11):
-    sys.exit("DropNet needs Python 3.11 or newer. Serve Python 3.11 o successivo.")
+    import os
+    import re
+    locale_name = next((os.environ[k] for k in ('LC_ALL', 'LC_MESSAGES', 'LANG') if os.environ.get(k)), '')
+    language = re.split(r'[-_.@]', locale_name.lower(), 1)[0]
+    messages = {'fr': 'DropNet nécessite Python 3.11 ou plus récent.',
+                'es': 'DropNet necesita Python 3.11 o posterior.',
+                'de': 'DropNet benötigt Python 3.11 oder neuer.',
+                'pt': 'O DropNet precisa do Python 3.11 ou posterior.'}
+    sys.exit(messages.get(language, "DropNet needs Python 3.11 or newer. Serve Python 3.11 o successivo."))
 import dropnet_node
 dropnet_node.CARRIER_FILE = __loader__.archive
 from dropnet_node.cli import main
 sys.exit(main(sys.argv[1:] or ['run', '--carrier']))
-"""
+""".encode('utf-8')
 
 
 def libraries(sources, download):

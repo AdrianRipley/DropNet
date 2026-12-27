@@ -3,6 +3,96 @@
   "strings" : {
     "%lld unread messages" : {
       "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld ungelesene Nachricht"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld ungelesene Nachrichten"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld mensaje sin leer"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld mensajes sin leer"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld mensajes sin leer"
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld message non lu"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld messages non lus"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld messages non lus"
+                }
+              }
+            }
+          }
+        },
+        "pt" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld mensagem por ler"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld mensagens por ler"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld mensagens por ler"
+                }
+              }
+            }
+          }
+        },
         "en" : {
           "variations" : {
             "plural" : {
@@ -43,6 +133,30 @@
     },
     "1 day" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Tag"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 día"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 jour"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 dia"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -53,6 +167,30 @@
     },
     "3 days" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3 Tage"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3 días"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3 jours"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3 dias"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -63,6 +201,30 @@
     },
     "7 days" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "7 Tage"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "7 días"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "7 jours"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "7 dias"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -73,6 +235,30 @@
     },
     "A .dropnet file holds the locked messages carried by this device. Move it to another device with a USB stick or in any other way." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine .dropnet-Datei enthält die verschlüsselten Nachrichten, die dieses Gerät mitführt. Übertrage sie mit einem USB-Stick oder auf anderem Weg auf ein anderes Gerät."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un archivo .dropnet contiene los mensajes cifrados que lleva este dispositivo. Pásalo a otro dispositivo con una memoria USB o de otra forma."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un fichier .dropnet contient les messages chiffrés que transporte cet appareil. Transfère-le sur un autre appareil avec une clé USB ou par tout autre moyen."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um ficheiro .dropnet contém as mensagens cifradas que este dispositivo transporta. Passa-o para outro dispositivo com uma pen USB ou de outra forma."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -83,6 +269,30 @@
     },
     "A code received in this way has to be verified: you will compare the safety number with your contact." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einen so erhaltenen Code musst du prüfen. Vergleiche dazu die Sicherheitsnummer mit deinem Kontakt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Debes verificar un código recibido así comparando el número de seguridad con tu contacto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu dois vérifier un code reçu de cette façon en comparant le numéro de sécurité avec ton contact."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tens de verificar um código recebido assim. Compara o número de segurança com o teu contacto."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -93,6 +303,30 @@
     },
     "A different code came with this name. It can be a new installation of your contact, or somebody else." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unter diesem Namen ist ein anderer Code angekommen. Vielleicht hat dein Kontakt die App neu installiert, vielleicht ist es jemand anderes."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ha llegado otro código con este nombre. Puede que tu contacto haya vuelto a instalar la app o que sea otra persona."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un autre code est arrivé sous ce nom. Ton contact a peut-être réinstallé l’app, ou il s’agit de quelqu’un d’autre."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chegou outro código com este nome. O teu contacto pode ter reinstalado a app ou pode ser outra pessoa."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -103,6 +337,30 @@
     },
     "Add" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hinzufügen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añadir"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adicionar"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -113,6 +371,30 @@
     },
     "Add a contact" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontakt hinzufügen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añadir un contacto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter un contact"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adicionar contacto"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -123,6 +405,30 @@
     },
     "Add a contact, then write the first message." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Füge einen Kontakt hinzu und schreibe die erste Nachricht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añade un contacto y escribe el primer mensaje."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajoute un contact, puis écris le premier message."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adiciona um contacto e escreve a primeira mensagem."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -133,6 +439,30 @@
     },
     "Already in your contacts" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bereits in deinen Kontakten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya está en tus contactos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déjà dans tes contacts"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Já está nos teus contactos"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -143,6 +473,30 @@
     },
     "Another contact already has this code." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein anderer Kontakt hat schon diesen Code."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otro contacto ya tiene este código."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un autre contact a déjà ce code."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outro contacto já tem este código."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -154,6 +508,30 @@
     "Another contact has this name. Choose a different one." : {
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein anderer Kontakt hat diesen Namen. Wähle einen anderen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otro contacto tiene este nombre. Elige otro."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un autre contact porte ce nom. Choisis-en un autre."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outro contacto tem este nome. Escolhe outro."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -165,6 +543,30 @@
     "Another file is being read. Try again when it has finished." : {
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine andere Datei wird gerade gelesen. Versuche es danach erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se está leyendo otro archivo. Inténtalo cuando termine."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un autre fichier est en cours de lecture. Réessaie à la fin de la lecture."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Está a ser lido outro ficheiro. Tenta de novo quando a leitura terminar."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -175,6 +577,30 @@
     },
     "Are all 13 groups the same?" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stimmen alle 13 Gruppen überein?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Coinciden los 13 grupos?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les 13 groupes correspondent-ils tous ?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os 13 grupos coincidem todos?"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -186,6 +612,30 @@
     "Asks the devices that carry it to discard it. It may have arrived already." : {
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fordert die Geräte, die sie mitführen, auf, sie zu verwerfen. Die Nachricht kann schon angekommen sein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pide a los dispositivos que lo llevan que lo descarten. Puede que ya haya llegado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demande aux appareils qui le transportent de le supprimer. Il est peut-être déjà arrivé."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pede aos dispositivos que a transportam que a eliminem. Pode já ter chegado."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -196,6 +646,30 @@
     },
     "Best when you are together: open “My code” on the other device." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn ihr zusammen seid, öffne am besten „Mein Code“ auf dem anderen Gerät."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si estáis juntos, lo mejor es abrir «Mi código» en el otro dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si vous êtes ensemble, le mieux est d’ouvrir « Mon code » sur l’autre appareil."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se estão no mesmo sítio, o melhor é abrir «O meu código» no outro dispositivo."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -209,6 +683,30 @@
     },
     "Bluetooth is switched off" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bluetooth ausgeschaltet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bluetooth desactivado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bluetooth désactivé"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bluetooth desligado"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -219,6 +717,30 @@
     },
     "Camera. Point it at the code." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kamera. Richte sie auf den Code."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cámara. Apunta al código."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appareil photo. Vise le code."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Câmara. Aponta-a para o código."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -229,6 +751,30 @@
     },
     "Cancel" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abbrechen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancelar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annuler"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancelar"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -240,6 +786,30 @@
     "Cancel sending" : {
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Versand abbrechen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancelar el envío"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annuler l’envoi"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancelar envio"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -251,6 +821,30 @@
     "Cancel sending?" : {
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Versand abbrechen?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cancelar el envío?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annuler l’envoi ?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancelar o envio?"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -261,6 +855,30 @@
     },
     "Cancelled" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abgebrochen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancelado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annulé"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancelado"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -271,6 +889,30 @@
     },
     "Carried for others" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für andere mitgeführt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mensajes que llevas para otros"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Messages transportés pour les autres"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mensagens transportadas para outras pessoas"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -281,6 +923,30 @@
     },
     "Change the name" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Namen ändern"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiar el nombre"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Renommer"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alterar nome"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -291,6 +957,30 @@
     },
     "Chats" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chats"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chats"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discussions"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conversas"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -301,6 +991,30 @@
     },
     "Choose one from the list, or add a contact." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle einen Chat aus der Liste oder füge einen Kontakt hinzu."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige un chat de la lista o añade un contacto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisis une discussion dans la liste ou ajoute un contact."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escolhe uma conversa da lista ou adiciona um contacto."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -311,6 +1025,30 @@
     },
     "Close" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schließen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cerrar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fermer"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fechar"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -322,6 +1060,30 @@
     "Code changed" : {
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code geändert"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Código cambiado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code modifié"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Código alterado"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -332,6 +1094,30 @@
     },
     "Compare the safety number before writing." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vergleiche vor dem Schreiben die Sicherheitsnummer."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compara el número de seguridad antes de escribir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compare le numéro de sécurité avant d’écrire."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compara o número de segurança antes de escreveres."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -342,6 +1128,30 @@
     },
     "Contact added" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontakt hinzugefügt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contacto añadido"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contact ajouté"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contacto adicionado"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -352,6 +1162,30 @@
     },
     "Contact code" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontaktcode"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Código del contacto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code du contact"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Código do contacto"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -362,6 +1196,30 @@
     },
     "Contact details" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontaktdetails"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datos del contacto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Détails du contact"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Detalhes do contacto"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -372,6 +1230,30 @@
     },
     "Contacts" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontakte"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contactos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contacts"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contactos"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -382,6 +1264,30 @@
     },
     "Copy" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopieren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copiar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copiar"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -392,6 +1298,30 @@
     },
     "Delete" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Löschen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apagar"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -402,6 +1332,30 @@
     },
     "Delete from this device" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Von diesem Gerät löschen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminar de este dispositivo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer de cet appareil"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apagar deste dispositivo"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -412,6 +1366,30 @@
     },
     "Delete this message?" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nachricht löschen?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Eliminar este mensaje?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer ce message ?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apagar esta mensagem?"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -422,6 +1400,30 @@
     },
     "Delivered" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zugestellt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entregado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remis"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entregue"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -433,6 +1435,30 @@
     "Delivery confirmations" : {
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zustellbestätigungen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirmaciones de entrega"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirmations de remise"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirmações de entrega"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -443,6 +1469,30 @@
     },
     "Do not change" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "So lassen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No cambiar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ne rien changer"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manter como está"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -456,6 +1506,30 @@
     },
     "DropNet cannot open its data" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DropNet kann seine Daten nicht öffnen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DropNet no puede abrir sus datos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DropNet ne peut pas ouvrir ses données"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O DropNet não consegue abrir os seus dados"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -466,6 +1540,30 @@
     },
     "DropNet is free software under the GNU General Public License, version 3 or later. It comes without any warranty." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DropNet ist freie Software unter der GNU General Public License, Version 3 oder höher. Es wird ohne jegliche Gewährleistung bereitgestellt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DropNet es software libre bajo la GNU General Public License, versión 3 o posterior. Se distribuye sin garantía alguna."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DropNet est un logiciel libre sous licence GNU General Public License, version 3 ou ultérieure. Il est fourni sans aucune garantie."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O DropNet é software livre ao abrigo da GNU General Public License, versão 3 ou posterior. É distribuído sem qualquer garantia."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -476,6 +1574,30 @@
     },
     "DropNet is taking part" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DropNet nimmt am Netzwerk teil"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DropNet participa en la red"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DropNet participe au réseau"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O DropNet participa na rede"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -486,6 +1608,30 @@
     },
     "DropNet may not use the camera" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DropNet darf die Kamera nicht verwenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DropNet no tiene permiso para usar la cámara"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DropNet n’a pas accès à l’appareil photo"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O DropNet não tem permissão para usar a câmara"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -496,6 +1642,30 @@
     },
     "Encounters in the last hour" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Begegnungen in der letzten Stunde"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encuentros en la última hora"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rencontres dans la dernière heure"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encontros na última hora"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -506,6 +1676,30 @@
     },
     "Erase everything" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alles löschen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrar todo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout effacer"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apagar tudo"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -516,6 +1710,30 @@
     },
     "Erase everything?" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alles löschen?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Borrar todo?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout effacer ?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apagar tudo?"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -526,6 +1744,30 @@
     },
     "Erase everything…" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alles löschen…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrar todo…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout effacer…"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apagar tudo…"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -536,6 +1778,30 @@
     },
     "Expired" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abgelaufen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Caducado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expiré"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expirou"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -547,6 +1813,30 @@
     "Export a file" : {
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datei exportieren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportar un archivo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exporter un fichier"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportar ficheiro"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -557,6 +1847,30 @@
     },
     "File" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datei"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archivo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fichier"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ficheiro"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -567,6 +1881,30 @@
     },
     "Finds others, but cannot be found" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Findet andere Geräte, wird aber selbst nicht gefunden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encuentra otros dispositivos, pero estos no lo encuentran"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Détecte les autres appareils, mais eux ne le détectent pas"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encontra outros dispositivos, mas estes não o encontram"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -577,6 +1915,30 @@
     },
     "From now on you can exchange messages with %@." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du kannst jetzt Nachrichten mit %@ austauschen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya puedes intercambiar mensajes con %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu peux maintenant échanger des messages avec %@."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Já podes trocar mensagens com %@."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -587,6 +1949,30 @@
     },
     "Go on" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weiter"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuer"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuar"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -598,6 +1984,30 @@
     "Import a file" : {
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datei importieren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importar un archivo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importer un fichier"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importar ficheiro"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -609,6 +2019,30 @@
     "Is it the same person?" : {
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ist das dieselbe Person?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Es la misma persona?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Est-ce la même personne ?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "É a mesma pessoa?"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -619,6 +2053,30 @@
     },
     "It is verified: you can write now." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontakt geprüft. Du kannst jetzt schreiben."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contacto verificado. Ya puedes escribir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contact vérifié. Tu peux maintenant écrire."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contacto verificado. Já podes escrever."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -630,6 +2088,30 @@
     "It reached the other person's device. That does not mean it has been read." : {
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Nachricht ist auf dem Gerät der anderen Person angekommen. Das heißt nicht, dass sie gelesen wurde."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ha llegado al dispositivo de la otra persona. Eso no significa que lo haya leído."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le message est arrivé sur l’appareil de l’autre personne. Cela ne veut pas dire qu’elle l’a lu."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chegou ao dispositivo da outra pessoa. Isso não significa que tenha sido lida."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -640,6 +2122,30 @@
     },
     "Keep" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Behalten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conservar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Garder"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manter"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -650,6 +2156,30 @@
     },
     "Keep it" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Behalten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conservar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Garder"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manter"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -660,6 +2190,30 @@
     },
     "Last encounter" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Letzte Begegnung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Último encuentro"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dernière rencontre"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Último encontro"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -670,6 +2224,30 @@
     },
     "Let the other person scan this code with DropNet, or send it to them. It holds no name." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lass die andere Person diesen Code mit DropNet scannen oder schicke ihn ihr. Er enthält keinen Namen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pide a la otra persona que escanee este código con DropNet o envíaselo. No contiene ningún nombre."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demande à l’autre personne de scanner ce code avec DropNet ou envoie-le-lui. Il ne contient aucun nom."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pede à outra pessoa que leia este código com o DropNet ou envia-lho. O código não contém nomes."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -680,6 +2258,30 @@
     },
     "Licences" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lizenzen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Licencias"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Licences"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Licenças"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -690,6 +2292,30 @@
     },
     "Local network" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lokales Netzwerk"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Red local"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réseau local"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rede local"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -700,6 +2326,30 @@
     },
     "Make new keys" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neue Schlüssel erstellen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crear claves nuevas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Créer de nouvelles clés"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Criar novas chaves"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -710,6 +2360,30 @@
     },
     "Make new keys?" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neue Schlüssel erstellen?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Crear claves nuevas?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Créer de nouvelles clés ?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Criar novas chaves?"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -720,6 +2394,30 @@
     },
     "Make new keys…" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neue Schlüssel erstellen…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crear claves nuevas…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Créer de nouvelles clés…"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Criar novas chaves…"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -730,6 +2428,30 @@
     },
     "Message" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nachricht"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mensaje"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Message"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mensagem"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -740,6 +2462,30 @@
     },
     "Message of a kind that this version cannot show" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Version kann Nachrichten dieses Typs nicht anzeigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta versión no puede mostrar este tipo de mensaje"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette version ne peut pas afficher ce type de message"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta versão não consegue mostrar este tipo de mensagem"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -750,6 +2496,30 @@
     },
     "Messages are locked for the key that you verified." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nachrichten werden für den von dir geprüften Schlüssel verschlüsselt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los mensajes se cifran para la clave que has verificado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les messages sont chiffrés pour la clé que tu as vérifiée."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As mensagens são cifradas para a chave que verificaste."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -760,6 +2530,30 @@
     },
     "Messages held back: %lld" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zurückgehaltene Nachrichten: %lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mensajes retenidos: %lld"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Messages retenus : %lld"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mensagens retidas: %lld"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -770,6 +2564,30 @@
     },
     "Messages pass from one nearby device to the next, without Internet, until they meet the person they are for. They may arrive late or not at all." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nachrichten wandern ohne Internet von Gerät zu Gerät in der Nähe, bis sie die Person erreichen, für die sie bestimmt sind. Sie können spät oder gar nicht ankommen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los mensajes pasan de un dispositivo a otro cercano, sin Internet, hasta llegar a su destino. Pueden llegar tarde o no llegar nunca."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les messages passent d’un appareil à un autre à proximité, sans Internet, jusqu’à atteindre leur destinataire. Ils peuvent arriver en retard ou ne jamais arriver."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As mensagens passam de um dispositivo para outro por perto, sem Internet, até chegarem à pessoa a quem se destinam. Podem chegar tarde ou nunca chegar."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -780,6 +2598,30 @@
     },
     "Messages, contacts, carried messages and keys are deleted from this device. This cannot be undone." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nachrichten, Kontakte, mitgeführte Nachrichten und Schlüssel werden von diesem Gerät gelöscht. Das lässt sich nicht rückgängig machen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se borrarán de este dispositivo los mensajes, los contactos, los mensajes que transporta y las claves. No se puede deshacer."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les messages, les contacts, les messages transportés et les clés seront effacés de cet appareil. Cette action est irréversible."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As mensagens, os contactos, as mensagens transportadas e as chaves serão apagados deste dispositivo. Esta ação é irreversível."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -790,6 +2632,30 @@
     },
     "Model, versions, counters and recent events. No names, texts, keys, addresses or places. Nothing is sent unless you share it." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modell, Versionen, Zähler und letzte Ereignisse. Keine Namen, Texte, Schlüssel, Adressen oder Orte. Es wird nur etwas gesendet, wenn du den Bericht teilst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modelo, versiones, contadores y eventos recientes. Sin nombres, textos, claves, direcciones ni lugares. No se envía nada a menos que compartas el informe."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modèle, versions, compteurs et événements récents. Aucun nom, texte, clé, adresse ou lieu. Rien n’est envoyé sans que tu partages le rapport."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modelo, versões, contadores e eventos recentes. Sem nomes, textos, chaves, endereços ou locais. Só é enviado se partilhares o relatório."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -800,6 +2666,30 @@
     },
     "My code" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mein Code"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mi código"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mon code"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O meu código"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -810,6 +2700,30 @@
     },
     "My safety number" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meine Sicherheitsnummer"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mi número de seguridad"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mon numéro de sécurité"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O meu número de segurança"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -820,6 +2734,30 @@
     },
     "Name" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nombre"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nom"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nome"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -830,6 +2768,30 @@
     },
     "Network" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Netzwerk"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Red"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réseau"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rede"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -841,6 +2803,30 @@
     "New: %lld. Already here: %lld. Left out: %lld." : {
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neu: %lld. Schon vorhanden: %lld. Ausgelassen: %lld."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nuevos: %lld. Ya presentes: %lld. Omitidos: %lld."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nouveaux : %lld. Déjà présents : %lld. Écartés : %lld."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Novos: %lld. Já existentes: %lld. Omitidos: %lld."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -851,6 +2837,30 @@
     },
     "No" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nein"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -861,6 +2871,30 @@
     },
     "No camera" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Kamera"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin cámara"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun appareil photo"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sem câmara"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -871,6 +2905,30 @@
     },
     "No contacts yet" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch keine Kontakte"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aún no hay contactos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun contact pour le moment"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ainda sem contactos"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -881,6 +2939,30 @@
     },
     "No conversation selected" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kein Chat ausgewählt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ningún chat seleccionado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune discussion sélectionnée"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhuma conversa selecionada"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -891,6 +2973,30 @@
     },
     "No conversations yet" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch keine Chats"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aún no hay chats"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune discussion pour le moment"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ainda sem conversas"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -901,6 +3007,30 @@
     },
     "No messages" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Nachrichten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin mensajes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun message"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sem mensagens"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -911,6 +3041,30 @@
     },
     "No nearby device has taken it yet." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch kein Gerät in der Nähe hat die Nachricht übernommen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ningún dispositivo cercano lo ha recogido todavía."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun appareil à proximité ne l’a encore pris en charge."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ainda nenhum dispositivo por perto recolheu a mensagem."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -921,6 +3075,30 @@
     },
     "None yet" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bisher keine"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todavía ninguno"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pas encore"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ainda nenhum"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -931,6 +3109,30 @@
     },
     "Not allowed in the settings of the system" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In den Systemeinstellungen nicht erlaubt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No permitido en los ajustes del sistema"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bloqué dans les réglages du système"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sem permissão nas definições do sistema"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -941,6 +3143,30 @@
     },
     "Not available on this device" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf diesem Gerät nicht verfügbar"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No disponible en este dispositivo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indisponible sur cet appareil"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indisponível neste dispositivo"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -951,6 +3177,30 @@
     },
     "Not available yet" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch nicht verfügbar"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aún no disponible"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pas encore disponible"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ainda indisponível"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -961,6 +3211,30 @@
     },
     "Not everything could be erased. DropNet will try again at the next start." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es konnte nicht alles gelöscht werden. DropNet versucht es beim nächsten Start erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido borrar todo. DropNet volverá a intentarlo la próxima vez que se abra."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout n’a pas pu être effacé. DropNet réessaiera au prochain démarrage."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível apagar tudo. O DropNet voltará a tentar no próximo arranque."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -971,6 +3245,30 @@
     },
     "Not now" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jetzt nicht"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ahora no"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pas maintenant"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agora não"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -981,6 +3279,30 @@
     },
     "Not working now, trying again" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Derzeit gestört, neuer Versuch läuft"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No funciona ahora. Reintentando"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En panne, nouvel essai en cours"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De momento não funciona. A tentar de novo"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -991,6 +3313,30 @@
     },
     "Nothing has been deleted. Check that there is free space on this device, then try again." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wurde nichts gelöscht. Prüfe, ob auf diesem Gerät Speicherplatz frei ist, und versuche es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha borrado nada. Comprueba que queda espacio libre en este dispositivo y vuelve a intentarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien n’a été effacé. Vérifie qu’il reste de l’espace libre sur cet appareil, puis réessaie."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada foi apagado. Vê se há espaço livre neste dispositivo e tenta de novo."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1001,6 +3347,30 @@
     },
     "Nothing has been replaced. Unlock the device or start it again, then open DropNet." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wurde nichts ersetzt. Entsperre das Gerät oder starte es neu und öffne dann DropNet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha sustituido nada. Desbloquea el dispositivo o reinícialo y abre DropNet."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien n’a été remplacé. Déverrouille cet appareil ou redémarre-le, puis ouvre DropNet."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada foi substituído. Desbloqueia o dispositivo ou reinicia-o e depois abre o DropNet."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1011,6 +3381,30 @@
     },
     "Nothing has changed." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es hat sich nichts geändert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No ha cambiado nada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien n’a changé."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada mudou."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1021,6 +3415,30 @@
     },
     "Nothing is sent until you have verified this contact." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bis du diesen Kontakt geprüft hast, wird nichts gesendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se envía nada hasta que verifiques este contacto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien n’est envoyé tant que tu n’as pas vérifié ce contact."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada é enviado enquanto não verificares este contacto."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1031,6 +3449,30 @@
     },
     "Now" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jetzt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ahora"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maintenant"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agora"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1041,6 +3483,30 @@
     },
     "OK" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1051,6 +3517,30 @@
     },
     "Off" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aus"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desactivado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Désactivé"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desligado"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1061,6 +3551,30 @@
     },
     "Only while the app is open" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur bei geöffneter App"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo con la app abierta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seulement quand l’app est ouverte"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Só com a app aberta"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1071,6 +3585,30 @@
     },
     "Only you see this name. It never leaves this device." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur du siehst diesen Namen. Er verlässt dieses Gerät nie."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo tú ves este nombre. Nunca sale de este dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu es la seule personne à voir ce nom. Il ne quitte jamais cet appareil."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Só tu vês este nome. Nunca sai deste dispositivo."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1081,6 +3619,30 @@
     },
     "Open Settings" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einstellungen öffnen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir Ajustes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir les réglages"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir Definições"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1091,6 +3653,30 @@
     },
     "Open the contact" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontakt öffnen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir el contacto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir le contact"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir contacto"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1101,6 +3687,30 @@
     },
     "Or paste a code" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oder Code einfügen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O pega un código"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ou colle un code"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ou cola um código"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1111,6 +3721,30 @@
     },
     "Other devices carry it. This does not mean that it has arrived." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Andere Geräte führen die Nachricht mit. Das heißt nicht, dass sie angekommen ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otros dispositivos lo llevan. Eso no significa que haya llegado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "D’autres appareils le transportent. Cela ne veut pas dire qu’il est arrivé."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outros dispositivos transportam a mensagem. Isso não significa que tenha chegado."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1121,6 +3755,30 @@
     },
     "Paste" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einfügen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pegar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coller"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Colar"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1131,6 +3789,30 @@
     },
     "Paste the code instead." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du kannst den Code auch einfügen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "También puedes pegar el código."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu peux aussi coller le code."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Também podes colar o código."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1141,6 +3823,30 @@
     },
     "Point the camera at the code" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Richte die Kamera auf den Code"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apunta la cámara al código"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vise le code avec l’appareil photo"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aponta a câmara para o código"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1151,6 +3857,30 @@
     },
     "QR code of my contact code" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QR-Code meines Kontaktcodes"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Código QR de mi código de contacto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code QR de mon code de contact"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Código QR do meu código de contacto"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1161,6 +3891,30 @@
     },
     "Read it to a contact who received your code in another way." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lies sie einem Kontakt vor, der deinen Code auf anderem Weg erhalten hat."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Léeselo a un contacto que haya recibido tu código de otra forma."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lis-le à un contact qui a reçu ton code par un autre moyen."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lê-o a um contacto que tenha recebido o teu código de outra forma."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1172,6 +3926,30 @@
     "Reading the file" : {
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datei wird gelesen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leyendo el archivo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lecture du fichier"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A ler o ficheiro"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1182,6 +3960,30 @@
     },
     "Remove" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entfernen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remover"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1192,6 +3994,30 @@
     },
     "Remove this contact" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontakt entfernen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitar este contacto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer ce contact"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remover este contacto"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1202,6 +4028,30 @@
     },
     "Remove this contact?" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontakt entfernen?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Quitar este contacto?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer ce contact ?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remover este contacto?"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1212,6 +4062,30 @@
     },
     "Safety number of this contact" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sicherheitsnummer dieses Kontakts"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Número de seguridad de este contacto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Numéro de sécurité de ce contact"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Número de segurança deste contacto"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1223,6 +4097,30 @@
     "Same person, new device" : {
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieselbe Person, neues Gerät"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Misma persona, nuevo dispositivo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Même personne, nouvel appareil"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesma pessoa, novo dispositivo"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1233,6 +4131,30 @@
     },
     "Save" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sichern"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrer"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardar"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1243,6 +4165,30 @@
     },
     "Scan with the camera" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit Kamera scannen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escanear con la cámara"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scanner avec l’appareil photo"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ler com a câmara"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1253,6 +4199,30 @@
     },
     "Send" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Senden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enviar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envoyer"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enviar"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1263,6 +4233,30 @@
     },
     "Share" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teilen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compartir"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partager"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partilhar"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1273,6 +4267,30 @@
     },
     "Show earlier messages" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Frühere Nachrichten anzeigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar mensajes anteriores"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher les messages précédents"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar mensagens anteriores"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1283,6 +4301,30 @@
     },
     "Shows a Live Activity. From iOS 26 it lets DropNet use Bluetooth in the background as on screen. It uses more battery." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeigt eine Live-Aktivität. Ab iOS 26 kann DropNet damit Bluetooth im Hintergrund wie im Vordergrund nutzen. Das verbraucht mehr Akku."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muestra una actividad en directo. A partir de iOS 26 permite que DropNet use Bluetooth en segundo plano igual que en pantalla. Consume más batería."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affiche une activité en direct. À partir d’iOS 26, elle permet à DropNet d’utiliser Bluetooth en arrière-plan comme à l’écran. Cela consomme plus de batterie."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra uma atividade em tempo real. A partir do iOS 26, permite ao DropNet usar Bluetooth em segundo plano como quando está no ecrã. Consome mais bateria."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1294,6 +4336,30 @@
     "Some devices nearby have a different time. If the time of this device is right, change nothing." : {
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einige Geräte in der Nähe zeigen eine andere Uhrzeit. Stimmt die Uhrzeit auf diesem Gerät, ändere nichts."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Algunos dispositivos cercanos tienen otra hora. Si la de este dispositivo es correcta, no cambies nada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Certains appareils à proximité affichent une autre heure. Si l’heure de cet appareil est correcte, ne change rien."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alguns dispositivos por perto têm outra hora. Se a hora deste dispositivo estiver certa, não alteres nada."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1305,6 +4371,30 @@
     "Somebody else" : {
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jemand anderes"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otra persona"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quelqu’un d’autre"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outra pessoa"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1315,6 +4405,30 @@
     },
     "Space left: %lld" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freier Speicher: %lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Espacio libre: %lld"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Espace libre : %lld"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Espaço livre: %lld"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1325,6 +4439,30 @@
     },
     "Space used" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Belegter Speicher"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Espacio usado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Espace utilisé"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Espaço usado"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1335,6 +4473,30 @@
     },
     "Start taking part" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jetzt teilnehmen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empezar a participar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Commencer à participer"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Começar a participar"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1345,6 +4507,30 @@
     },
     "Starting" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird gestartet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Iniciando"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Démarrage"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A iniciar"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1355,6 +4541,30 @@
     },
     "Stay active in the background" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Im Hintergrund aktiv bleiben"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seguir en segundo plano"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rester actif en arrière-plan"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manter a app ativa em segundo plano"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1365,6 +4575,30 @@
     },
     "Take part in the network" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Am Netzwerk teilnehmen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Participar en la red"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Participer au réseau"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Participar na rede"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1375,6 +4609,30 @@
     },
     "Taking part needs Bluetooth and the local network. The camera is only used to scan a contact code. You will be asked when each one is needed." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zur Teilnahme sind Bluetooth und das lokale Netzwerk nötig. Die Kamera dient nur zum Scannen von Kontaktcodes. Die App fragt nach jeder Erlaubnis, sobald sie sie braucht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para participar hacen falta Bluetooth y la red local. La cámara solo se usa para escanear códigos de contacto. La app te pedirá cada permiso cuando lo necesite."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour participer, il faut Bluetooth et le réseau local. L’appareil photo sert uniquement à scanner les codes de contact. L’app te demandera chaque autorisation au moment voulu."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para participar, é preciso usar Bluetooth e a rede local. A câmara serve apenas para ler códigos de contacto. A app pede-te cada permissão quando for necessária."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1385,6 +4643,30 @@
     },
     "Test report" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Testbericht"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Informe de prueba"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rapport de test"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Relatório de teste"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1395,6 +4677,30 @@
     },
     "The code of this contact has changed. Nothing is sent until you verify it again." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Code dieses Kontakts hat sich geändert. Bis du ihn erneut geprüft hast, wird nichts gesendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El código de este contacto ha cambiado. No se envía nada hasta que vuelvas a verificarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le code de ce contact a changé. Rien n’est envoyé tant que tu ne l’as pas vérifié à nouveau."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O código deste contacto mudou. Nada é enviado enquanto não o verificares de novo."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1405,6 +4711,30 @@
     },
     "The code was on the screen of this person, who is here with me" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Code war auf dem Bildschirm der Person, die hier bei mir ist"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El código estaba en la pantalla de esta persona, que está aquí conmigo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le code était sur l’écran de cette personne, qui est ici avec moi"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O código estava no ecrã desta pessoa, que está aqui comigo"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1415,6 +4745,30 @@
     },
     "The contact changed meanwhile. Compare the number shown now." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Kontakt hat sich inzwischen geändert. Vergleiche die jetzt angezeigte Nummer."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El contacto ha cambiado mientras tanto. Compara el número que aparece ahora."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le contact a changé entre-temps. Compare le numéro affiché maintenant."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entretanto, o contacto mudou. Compara o número que aparece agora."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1425,6 +4779,30 @@
     },
     "The contact could not be removed." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Kontakt konnte nicht entfernt werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido quitar el contacto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de retirer le contact."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível remover o contacto."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1435,6 +4813,30 @@
     },
     "The contact could not be saved." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Kontakt konnte nicht gesichert werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido guardar el contacto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d’enregistrer le contact."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível guardar o contacto."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1445,6 +4847,30 @@
     },
     "The conversation is deleted too. Messages still on their way to %@ are cancelled, but some may still arrive." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Chat wird ebenfalls gelöscht. Nachrichten, die noch zu %@ unterwegs sind, werden abgebrochen, können aber trotzdem ankommen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "También se elimina el chat. Se cancelan los mensajes que siguen de camino a %@, pero puede que algunos lleguen de todos modos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La discussion sera aussi supprimée. Les messages en route vers %@ seront annulés, mais certains peuvent quand même arriver."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A conversa também é apagada. As mensagens ainda a caminho de %@ são canceladas, mas algumas podem chegar na mesma."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1455,6 +4881,30 @@
     },
     "The end of the file is damaged." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Dateiende ist beschädigt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El final del archivo está dañado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La fin du fichier est endommagée."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O fim do ficheiro está danificado."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1465,6 +4915,30 @@
     },
     "The file could not be made." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Datei konnte nicht erstellt werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido crear el archivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de créer le fichier."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível criar o ficheiro."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1475,6 +4949,30 @@
     },
     "The file could not be saved." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Datei konnte nicht gesichert werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido guardar el archivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d’enregistrer le fichier."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível guardar o ficheiro."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1486,6 +4984,30 @@
     "The import stopped before the end. To go on, import the same file again." : {
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Import wurde vorzeitig beendet. Importiere dieselbe Datei erneut, um fortzufahren."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La importación se ha detenido antes de terminar. Para continuar, vuelve a importar el mismo archivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’importation s’est arrêtée avant la fin. Pour continuer, importe à nouveau le même fichier."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A importação parou antes do fim. Para continuar, importa novamente o mesmo ficheiro."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1496,6 +5018,30 @@
     },
     "The keys of this device are gone" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Schlüssel dieses Geräts fehlen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya no están las claves de este dispositivo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les clés de cet appareil ont disparu"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As chaves deste dispositivo desapareceram"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1506,6 +5052,30 @@
     },
     "The keys of this device cannot be read now" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Schlüssel dieses Geräts sind derzeit nicht lesbar"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ahora no se pueden leer las claves de este dispositivo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les clés de cet appareil sont illisibles pour le moment"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De momento não é possível ler as chaves deste dispositivo"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1516,6 +5086,30 @@
     },
     "The keys of this device cannot be used now. See Network." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Schlüssel dieses Geräts sind derzeit nicht nutzbar. Siehe Netzwerk."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ahora no se pueden usar las claves de este dispositivo. Consulta Red."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les clés de cet appareil sont inutilisables pour le moment. Consulte la rubrique Réseau."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De momento não é possível usar as chaves deste dispositivo. Consulta a secção Rede."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1526,6 +5120,30 @@
     },
     "The message could not be saved. It has not been sent." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Nachricht konnte nicht gesichert werden. Sie wurde nicht gesendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido guardar el mensaje. No se ha enviado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d’enregistrer le message. Il n’a pas été envoyé."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível guardar a mensagem. Não foi enviada."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1536,6 +5154,30 @@
     },
     "The message is removed only here, not from the device of your contact." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Nachricht wird nur hier gelöscht. Auf dem Gerät deines Kontakts bleibt sie erhalten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El mensaje solo se elimina aquí. Se conserva en el dispositivo de tu contacto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le message sera supprimé uniquement ici. Il restera sur l’appareil de ton contact."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A mensagem só é apagada aqui. Fica no dispositivo do teu contacto."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1546,6 +5188,30 @@
     },
     "The message is too long." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Nachricht ist zu lang."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El mensaje es demasiado largo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le message est trop long."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A mensagem é demasiado longa."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1556,6 +5222,30 @@
     },
     "The message travels for" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Nachricht bleibt unterwegs für"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El mensaje circula durante"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durée de circulation du message"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A mensagem circula durante"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1566,6 +5256,30 @@
     },
     "The name could not be changed." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Name konnte nicht geändert werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido cambiar el nombre."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de changer le nom."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível alterar o nome."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1576,6 +5290,30 @@
     },
     "The numbers are the same" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Nummern stimmen überein"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los números coinciden"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les numéros correspondent"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os números coincidem"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1587,6 +5325,30 @@
     "The time is over without a confirmation. It may have arrived all the same." : {
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Zeit ist ohne Bestätigung abgelaufen. Die Nachricht kann trotzdem angekommen sein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ha pasado el plazo sin confirmación. Puede que el mensaje haya llegado de todos modos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le délai est écoulé sans confirmation. Le message est peut-être quand même arrivé."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O prazo terminou sem confirmação. A mensagem pode ter chegado na mesma."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1597,6 +5359,30 @@
     },
     "Then the contact is verified at once. Otherwise you compare the safety number later." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Damit ist der Kontakt sofort geprüft. Andernfalls vergleichst du die Sicherheitsnummer später."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Así el contacto queda verificado al momento. De lo contrario, compararás el número de seguridad más tarde."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le contact est alors vérifié immédiatement. Sinon, tu compareras le numéro de sécurité plus tard."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assim, o contacto fica logo verificado. Caso contrário, comparas o número de segurança mais tarde."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1607,6 +5393,30 @@
     },
     "There is a new message." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es gibt eine neue Nachricht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay un mensaje nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu as un nouveau message."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Há uma mensagem nova."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1617,6 +5427,30 @@
     },
     "There is nothing to export yet." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch nichts zum Exportieren."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aún no hay nada que exportar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien à exporter pour le moment."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ainda não há nada para exportar."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1627,6 +5461,30 @@
     },
     "They are for you, but their sender is not one of your verified contacts." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sie sind für dich, stammen aber von keinem deiner geprüften Kontakte."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Son para ti, pero quien los envió no está entre tus contactos verificados."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ces messages te sont destinés, mais la personne qui les a envoyés ne figure pas parmi tes contacts vérifiés."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "São para ti, mas quem as enviou não está nos teus contactos verificados."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1637,6 +5495,30 @@
     },
     "This Mac takes part while DropNet is running, also with the window closed, but not while the Mac sleeps." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Mac nimmt teil, solange DropNet läuft, auch bei geschlossenem Fenster. Im Ruhezustand nimmt er nicht teil."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este Mac participa mientras DropNet está en marcha, incluso con la ventana cerrada, pero no cuando el Mac está en reposo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce Mac participe tant que DropNet fonctionne, même si la fenêtre est fermée. Il ne participe pas en veille."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este Mac participa enquanto o DropNet está a funcionar, mesmo com a janela fechada, mas não quando está em repouso."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1647,6 +5529,30 @@
     },
     "This app uses only its own code and the libraries of the system." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese App nutzt nur ihren eigenen Code und die Bibliotheken des Systems."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta app solo usa su propio código y las bibliotecas del sistema."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette app utilise uniquement son propre code et les bibliothèques du système."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta app usa apenas o seu próprio código e as bibliotecas do sistema."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1657,6 +5563,30 @@
     },
     "This code arrived in a way that others could have changed. Compare the safety number before writing." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Code kam auf einem Weg, auf dem andere ihn hätten ändern können. Vergleiche vor dem Schreiben die Sicherheitsnummer."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este código ha llegado por un medio que habría permitido a otras personas modificarlo. Compara el número de seguridad antes de escribir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce code est arrivé par un moyen qui aurait permis à quelqu’un de le modifier. Compare le numéro de sécurité avant d’écrire."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este código chegou por um meio que teria permitido que outras pessoas o alterassem. Compara o número de segurança antes de escreveres."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1667,6 +5597,30 @@
     },
     "This file could not be read." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Datei konnte nicht gelesen werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido leer este archivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de lire ce fichier."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível ler este ficheiro."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1677,6 +5631,30 @@
     },
     "This is a different code" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das ist ein anderer Code"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este código es distinto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce code est différent"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este código é diferente"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1687,6 +5665,30 @@
     },
     "This is a test version that no outside expert has reviewed. Do not use it for emergencies or for secrets." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dies ist eine Testversion, die keine externe Fachperson geprüft hat. Verwende sie weder für Notfälle noch für Geheimnisse."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta es una versión de prueba que no ha pasado ninguna revisión experta externa. No la uses para emergencias ni para secretos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ceci est une version de test qu’aucun spécialiste externe n’a examinée. Ne l’utilise pas pour les urgences ni pour les secrets."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta é uma versão de teste que não foi revista por especialistas externos. Não a uses para emergências nem para segredos."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1697,6 +5699,30 @@
     },
     "This is not a DropNet code." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das ist kein DropNet-Code."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No es un código de DropNet."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce n’est pas un code DropNet."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Isto não é um código do DropNet."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1707,6 +5733,30 @@
     },
     "This is your own code." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das ist dein eigener Code."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este es tu propio código."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "C’est ton propre code."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este é o teu próprio código."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1717,6 +5767,30 @@
     },
     "This link is not a DropNet code." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Link ist kein DropNet-Code."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este enlace no es un código de DropNet."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce lien n’est pas un code DropNet."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta ligação não é um código do DropNet."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1727,6 +5801,30 @@
     },
     "This message can no longer be changed." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Nachricht lässt sich nicht mehr ändern."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este mensaje ya no se puede cambiar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce message ne peut plus être modifié."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Já não é possível alterar esta mensagem."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1737,6 +5835,30 @@
     },
     "This name cannot be used." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Name lässt sich nicht verwenden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se puede usar este nombre."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce nom ne peut pas être utilisé."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não é possível usar este nome."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1747,6 +5869,30 @@
     },
     "To be verified" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prüfung ausstehend"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Por verificar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À vérifier"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Por verificar"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1757,6 +5903,30 @@
     },
     "Too long" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu lang"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demasiado largo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trop long"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demasiado longa"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1767,6 +5937,30 @@
     },
     "Too many of your messages are still travelling. Cancel one or wait." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu viele deiner Nachrichten sind noch unterwegs. Brich eine ab oder warte."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tienes demasiados mensajes en camino. Cancela uno o espera."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trop de tes messages sont encore en route. Annules-en un ou attends."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tens demasiadas mensagens a caminho. Cancela uma ou espera."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1777,6 +5971,30 @@
     },
     "Travelling · taken by %lld" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unterwegs · übernommen von %lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En camino · recogido por %lld"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En route · pris en charge par %lld"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A caminho · recolhida por %lld"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1787,6 +6005,96 @@
     },
     "Travels for %lld days" : {
       "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Unterwegs für %lld Tag"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Unterwegs für %lld Tage"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Circula durante %lld día"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Circula durante %lld días"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Circula durante %lld días"
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Circule pendant %lld jour"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Circule pendant %lld jours"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Circule pendant %lld jours"
+                }
+              }
+            }
+          }
+        },
+        "pt" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Circula durante %lld dia"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Circula durante %lld dias"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Circula durante %lld dias"
+                }
+              }
+            }
+          }
+        },
         "en" : {
           "variations" : {
             "plural" : {
@@ -1827,6 +6135,30 @@
     },
     "Try again" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erneut versuchen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reintentar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réessayer"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tentar de novo"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1838,6 +6170,30 @@
     "Unlock this device, then try again." : {
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entsperre dieses Gerät und versuche es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desbloquea este dispositivo y vuelve a intentarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déverrouille cet appareil, puis réessaie."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desbloqueia este dispositivo e tenta de novo."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1848,6 +6204,30 @@
     },
     "Verified" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geprüft"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verificado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifié"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verificado"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1858,6 +6238,30 @@
     },
     "Verify" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prüfen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verificar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifier"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verificar"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1868,6 +6272,30 @@
     },
     "Version" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Versión"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Versão"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1878,6 +6306,30 @@
     },
     "Waiting" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wartet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En espera"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En attente"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Em espera"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1889,6 +6341,30 @@
     "What was left out had expired or found no space. To go on with it, import the same file again." : {
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ausgelassene Einträge waren abgelaufen oder hatten keinen Platz. Importiere dieselbe Datei erneut, um fortzufahren."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo que se ha omitido había caducado o no tenía espacio. Para continuar, vuelve a importar el mismo archivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les éléments écartés avaient expiré ou manquaient de place. Pour poursuivre l’importation, importe à nouveau le même fichier."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O que ficou de fora tinha expirado ou não tinha espaço. Para continuar, importa novamente o mesmo ficheiro."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1899,6 +6375,30 @@
     },
     "What you write here is locked for your contact and carried by nearby devices." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Was du hier schreibst, wird für deinen Kontakt verschlüsselt und von Geräten in der Nähe mitgeführt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo que escribes aquí se cifra para tu contacto y lo llevan los dispositivos cercanos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce que tu écris ici est chiffré pour ton contact et transporté par les appareils à proximité."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O que escreves aqui é cifrado para o teu contacto e transportado pelos dispositivos por perto."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1910,6 +6410,30 @@
     "When DropNet is not on the screen, an iPhone or iPad takes part less: iOS slows Bluetooth down, stops the local network, and only Apple devices that are looking for it can find it. If you close the app by swiping it away, it stops until you open it again. For a good exchange, keep DropNet open near other people." : {
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ist DropNet nicht auf dem Bildschirm, nimmt ein iPhone oder iPad weniger teil: iOS verlangsamt Bluetooth, stoppt das lokale Netzwerk und nur Apple-Geräte, die danach suchen, können es finden. Wenn du die App durch Wischen schließt, hält sie an, bis du sie wieder öffnest. Lass DropNet für den Austausch in der Nähe anderer Personen geöffnet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando DropNet no está en pantalla, el iPhone o iPad participa menos: iOS ralentiza Bluetooth, detiene la red local y solo pueden encontrarlo los dispositivos Apple que lo estén buscando. Si cierras la app deslizándola, se detiene hasta que vuelvas a abrirla. Para facilitar el intercambio, mantén DropNet abierto cerca de otras personas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quand DropNet n’est pas à l’écran, l’iPhone ou l’iPad participe moins : iOS ralentit Bluetooth, arrête le réseau local et seuls les appareils Apple qui le recherchent peuvent le trouver. Si tu fermes l’app en la balayant, elle s’arrête jusqu’à ce que tu l’ouvres à nouveau. Pour faciliter les échanges, garde DropNet ouvert à proximité d’autres personnes."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando o DropNet não está no ecrã, o iPhone ou iPad participa menos: o iOS abranda o Bluetooth, para a rede local e só os dispositivos Apple que o procuram o conseguem encontrar. Se fechares a app ao deslizá-la para fora do ecrã, fica parada até a voltares a abrir. Para facilitar a troca, mantém o DropNet aberto perto de outras pessoas."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1920,6 +6444,30 @@
     },
     "Working" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In Betrieb"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En funcionamiento"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fonctionne"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A funcionar"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1930,6 +6478,30 @@
     },
     "Write a message" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nachricht schreiben"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escribir un mensaje"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Écrire un message"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escrever mensagem"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1940,6 +6512,30 @@
     },
     "Write something first." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schreibe zuerst etwas."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escribe algo primero."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Écris d’abord quelque chose."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escreve algo primeiro."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1950,6 +6546,30 @@
     },
     "Yes, verify this contact" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ja, Kontakt prüfen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sí, verificar este contacto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oui, vérifier ce contact"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sim, verificar este contacto"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1961,6 +6581,30 @@
     "You already have a contact named %@, with another code. The same person has a new code after changing device or installing DropNet again. Somebody else needs another name." : {
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast schon einen Kontakt namens %@ mit einem anderen Code. Wenn diese Person das Gerät wechselt oder DropNet neu installiert, bekommt sie einen neuen Code. Eine andere Person braucht einen anderen Namen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya tienes un contacto con el nombre %@ y otro código. Si esa persona cambia de dispositivo o reinstala DropNet, recibe un código nuevo. Para otra persona hace falta otro nombre."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu as déjà un contact nommé %@ avec un autre code. Si cette personne change d’appareil ou réinstalle DropNet, elle obtient un nouveau code. Pour quelqu’un d’autre, choisis un autre nom."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Já tens um contacto com o nome %@ e outro código. Se essa pessoa mudar de dispositivo ou reinstalar o DropNet, recebe um código novo. Para outra pessoa, é preciso outro nome."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1971,6 +6615,30 @@
     },
     "You already have a contact with this name and another code. Compare the safety number again before writing." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast schon einen Kontakt mit diesem Namen und einem anderen Code. Vergleiche vor dem Schreiben erneut die Sicherheitsnummer."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya tienes un contacto con este nombre y otro código. Vuelve a comparar el número de seguridad antes de escribir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu as déjà un contact avec ce nom et un autre code. Compare à nouveau le numéro de sécurité avant d’écrire."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Já tens um contacto com este nome e outro código. Compara de novo o número de segurança antes de escreveres."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1981,6 +6649,30 @@
     },
     "You can allow it in the settings of the system, or paste the code instead." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du kannst den Zugriff in den Systemeinstellungen erlauben oder den Code einfügen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puedes dar permiso en los ajustes del sistema o pegar el código."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu peux autoriser l’accès dans les réglages du système ou coller le code."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podes dar permissão nas definições do sistema ou colar o código."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1991,6 +6683,30 @@
     },
     "You can still carry other people's messages. To write and receive, new keys are needed." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du kannst weiterhin Nachrichten für andere mitführen. Zum Schreiben und Empfangen brauchst du neue Schlüssel."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aún puedes llevar mensajes de otras personas. Para escribir y recibir mensajes necesitas claves nuevas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu peux toujours transporter les messages des autres. Pour écrire et recevoir des messages, il te faut de nouvelles clés."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podes continuar a transportar mensagens de outras pessoas. Para escrever e receber mensagens, precisas de novas chaves."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2001,6 +6717,30 @@
     },
     "Your contact finds it in “My code”. Compare it in person or on a call in which you recognise the voice." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Kontakt findet sie unter „Mein Code“. Vergleicht sie persönlich oder bei einem Anruf, bei dem du die Stimme erkennst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu contacto lo encontrará en «Mi código». Compáralo en persona o en una llamada en la que reconozcas su voz."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ton contact le trouvera dans « Mon code ». Compare-le en personne ou lors d’un appel où tu reconnais sa voix."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O teu contacto encontra-o em «O meu código». Compara-o pessoalmente ou numa chamada em que reconheças a voz."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2012,6 +6752,30 @@
     "Your contacts learn that their message has reached your device, not whether you have read it. Without confirmations, copies travel until they expire." : {
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Kontakte erfahren, dass ihre Nachricht auf deinem Gerät angekommen ist. Ob du sie gelesen hast, erfahren sie nicht. Ohne Bestätigungen bleiben Kopien bis zum Ablauf unterwegs."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus contactos saben que su mensaje ha llegado a tu dispositivo, pero no si lo has leído. Sin confirmaciones, las copias circulan hasta que caducan."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tes contacts savent que leur message est arrivé sur ton appareil, sans savoir si tu l’as lu. Sans confirmation, les copies circulent jusqu’à leur expiration."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os teus contactos ficam a saber que a mensagem chegou ao teu dispositivo, mas não se a leste. Sem confirmações, as cópias circulam até expirarem."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2022,6 +6786,30 @@
     },
     "Your contacts will have to scan and verify your new code. Messages locked for the old keys can no longer be opened." : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Kontakte müssen deinen neuen Code scannen und prüfen. Für die alten Schlüssel verschlüsselte Nachrichten lassen sich nicht mehr öffnen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus contactos tendrán que escanear y verificar tu nuevo código. Los mensajes cifrados para las claves antiguas ya no se podrán abrir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tes contacts devront scanner et vérifier ton nouveau code. Les messages chiffrés pour les anciennes clés ne pourront plus être ouverts."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os teus contactos terão de ler e verificar o teu novo código. As mensagens cifradas para as chaves antigas deixarão de poder ser abertas."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2032,6 +6820,30 @@
     },
     "Your messages travelling" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Nachrichten unterwegs"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus mensajes en camino"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tes messages en route"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As tuas mensagens a caminho"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",

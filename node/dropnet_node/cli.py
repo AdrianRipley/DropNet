@@ -61,7 +61,8 @@ def language():
             name = locale.getlocale()[0]
         except (locale.Error, ValueError):
             pass
-    return 'it' if (name or '').lower().startswith('it') else 'en'
+    base = re.split(r'[-_.@]', (name or '').lower(), maxsplit=1)[0]
+    return base if base in ('en', 'it', 'fr', 'es', 'de', 'pt') else 'en'
 
 
 def load_texts(lang):

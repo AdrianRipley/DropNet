@@ -45,7 +45,9 @@ class Markup(unittest.TestCase):
         self.assertIn("else if (refused && screen === 'gate') gate(true)", start)
         self.assertLess(start.index('await refresh()'), start.index("say(t('gate.stillOpen'))"))
         self.assertIn("if (used) notice('gate', 'gate.title', 'gate.used', 'gate.usedWho')", SCRIPT)
-        for lang, other in (('it', 'un altro programma o un\'altra persona'), ('en', 'another program or another person')):
+        for lang, other in (('it', 'un altro programma o un\'altra persona'), ('en', 'another program or another person'),
+                            ('fr', 'un autre programme ou une autre personne'), ('es', 'otro programa u otra persona'),
+                            ('de', 'ein anderes Programm oder eine andere Person'), ('pt', 'outro programa ou outra pessoa')):
             self.assertIn('dropnet open', STRINGS[lang]['gate.used'])
             self.assertIn(other, STRINGS[lang]['gate.usedWho'])
             self.assertIn(STRINGS[lang]['net.lock'], STRINGS[lang]['gate.usedWho'])
@@ -63,7 +65,9 @@ class Markup(unittest.TestCase):
 
     def test_what_stays_out_of_an_import_is_said(self):
         self.assertIn("answer.refused ? t('net.partial', answer) : ''", SCRIPT)
-        for lang, again in (('it', 'importa di nuovo lo stesso file'), ('en', 'import the same file again')):
+        for lang, again in (('it', 'importa di nuovo lo stesso file'), ('en', 'import the same file again'),
+                            ('fr', 'importe à nouveau le même fichier'), ('es', 'vuelve a importar el mismo archivo'),
+                            ('de', 'Importiere dieselbe Datei erneut'), ('pt', 'volta a importar o mesmo ficheiro')):
             self.assertIn('{refused}', STRINGS[lang]['net.partial'])
             self.assertIn(again, STRINGS[lang]['net.partial'])
             self.assertNotIn('{refused}', STRINGS[lang]['net.imported'])
@@ -91,12 +95,20 @@ class Markup(unittest.TestCase):
 
 
 class Words(unittest.TestCase):
-    def test_both_languages_say_the_same_things(self):
-        self.assertEqual(set(STRINGS['it']), set(STRINGS['en']))
-        for key, english in STRINGS['en'].items():
-            italian = STRINGS['it'][key]
-            self.assertTrue(english.strip() and italian.strip(), key)
-            self.assertEqual(sorted(re.findall(r'\{\w+\}', english)), sorted(re.findall(r'\{\w+\}', italian)), key)
+    def test_all_languages_say_the_same_things(self):
+        self.assertEqual(set(STRINGS), {'en', 'it', 'fr', 'es', 'de', 'pt'})
+        for lang, words in STRINGS.items():
+            with self.subTest(lang=lang):
+                self.assertEqual(words.keys(), STRINGS['en'].keys())
+                for key, value in words.items():
+                    self.assertTrue(value.strip(), key)
+                    self.assertEqual(sorted(re.findall(r'\{\w+\}', STRINGS['en'][key])),
+                                     sorted(re.findall(r'\{\w+\}', value)), key)
+
+    def test_every_catalogue_can_be_selected(self):
+        menu = re.search(r'const languages = \{([^}]+)\}', SCRIPT).group(1)
+        self.assertEqual(set(re.findall(r"(\w+): '[^']+'", menu)), set(STRINGS))
+        self.assertIn('...Object.entries(languages)', SCRIPT)
 
     def test_every_answer_and_state_has_words(self):
         wanted = [f'{prefix}.{value.value}' for prefix, values in (
@@ -116,8 +128,9 @@ class Words(unittest.TestCase):
                                         value, re.I), key)
 
     def test_the_limits_of_a_test_version_are_said_at_the_start(self):
-        self.assertIn('emergenze', STRINGS['it']['intro.not'])
-        self.assertIn('emergencies', STRINGS['en']['intro.not'])
+        for lang, word in (('it', 'emergenze'), ('en', 'emergencies'), ('fr', 'urgence'), ('es', 'emergencias'),
+                           ('de', 'Notfälle'), ('pt', 'emergências')):
+            self.assertIn(word, STRINGS[lang]['intro.not'])
 
     def test_the_common_words_of_all_versions(self):
         """The table of docs/ARCHITECTURE.md, section 7."""
@@ -132,16 +145,34 @@ class Words(unittest.TestCase):
                  'contact.key_changed': ('Codice cambiato', 'Code changed'),
                  'chat.cancel': ("Annulla l'invio", 'Cancel sending'),
                  'net.receiptsTitle': ('Conferme di consegna', 'Delivery confirmations'),
-                 'net.import': ('Importa un file', 'Import a file'), 'net.export': ('Esporta un file', 'Export a file'),
-                 'banner.clock': clock, 'chat.cancelText': cancelled}
-        for at, lang in enumerate(('it', 'en')):
-            words = STRINGS[lang]
-            for key, value in names.items():
-                self.assertEqual(value[at], words[key], key)
+                 'net.import': ('Importa un file', 'Import a file'), 'net.export': ('Esporta un file', 'Export a file')}
+        extra = {
+            'fr': ('Discussions', 'À vérifier', 'Code modifié', 'Annuler l’envoi', 'Confirmations de remise',
+                   'Importer un fichier', 'Exporter un fichier', 'Rencontres', 'Cela ne veut pas dire qu’elle l’a lu.'),
+            'es': ('Chats', 'Por verificar', 'Código cambiado', 'Cancelar el envío', 'Confirmaciones de entrega',
+                   'Importar un archivo', 'Exportar un archivo', 'Encuentros', 'Eso no significa que lo haya leído.'),
+            'de': ('Chats', 'Prüfung ausstehend', 'Code geändert', 'Versand abbrechen', 'Zustellbestätigungen',
+                   'Datei importieren', 'Datei exportieren', 'Begegnungen', 'Das heißt nicht, dass sie gelesen wurde.'),
+            'pt': ('Conversas', 'Por verificar', 'Código alterado', 'Cancelar envio', 'Confirmações de entrega',
+                   'Importar ficheiro', 'Exportar ficheiro', 'Encontros', 'Isso não significa que tenha sido lida.'),
+        }
+        for lang, words in STRINGS.items():
+            if lang in extra:
+                terms = extra[lang]
+                for key, expected in zip(names, terms[:7], strict=True):
+                    self.assertEqual(expected, words[key], (lang, key))
+                encounter, meaning = terms[7:]
+            else:
+                at = ('it', 'en').index(lang)
+                for key, value in names.items():
+                    self.assertEqual(value[at], words[key], key)
+                self.assertEqual(clock[at], words['banner.clock'])
+                self.assertEqual(cancelled[at], words['chat.cancelText'])
+                encounter, meaning = ('Incontri', 'Encounters')[at], delivered[at]
             legend = words['chat.legend'].lower()
-            self.assertIn(delivered[at].lower(), legend)
-            self.assertIn(cancelled[at].lower(), legend)
-            self.assertIn(('Incontri', 'Encounters')[at], words['net.encounters'])
+            self.assertIn(meaning.lower(), legend)
+            self.assertIn(words['chat.cancelText'].lower(), legend)
+            self.assertIn(encounter, words['net.encounters'])
             # Delivered never means opened, and the clock warning never blames this computer.
             for key in ('chat.legend', 'net.receiptsText', 'state.delivered'):
                 self.assertIsNone(re.search(r'apert|opened', words[key]), key)

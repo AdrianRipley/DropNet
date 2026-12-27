@@ -11,7 +11,7 @@ One SwiftUI app for iOS and iPadOS 17 or later and macOS 14 or later.
 | `App/Sources/Main`, `App/Sources/Screens` | start and screens |
 | `App/Sources/Test` | a node with invented content, only in debug builds |
 | `App/LiveActivity` | a separate step, see below |
-| `App/Resources` | texts in English and Italian, icon, privacy manifest |
+| `App/Resources` | texts in six languages, icon, privacy manifest |
 | `App/UITests` | opens every screen and keeps pictures |
 
 **State: test version.** The app was written on a computer without Xcode. GitHub's Macs, Intel and Apple silicon, build it

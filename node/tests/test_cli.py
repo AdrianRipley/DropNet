@@ -557,27 +557,37 @@ class SmallThingsTest(Case):
 
 
 class TextsTest(unittest.TestCase):
-    def test_both_languages_say_the_same_things(self):
+    def test_all_languages_say_the_same_things(self):
         texts = json.loads((cli.HERE / 'cli_strings.json').read_text('utf-8'))
         page = json.loads((cli.HERE / 'web/static/strings.json').read_text('utf-8'))
 
         def fields(value):
             return sorted(name for _, name, _, _ in string.Formatter().parse(value) if name)
-        self.assertEqual({k: fields(v) for k, v in texts['it'].items()}, {k: fields(v) for k, v in texts['en'].items()})
-        self.assertFalse(texts['it'].keys() & page['it'].keys())
+        self.assertEqual(set(texts), {'en', 'it', 'fr', 'es', 'de', 'pt'})
+        for lang, words in texts.items():
+            with self.subTest(lang=lang):
+                self.assertEqual({k: fields(v) for k, v in words.items()},
+                                 {k: fields(v) for k, v in texts['en'].items()})
+                self.assertTrue(all(v.strip() for v in words.values()))
+                self.assertFalse(words.keys() & page[lang].keys())
+                self.assertIn(words['erase.word'], words['erase.ask'])
+                self.assertIn(words['add.yes'].upper(), words['add.ask'].upper())
+                self.assertIn('[' + words['ask.yes'], words['service.ask'].lower())
         source = (cli.HERE / 'cli.py').read_text('utf-8')
         for key in re.findall(r"""(?<!\.)(?<!_)\b(?:text|say|ask|Stop)\('([\w.]+)'[,)]""", source):
             self.assertTrue(key in texts['it'] or key in page['it'], key)
 
     def test_every_outcome_has_its_words(self):
-        for lang in ('it', 'en'):
+        for lang in ('en', 'it', 'fr', 'es', 'de', 'pt'):
             cli.load_texts(lang)
             for group, kind in (('add', AddResult), ('send', SendResult), ('contact', ContactState), ('state', MessageState)):
                 words = [cli.text(f'{group}.{value.value}', n=2) for value in kind if value is not MessageState.RECEIVED]
                 self.assertEqual(len(words), len({*words}))
 
     def test_language_of_the_system(self):
-        for names, expected in (({'LANG': 'it_IT.UTF-8'}, 'it'), ({'LANG': 'de_DE.UTF-8'}, 'en'),
+        for names, expected in (({'LANG': 'it_IT.UTF-8'}, 'it'), ({'LANG': 'de_DE.UTF-8'}, 'de'),
+                                ({'LANG': 'fr_CA'}, 'fr'), ({'LANG': 'es-ES'}, 'es'),
+                                ({'LANG': 'pt_PT.UTF-8'}, 'pt'), ({'LANG': 'nl_NL'}, 'en'),
                                 ({'LC_ALL': 'en_GB', 'LANG': 'it_IT'}, 'en'), ({'LC_ALL': '', 'LANG': 'it'}, 'it'),
                                 ({'LC_MESSAGES': 'it_CH', 'LANG': 'C'}, 'it')):
             with mock.patch.dict(os.environ, names, clear=True):

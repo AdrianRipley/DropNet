@@ -19,7 +19,8 @@ it has been checked on a computer, on emulators and, for Android and the compute
 - **Local network** link next to Bluetooth, on Apple devices and computers.
 - Delivery receipts that reach the sender, message states, lifetimes of 1, 3 or 7 days.
 - Identities and verified contacts, contact codes scanned with the camera or pasted, safety numbers.
-- Texts in Italian and English; a test report that the user shares by choice.
+- Texts in English, Italian, French, Spanish, German and European Portuguese (machine-written translations,
+  not yet checked by native speakers); a test report that the user shares by choice.
 - [Shared test vectors](protocol/vectors/README.md), [nodes of different languages against each
   other](protocol/interop/README.md) and [a virtual Bluetooth bench](testbed/README.md).
 - [User guide](docs/GUIDE.md).
