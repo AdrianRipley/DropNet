@@ -78,7 +78,14 @@ final class ScreensTest: XCTestCase {
 
     /// For questions of the system, whose buttons have no identifier.
     private func button(_ label: String) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label == %@ OR title == %@", label, label)).firstMatch
+        let same = NSPredicate(format: "label == %@ OR title == %@", label, label)
+        #if os(iOS)
+        return app.buttons.matching(same).firstMatch
+        #else
+        // Not the copy that a Mac puts on the Touch Bar, which cannot be clicked.
+        let inWindow = app.windows.buttons.matching(same).firstMatch
+        return inWindow.waitForExistence(timeout: 5) ? inWindow : app.dialogs.buttons.matching(same).firstMatch
+        #endif
     }
 
     /// The Mac gives the words of a button as its title and those of a text as its value, not as its label.
@@ -194,11 +201,13 @@ final class ScreensTest: XCTestCase {
     private func find(_ id: String) -> XCUIElement {
         let element = any(id)
         if element.waitForExistence(timeout: 5), element.isHittable { return element }
-        for _ in 0..<12 {
+        for step in 0..<36 {
             #if os(iOS)
+            if step == 12 { break }
             app.swipeUp(velocity: .slow)
             #else
-            app.windows.firstMatch.scroll(byDeltaX: 0, deltaY: -200)
+            // Which sign goes down depends on how the Mac is set: try one way, then the other.
+            app.windows.firstMatch.scroll(byDeltaX: 0, deltaY: step < 12 ? -200 : 200)
             #endif
             if element.exists, element.isHittable { return element }
         }
