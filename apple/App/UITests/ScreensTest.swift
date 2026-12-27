@@ -33,7 +33,7 @@ final class ScreensTest: XCTestCase {
     #endif
 
     func testFirstStart() throws {
-        start("it", ["-first-start"])
+        start("it", ["-first-start", "YES"])
         XCTAssertTrue(app.buttons["start"].waitForExistence(timeout: 20))
         picture("first-it")
         press(find("notNow"))
@@ -51,7 +51,7 @@ final class ScreensTest: XCTestCase {
         press(button("Verifica"))
         let number = any("safetyNumber")
         XCTAssertTrue(number.waitForExistence(timeout: 10))
-        XCTAssertTrue(number.label.contains("ZRKG"), number.label)
+        XCTAssertTrue(words(number).contains("ZRKG"), words(number))
         press(find("verify"))
         press(button("Sì, verifica questo contatto"))
         XCTAssertTrue(any("verify").waitForNonExistence(timeout: 10))
@@ -61,8 +61,7 @@ final class ScreensTest: XCTestCase {
         press(message)
         message.typeText("Ciao")
         press(app.buttons["send"])
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Ciao'"))
-            .firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(showing("Ciao").waitForExistence(timeout: 10))
         picture("first-message")
     }
 
@@ -78,7 +77,29 @@ final class ScreensTest: XCTestCase {
     }
 
     /// For questions of the system, whose buttons have no identifier.
-    private func button(_ label: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch }
+    private func button(_ label: String) -> XCUIElement {
+        let same = NSPredicate(format: "label == %@ OR title == %@", label, label)
+        #if os(iOS)
+        return app.buttons.matching(same).firstMatch
+        #else
+        // Not the copy that a Mac puts on the Touch Bar, which cannot be clicked.
+        let inWindow = app.windows.buttons.matching(same).firstMatch
+        return inWindow.waitForExistence(timeout: 5) ? inWindow : app.dialogs.buttons.matching(same).firstMatch
+        #endif
+    }
+
+    /// The Mac gives the words of a button as its title and those of a text as its value, not as its label.
+    private func words(_ element: XCUIElement) -> String {
+        [element.label, element.title, element.value as? String ?? ""].joined(separator: " ")
+    }
+
+    private func showing(_ text: String) -> XCUIElement {
+        #if os(iOS)
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+        #else
+        app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch
+        #endif
+    }
 
     private func everyScreen(_ language: String, name: String? = nil, _ more: [String] = []) throws {
         let name = name ?? language
@@ -87,14 +108,18 @@ final class ScreensTest: XCTestCase {
         XCTAssertTrue(any("chat1").waitForExistence(timeout: 20))
         picture("\(name)-1-chats")
         press(any("chat1"))
-        let message = field("message")
+        var message = field("message")
+        // The first tap on a simulator that has just started can be lost.
+        if !message.exists {
+            press(any("chat1"))
+            message = field("message")
+        }
         XCTAssertTrue(message.waitForExistence(timeout: 10))
         picture("\(name)-2-conversation")
         press(message)
         message.typeText("On my way")
         press(app.buttons["send"])
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'On my way'"))
-            .firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(showing("On my way").waitForExistence(timeout: 10))
         picture("\(name)-3-sent")
 
         // Nothing can be written to a contact who is not verified.
@@ -107,7 +132,8 @@ final class ScreensTest: XCTestCase {
         go(to: "contacts", tab: 1)
         let myCodeLabels = ["en": "My code", "it": "Il mio codice", "fr": "Mon code", "es": "Mi código",
                             "de": "Mein Code", "pt": "O meu código"]
-        XCTAssertEqual(find("myCode").label, try XCTUnwrap(myCodeLabels[language]))
+        let myCode = find("myCode")
+        XCTAssertTrue(words(myCode).contains(try XCTUnwrap(myCodeLabels[language])), words(myCode))
         picture("\(name)-5-contacts")
         press(find("myCode"))
         XCTAssertTrue(any("safetyNumber").waitForExistence(timeout: 10))
@@ -146,7 +172,14 @@ final class ScreensTest: XCTestCase {
     private func start(_ language: String, _ more: [String]) {
         app = XCUIApplication()
         let locales = ["en": "en_GB", "it": "it_IT", "fr": "fr_FR", "es": "es_ES", "de": "de_DE", "pt": "pt_PT"]
-        app.launchArguments = ["-invented-node", "-AppleLanguages", "(\(language))", "-AppleLocale", locales[language] ?? language] + more
+        // Every argument has a value: macOS reads them in pairs, takes one left alone for a file to open, and then does
+        // not open the usual window.
+        app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", locales[language] ?? language,
+                               "-invented-node", "YES"] + more
+        #if os(macOS)
+        // A window closed at the end of one test is not remembered in the next one.
+        app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
+        #endif
         #if os(iOS)
         XCUIDevice.shared.orientation = UIDevice.current.userInterfaceIdiom == .pad ? .landscapeLeft : .portrait
         #endif
@@ -168,11 +201,17 @@ final class ScreensTest: XCTestCase {
     private func find(_ id: String) -> XCUIElement {
         let element = any(id)
         if element.waitForExistence(timeout: 5), element.isHittable { return element }
-        for _ in 0..<12 {
+        for step in 0..<36 {
             #if os(iOS)
+            if step == 12 { break }
             app.swipeUp(velocity: .slow)
             #else
-            app.windows.firstMatch.scroll(byDeltaX: 0, deltaY: -200)
+            // Which sign goes down depends on how the Mac is set: try one way, then the other.
+            // The pointer has to be over the list, which is the last one in the window.
+            let lists = app.windows.firstMatch.scrollViews
+            let list = lists.element(boundBy: max(lists.count - 1, 0))
+            list.hover()
+            list.scroll(byDeltaX: 0, deltaY: step < 12 ? -200 : 200)
             #endif
             if element.exists, element.isHittable { return element }
         }
@@ -190,7 +229,10 @@ final class ScreensTest: XCTestCase {
     }
 
     private func go(to place: String, tab: Int) {
-        press(app.tabBars.firstMatch.exists ? app.tabBars.buttons.element(boundBy: tab) : any(place))
+        if app.tabBars.firstMatch.exists { return press(app.tabBars.buttons.element(boundBy: tab)) }
+        // In a sidebar the icon of a row has the same identifier as its text and cannot be touched on iPad.
+        let text = app.staticTexts.matching(identifier: place).firstMatch
+        press(text.waitForExistence(timeout: 5) ? text : any(place))
     }
 
     /// With a sidebar the conversations have no button to go back.
