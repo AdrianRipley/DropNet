@@ -207,7 +207,11 @@ final class ScreensTest: XCTestCase {
             app.swipeUp(velocity: .slow)
             #else
             // Which sign goes down depends on how the Mac is set: try one way, then the other.
-            app.windows.firstMatch.scroll(byDeltaX: 0, deltaY: step < 12 ? -200 : 200)
+            // The pointer has to be over the list, which is the last one in the window.
+            let lists = app.windows.firstMatch.scrollViews
+            let list = lists.element(boundBy: max(lists.count - 1, 0))
+            list.hover()
+            list.scroll(byDeltaX: 0, deltaY: step < 12 ? -200 : 200)
             #endif
             if element.exists, element.isHittable { return element }
         }
