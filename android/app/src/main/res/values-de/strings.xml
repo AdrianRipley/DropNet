@@ -68,7 +68,7 @@
     <string name="begin_3">Schreibt euch mit geöffnetem DropNet auf beiden Handys. Es kann ein paar Minuten dauern.</string>
     <string name="empty_no_chats_title">Noch keine Nachrichten</string>
     <string name="empty_no_chats_text">Schreib einem Kontakt. Die Nachricht geht los, sobald ein anderes Handy mit DropNet in die Nähe kommt.</string>
-    <string name="preview_mine">Du: %1$s · %2$s</string>
+    <string name="preview_mine">Du: %1$s</string>
     <plurals name="unread">
         <item quantity="one">%d ungelesene Nachricht</item>
         <item quantity="other">%d ungelesene Nachrichten</item>
@@ -315,4 +315,5 @@
     <string name="licence_bouncy_detail">Verschlüsselung und Signaturen</string>
     <string name="licence_zxing_detail">QR-Codes · Apache-Lizenz 2.0</string>
     <string name="licence_kotlin_detail">Programmiersprache · Apache-Lizenz 2.0</string>
+    <string name="licence_font_detail">Schrift · SIL Open Font License 1.1</string>
 </resources>

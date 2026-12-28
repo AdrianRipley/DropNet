@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- What is read. Android 8 knows only the regular weight. -->
+<font-family xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools"
+    tools:targetApi="28">
+    <font android:font="@font/rethink_sans" android:fontStyle="normal" android:fontWeight="400"
+        android:fontVariationSettings="'wght' 480" />
+    <font android:font="@font/rethink_sans" android:fontStyle="normal" android:fontWeight="700"
+        android:fontVariationSettings="'wght' 645" />
+</font-family>

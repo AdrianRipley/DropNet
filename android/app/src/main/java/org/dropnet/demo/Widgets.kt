@@ -4,10 +4,17 @@ package org.dropnet.demo
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.os.Build
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.TextPaint
+import android.text.style.MetricAffectingSpan
 import android.text.style.RelativeSizeSpan
+import android.text.style.ReplacementSpan
 import android.text.style.TextAppearanceSpan
 import android.util.AttributeSet
 import android.view.Gravity
@@ -25,6 +32,7 @@ import android.widget.Space
 import android.widget.Switch
 import android.widget.TextView
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 fun Context.dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
 
@@ -121,12 +129,61 @@ fun stacked(bar: Bar, body: View, footer: View? = null): View = LinearLayout(bar
     footer?.let { addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }
 }
 
+/** Words in another typeface, also before Android 9. */
+private class Face(private val face: Typeface) : MetricAffectingSpan() {
+    override fun updateMeasureState(paint: TextPaint) { paint.typeface = face }
+    override fun updateDrawState(paint: TextPaint) { paint.typeface = face }
+}
+
+/** A sign as tall as a line of a state, in the colour of the words and growing with them. */
+private class SignSpan(private val sign: Drawable) : ReplacementSpan() {
+    private fun size(paint: Paint) = (paint.textSize * 18 / 14).roundToInt()
+
+    override fun getSize(paint: Paint, text: CharSequence?, start: Int, end: Int, metrics: Paint.FontMetricsInt?): Int {
+        val size = size(paint)
+        if (metrics != null) {
+            paint.getFontMetricsInt(metrics)
+            val more = max(0, size - (metrics.descent - metrics.ascent) + 1) / 2
+            metrics.ascent -= more
+            metrics.descent += more
+            metrics.top = minOf(metrics.top, metrics.ascent)
+            metrics.bottom = max(metrics.bottom, metrics.descent)
+        }
+        return size
+    }
+
+    override fun draw(canvas: Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
+        val size = size(paint)
+        val metrics = paint.fontMetrics
+        canvas.save()
+        canvas.translate(x, y + (metrics.ascent + metrics.descent - size) / 2)
+        sign.setBounds(0, 0, size, size)
+        sign.setTint(paint.color)
+        sign.draw(canvas)
+        canvas.restore()
+    }
+}
+
+/** What became of a message or how sure a contact is: a sign and its words, never apart; before them, if any, the time. */
+fun Context.state(sign: Int, words: CharSequence, time: CharSequence? = null): CharSequence = SpannableStringBuilder().apply {
+    if (time != null) {
+        append(time).append("\u00A0· ")
+        setSpan(RelativeSizeSpan(13f / 14), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        setSpan(TextAppearanceSpan(null, 0, 0, getColorStateList(R.color.row_detail), null), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        setSpan(Face(resources.getFont(R.font.figures)), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+    val start = length
+    append("\u00A0\u00A0").append(words) // Spaces that do not let a line end between the sign and its words.
+    setSpan(SignSpan(getDrawable(sign)!!.mutate()), start, start + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+}
+
 /** A title and, below, what it means: one view, so that a screen reader says both together. */
 fun Context.titled(title: CharSequence, detail: CharSequence?): CharSequence =
     if (detail.isNullOrEmpty()) title else SpannableStringBuilder(title).append('\n').apply {
         val start = length
+        setSpan(Face(resources.getFont(R.font.title)), 0, start, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         append(detail)
-        setSpan(RelativeSizeSpan(0.875f), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        setSpan(RelativeSizeSpan(15f / 17), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         val ink = TextAppearanceSpan(null, 0, 0, getColorStateList(R.color.row_detail), null)
         setSpan(ink, start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }

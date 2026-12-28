@@ -15,7 +15,7 @@ import org.dropnet.core.SendResult
 /** Turns values of the node into words. The states of a message are those of docs/ARCHITECTURE.md, section 4. */
 object Words {
     fun state(context: Context, message: ChatMessage): String = when (message.state) {
-        MessageState.RECEIVED -> ""
+        MessageState.RECEIVED -> context.getString(R.string.state_received)
         MessageState.WAITING -> context.getString(R.string.state_waiting)
         MessageState.TRAVELLING -> context.getString(R.string.state_travelling_by, message.takenBy)
         MessageState.DELIVERED -> context.getString(R.string.state_delivered)
@@ -30,6 +30,15 @@ object Words {
         MessageState.DELIVERED -> R.string.state_delivered
         MessageState.EXPIRED -> R.string.state_expired
         MessageState.CANCELLED -> R.string.state_cancelled
+    }
+
+    fun stateSign(state: MessageState): Int = when (state) {
+        MessageState.RECEIVED -> R.drawable.state_received
+        MessageState.WAITING -> R.drawable.state_waiting
+        MessageState.TRAVELLING -> R.drawable.state_travelling
+        MessageState.DELIVERED -> R.drawable.state_delivered
+        MessageState.EXPIRED -> R.drawable.state_expired
+        MessageState.CANCELLED -> R.drawable.state_cancelled
     }
 
     fun stateMeaning(state: MessageState): Int = when (state) {

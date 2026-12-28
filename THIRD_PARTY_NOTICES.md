@@ -14,11 +14,13 @@ the files of that tag. Do not strip notices when redistributing third-party file
 
 Copied into the APK, with their licence texts in `android/app/src/main/assets/`:
 
-| Library | Licence | Used for |
+| Component | Licence | Used for |
 | --- | --- | --- |
 | Bouncy Castle `org.bouncycastle:bcprov-jdk18on` 1.87 | Bouncy Castle Licence (MIT style) | HPKE, Ed25519, hashes |
 | ZXing `com.google.zxing:core` 3.5.4 | Apache-2.0 | writing and reading QR codes |
 | Kotlin standard library 2.2.10 with `org.jetbrains:annotations` 13.0 | Apache-2.0 | language runtime |
+| Rethink Sans 1.001, variable font | SIL OFL 1.1 | what is read, titles and buttons |
+| Spline Sans Mono 1.004, variable font | SIL OFL 1.1 | times, states and the safety number |
 
 Used only to build and test: Android SDK and Android Gradle plugin, obtained from Google under their own
 licences; Kotlin compiler (Apache-2.0); JUnit 4 (EPL-1.0) with Hamcrest (BSD-3-Clause); `org.xerial:sqlite-jdbc`

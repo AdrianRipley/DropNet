@@ -28,6 +28,7 @@ import org.dropnet.core.ContactState
 import org.dropnet.core.PublicIdentity
 
 private fun ScreenActivity.nameField(name: String) = EditText(this).apply {
+    setTextAppearance(R.style.Words)
     id = R.id.name_field
     setText(name)
     setHint(R.string.name_hint)
@@ -90,7 +91,7 @@ class ContactScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
                 setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12))
                 visibility = View.GONE
             }
-            state = words("", above = 12)
+            state = words("", R.style.Words_State, 12)
             showMine = button(R.string.my_code_show, icon = R.drawable.ic_qr, above = 16) { ui.open(Place.MY_CODE) }
             write = button(R.string.message_write, icon = R.drawable.ic_edit, above = 16) { ui.showChat(who) }
             showMineLater = row(R.drawable.ic_qr, R.string.my_code_show, R.string.my_code_show_why) { ui.open(Place.MY_CODE) }
@@ -128,8 +129,9 @@ class ContactScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
             note.text = Words.added(ui, AddResult.valueOf(it), person)
             View.VISIBLE
         } ?: View.GONE
-        state.setText(Words.contactState(person.state))
-        state.sign(Words.contactSign(person.state), if (person.state == ContactState.KEY_CHANGED) R.color.danger else R.color.accent)
+        state.text = ui.state(Words.contactSign(person.state), text(Words.contactState(person.state)))
+        state.contentDescription = text(Words.contactState(person.state))
+        state.setTextColor(ui.getColorStateList(if (person.state == ContactState.KEY_CHANGED) R.color.danger else R.color.accent))
         write.visibility = if (verified) View.VISIBLE else View.GONE
         explanation.text = text(when (person.state) {
             ContactState.VERIFIED -> R.string.number_verified

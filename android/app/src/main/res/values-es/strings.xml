@@ -70,7 +70,7 @@
     <string name="begin_3">Escribíos con DropNet abierto en ambos teléfonos. Puede tardar unos minutos.</string>
     <string name="empty_no_chats_title">Aún no hay mensajes</string>
     <string name="empty_no_chats_text">Escribe a un contacto. El mensaje saldrá en cuanto se acerque otro teléfono con DropNet.</string>
-    <string name="preview_mine">Tú: %1$s · %2$s</string>
+    <string name="preview_mine">Tú: %1$s</string>
     <plurals name="unread">
         <item quantity="one">%d mensaje sin leer</item>
         <item quantity="other">%d mensajes sin leer</item>
@@ -327,4 +327,5 @@
     <string name="licence_bouncy_detail">Cifrado y firmas</string>
     <string name="licence_zxing_detail">Códigos QR · licencia Apache 2.0</string>
     <string name="licence_kotlin_detail">Lenguaje de programación · licencia Apache 2.0</string>
+    <string name="licence_font_detail">Tipo de letra · licencia SIL Open Font 1.1</string>
 </resources>
