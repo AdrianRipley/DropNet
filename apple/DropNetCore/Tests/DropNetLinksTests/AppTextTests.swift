@@ -66,18 +66,30 @@ final class AppTextTests: XCTestCase {
         return found
     }
 
+    /// The names of the app's own colours and drawings, and of its typefaces.
+    private func assets() throws -> Set<String> {
+        var names: Set = ["RethinkSans-Regular", "Rethink Sans", "SplineSansMono-Regular", "Spline Sans Mono"]
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: apple.appending(path: "App"), includingPropertiesForKeys: nil))
+        for case let file as URL in files where ["colorset", "imageset"].contains(file.pathExtension) {
+            names.insert(file.deletingPathExtension().lastPathComponent)
+        }
+        return names
+    }
+
     private func plain(_ key: String) -> String {
         key.replacingOccurrences(of: "%lld", with: "%").replacingOccurrences(of: "%@", with: "%")
     }
 
     func testEveryTextOfTheAppIsTranslated() throws {
         let keys = Set(try catalog("Localizable").strings.keys.map(plain))
+        let named = try assets()
         var used: Set<String> = []
         for (before, text) in try sources().flatMap(literals) {
             if keys.contains(text) { used.insert(text); continue }
+            if named.contains(text) { continue }
             // The rest is not shown, or shown as it is.
             let words = text.first.map { $0.isUppercase || $0.isNumber } == true || text.contains { $0.isLetter } && text.contains(" ")
-            let technical = text.hasPrefix("macOS %") || ["verbatim: ", "header = [", "Self.system, ", "log.add(", "reason: ", "forResource: ", "correctionLevel = ",
+            let technical = ["verbatim: ", "log.add(", "reason: ", "forResource: ", "= read(", "correctionLevel = ",
                              ".lastPathComponent == ", "appending(path: ", "?? "].contains { before.hasSuffix($0) }
             XCTAssertTrue(!words || technical, "not in the catalog: \(before)\"\(text)\"")
         }
@@ -144,7 +156,7 @@ final class AppTextTests: XCTestCase {
         XCTAssertEqual(symbols(#"folder.appendingPathComponent("identity.txt"); Label("Off", systemImage: "circle"); return "lock.slash""#),
                        ["circle", "lock.slash"])
         let found = try sources().map(symbols).reduce(into: Set()) { $0.formUnion($1) }
-        XCTAssertTrue(found.isSuperset(of: ["checkmark.circle", "arrow.triangle.branch", "exclamationmark.shield", "person.2"]))
+        XCTAssertTrue(found.isSuperset(of: ["checkmark.circle", "point.3.connected.trianglepath.dotted", "exclamationmark.shield", "person.2"]))
         for name in found { XCTAssertFalse([".txt", ".sqlite", ".swift"].contains { name.hasSuffix($0) }, name) }
     }
 

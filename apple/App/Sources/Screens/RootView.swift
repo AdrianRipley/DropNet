@@ -10,8 +10,11 @@ struct RootView: View {
 
     var body: some View {
         content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color("RainCanvas").ignoresSafeArea())
             .sheet(item: $router.adding) { AddContactView(start: $0) }
             .alert("This link is not a DropNet code.", isPresented: $router.badLink) { Button("OK") {} }
+            .tint(Color("RainLink"))
     }
 
     @ViewBuilder private var content: some View {
@@ -19,11 +22,11 @@ struct RootView: View {
         case .starting: ProgressView().accessibilityLabel("Starting")
         case .locked:
             ContentUnavailableView {
-                Label("Not available yet", systemImage: "lock")
+                Label("Not available yet", systemImage: "lock").rainFont(.title)
             } description: {
-                Text("Unlock this device, then try again.")
+                Text("Unlock this device, then try again.").rainFont(.body).foregroundStyle(RainDetail())
             } actions: {
-                Button("Try again") { node.tryAgain() }.buttonStyle(.borderedProminent)
+                Button("Try again") { node.tryAgain() }.buttonStyle(RainAction())
             }
         case .failed: BrokenView()
         case .open:
@@ -42,14 +45,21 @@ struct RootView: View {
 
 /// An empty place with an explanation.
 struct Notice: View {
-    private let title: LocalizedStringKey, image: String, text: LocalizedStringKey
+    private let title: LocalizedStringKey, scene: RainArt.Scene, text: LocalizedStringKey
 
-    init(_ title: LocalizedStringKey, _ image: String, _ text: LocalizedStringKey) {
-        self.title = title; self.image = image; self.text = text
+    init(_ title: LocalizedStringKey, _ scene: RainArt.Scene, _ text: LocalizedStringKey) {
+        self.title = title; self.scene = scene; self.text = text
     }
 
     var body: some View {
-        ContentUnavailableView { Label(title, systemImage: image) } description: { Text(text) }
+        ContentUnavailableView {
+            VStack(spacing: 24) {
+                RainArt(scene: scene)
+                Text(title).rainFont(.title).foregroundStyle(Color("RainText"))
+            }
+        } description: {
+            Text(text).rainFont(.body).foregroundStyle(RainDetail())
+        }
     }
 }
 
@@ -60,10 +70,12 @@ private struct BrokenView: View {
     var body: some View {
         ContentUnavailableView {
             Label("DropNet cannot open its data", systemImage: "exclamationmark.triangle")
+                .rainFont(.title)
         } description: {
             Text("Nothing has been deleted. Check that there is free space on this device, then try again.")
+                .rainFont(.body).foregroundStyle(RainDetail())
         } actions: {
-            Button("Try again") { node.tryAgain() }.buttonStyle(.borderedProminent)
+            Button("Try again") { node.tryAgain() }.buttonStyle(RainAction())
             EraseButton()
         }
     }
@@ -111,26 +123,47 @@ private struct WideLayout: View {
             List(selection: selection) {
                 Section {
                     Label("Contacts", systemImage: "person.2").tag(Spot.contacts)
+                        .rainFont(.label).frame(minHeight: 44)
                         .accessibilityIdentifier("contacts")
                     Label("Network", systemImage: "point.3.connected.trianglepath.dotted").tag(Spot.network)
+                        .rainFont(.label).frame(minHeight: 44)
                         .accessibilityIdentifier("network")
                 }
-                Section("Chats") {
-                    ForEach(chats) { ChatRow(chat: $0).tag(Spot.chat($0.id)) }
-                    if chats.isEmpty { Text("No conversations yet").foregroundStyle(.secondary) }
+                Section {
+                    ForEach(chats) { chat in
+                        ChatRow(chat: chat, sidebar: true, selected: selection.wrappedValue == .chat(chat.id))
+                            .tag(Spot.chat(chat.id))
+                    }
+                    if chats.isEmpty { Text("No conversations yet").rainFont(.detail).foregroundStyle(RainDetail()) }
+                } header: {
+                    Text("Chats").rainFont(.title).foregroundStyle(Color("RainText")).textCase(nil)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Color("RainSheet").ignoresSafeArea())
             .navigationTitle("DropNet")
-            .navigationSplitViewColumnWidth(min: 220, ideal: 280)
-            .toolbar { AddContactButton() }
+            .navigationSplitViewColumnWidth(min: 240, ideal: 328)
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                #if os(iOS)
+                ToolbarItem(placement: .principal) {
+                    Image("RainSignature").resizable().scaledToFit().frame(maxWidth: 169, maxHeight: 32)
+                        .foregroundStyle(Color("RainLink")).accessibilityLabel("DropNet")
+                }
+                #endif
+                ToolbarItem { AddContactButton() }
+            }
         } detail: {
             switch router.place {
             case .contacts: NavigationStack { ContactsView() }
             case .network: NavigationStack { NetworkView() }
             case .chats:
                 if let chat = router.chat { NavigationStack { ConversationView(contact: chat).id(chat) } } else {
-                    Notice("No conversation selected", "bubble.left.and.bubble.right",
+                    Notice("No conversation selected", .conversation,
                            "Choose one from the list, or add a contact.")
+                        .rainPage()
                 }
             }
         }

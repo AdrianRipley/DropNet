@@ -9,7 +9,7 @@ import Foundation
 /// to neighbours stay in this class: the node sees a random label.
 ///
 /// Never compiled or run on a real device by its author: see apple/README.md.
-final class BluetoothLinks: NSObject, Transport {
+final class BluetoothLinks: NSObject, BluetoothTransport {
     static let service = CBUUID(string: "F7486779-3A15-4E24-A4FF-52B0BA141FAC")
     static let rx = CBUUID(string: "F748677A-3A15-4E24-A4FF-52B0BA141FAC")
     static let tx = CBUUID(string: "F748677B-3A15-4E24-A4FF-52B0BA141FAC")
@@ -41,9 +41,8 @@ final class BluetoothLinks: NSObject, Transport {
     private var restoredServices: [CBMutableService] = []
     private var clock: DispatchSourceTimer?
 
-    private(set) var state = LinkState.off {
-        didSet { if state != oldValue { engine.linksChanged?() } }
-    }
+    private(set) var state = LinkState.off
+    private(set) var advertisingState = LinkState.off
 
     /// The only link that this device starts.
     private final class Call {
@@ -168,7 +167,7 @@ final class BluetoothLinks: NSObject, Transport {
                 } else { withdraw() }
             }
         }
-        state = currentState()
+        updateStates()
     }
 
     private func withdraw() {
@@ -178,14 +177,26 @@ final class BluetoothLinks: NSObject, Transport {
         farewells = [:]
     }
 
-    private func currentState() -> LinkState {
-        guard wanted, let central else { return .off }
+    private func updateStates() {
+        let search = status(central?.state)
+        var announcement = status(server?.state)
+        if announcement == .on {
+            announcement = advertising == nil ? .starting : advertising == true ? .on : .failed
+        }
+        guard search != state || announcement != advertisingState else { return }
+        state = search
+        advertisingState = announcement
+        engine.linksChanged?()
+    }
+
+    private func status(_ power: CBManagerState?) -> LinkState {
+        guard wanted, let power else { return .off }
         switch CBManager.authorization {
         case .denied, .restricted: return .denied
         default: break
         }
-        switch central.state {
-        case .poweredOn: return !serving || advertising == nil ? .starting : advertising == true ? .on : .lookingOnly
+        switch power {
+        case .poweredOn: return .on
         case .poweredOff: return .poweredOff
         case .unauthorized: return .denied
         case .unsupported: return .unsupported
@@ -287,11 +298,11 @@ final class BluetoothLinks: NSObject, Transport {
             pauses.record(old.neighbour.identifier.uuidString, now: engine.elapsed(), revision: old.revision, outcome: outcome,
                           jitter: .random(in: 0...3_000), hidden: engine.hidden)
         }
-        over(old.driver, "ble central mtu=\(old.limit + 3)", reason)
+        over(old.driver, .central, old.limit + 3, outcome, reason)
     }
 
-    private func over(_ driver: LinkDriver?, _ kind: String, _ reason: String) {
-        engine.log.add(driver?.summary(kind, now: engine.elapsed(), reason: reason) ?? "\(kind) \(reason)")
+    private func over(_ driver: LinkDriver?, _ role: LinkRole, _ mtu: Int, _ outcome: Outcome, _ reason: String) {
+        engine.log.ended(role, driver: driver, outcome: outcome, reason: reason, mtu: mtu)
         tickWhileLinked()
         scan()
         engine.linksChanged?()
@@ -352,7 +363,7 @@ final class BluetoothLinks: NSObject, Transport {
 
     private func retryPublication(addService: Bool) {
         advertising = false
-        state = currentState()
+        updateStates()
         guard let tx = notify else { return }
         engine.after(retryDelay) { [weak self, weak tx] in
             guard let self, let tx, self.notify === tx, self.serving, self.advertising == false else { return }
@@ -414,8 +425,8 @@ final class BluetoothLinks: NSObject, Transport {
         guard let guest = guests.removeValue(forKey: id) else { return }
         engine.slots.giveBack(incoming: true)
         if tell { sayGoodbye(guest.central) }
-        _ = guest.driver.end()
-        over(guest.driver, "ble peripheral mtu=\(guest.central.maximumUpdateValueLength + 3)", reason)
+        let outcome = guest.driver.end()
+        over(guest.driver, .peripheral, guest.central.maximumUpdateValueLength + 3, outcome, reason)
     }
 
     private func sayGoodbye(_ central: CBCentral) {
@@ -543,7 +554,7 @@ extension BluetoothLinks: CBPeripheralManagerDelegate {
         }
         retryDelay = 10_000
         advertising = true
-        state = currentState()
+        updateStates()
     }
 
     func peripheralManager(_ peripheral: CBPeripheralManager, central: CBCentral, didSubscribeTo characteristic: CBCharacteristic) {

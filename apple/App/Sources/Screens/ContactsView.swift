@@ -9,44 +9,75 @@ struct ContactsView: View {
     var body: some View {
         List {
             Section {
-                NavigationLink { MyCodeView() } label: { Label("My code", systemImage: "qrcode") }
-                    .disabled(node.me == nil)
-                    .accessibilityIdentifier("myCode")
+                NavigationLink { MyCodeView() } label: {
+                    Label("My code", image: "RainQr").rainFont(.name)
+                        .foregroundStyle(Color("RainOnSecondary")).frame(minHeight: 56)
+                }
+                .listRowBackground(Color("RainSecondary"))
+                .disabled(node.me == nil)
+                .accessibilityIdentifier("myCode")
+                NavigationLink { SeveralContactsView() } label: {
+                    Label("Write to several contacts", systemImage: "person.2").rainFont(.label)
+                }
+                .disabled(node.me == nil)
+                .accessibilityIdentifier("writeSeveral")
+                .rainRow()
             } footer: {
-                if node.me == nil { Text("The keys of this device cannot be used now. See Network.") }
+                if node.me == nil { Text("The keys of this device cannot be used now. See Network.").rainFont(.detail) }
             }
-            Section("Contacts") {
+            Section {
                 ForEach(contacts) { contact in
                     NavigationLink { ContactView(contact: contact.id) } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(verbatim: contact.name)
-                            contact.stateLabel.font(.caption).foregroundStyle(.secondary)
+                        HStack(spacing: 16) {
+                            Avatar(name: contact.name)
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(verbatim: contact.name).rainFont(.name)
+                                contact.stateLabel
+                            }
                         }
+                        .frame(minHeight: 64)
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("contact\(contact.id)")
                     }
                 }
-                if contacts.isEmpty { Text("No contacts yet").foregroundStyle(.secondary) }
+                if contacts.isEmpty {
+                    VStack(spacing: 20) {
+                        RainArt(scene: .contacts)
+                        Text("No contacts yet").rainFont(.body).foregroundStyle(RainDetail())
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            } header: {
+                Text("Contacts").textCase(nil).rainFont(.title).foregroundStyle(Color("RainText"))
             }
+            .rainRow()
         }
+        .rainList()
         .navigationTitle("Contacts")
         .toolbar { AddContactButton() }
         .task(id: node.revision) { contacts = (try? await node.ask { try $0.contacts() }) ?? contacts }
     }
 }
 
+@MainActor
 extension Contact {
     var stateLabel: some View {
+        stateWords.rainFont(.state).foregroundStyle(state == .keyChanged ? Color("RainAlertInk") : Color("RainState"))
+    }
+
+    @ViewBuilder var stateWords: some View {
         switch state {
-        case .verified: return Label("Verified", systemImage: "checkmark.seal")
-        case .pending: return Label("To be verified", systemImage: "questionmark.circle")
-        case .keyChanged: return Label("Code changed", systemImage: "exclamationmark.triangle")
+        case .verified: HStack(spacing: 6) { RainSign(image: "RainVerified"); Text("Verified") }
+        case .pending: HStack(spacing: 6) { RainSign(image: "RainPending"); Text("To be verified") }
+        case .keyChanged: HStack(spacing: 6) { RainSign(image: "RainChanged"); Text("Code changed") }
         }
     }
 }
 
 struct MyCodeView: View {
+    @EnvironmentObject private var router: Router
     @EnvironmentObject private var node: Participation
+    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
         ScrollView {
@@ -55,22 +86,31 @@ struct MyCodeView: View {
                     QRCode(text: me.code).frame(maxWidth: 320)
                     Text("Let the other person scan this code with DropNet, or send it to them. It holds no name.")
                         .multilineTextAlignment(.center)
-                    HStack {
+                    Text("Then swap roles. Each of you needs to verify the other.")
+                        .rainFont(.detail).foregroundStyle(RainDetail()).multilineTextAlignment(.center)
+                    Button { router.adding = .scan } label: {
+                        Label("Scan their code", image: "RainScan")
+                    }
+                    .buttonStyle(RainAction())
+                    .accessibilityIdentifier("scanOther")
+                    let actions = size.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
+                    actions {
                         Button { Clipboard.copy(me.code) } label: { Label("Copy", systemImage: "doc.on.doc") }
                         ShareLink(item: me.code) { Label("Share", systemImage: "square.and.arrow.up") }
                     }
-                    .buttonStyle(.bordered)
-                    Divider()
-                    Text("My safety number").font(.headline)
+                    .rainFont(.label).buttonStyle(.bordered).controlSize(.large)
+                    Color("RainDivider").frame(height: 1)
+                    Text("My safety number").rainFont(.title).accessibilityAddTraits(.isHeader)
                     SafetyNumber(number: me.safetyNumber)
                     Text("Read it to a contact who received your code in another way.")
-                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        .rainFont(.detail).foregroundStyle(RainDetail()).multilineTextAlignment(.center)
                 }
                 .padding()
                 .frame(maxWidth: 480)
                 .frame(maxWidth: .infinity)
             }
         }
+        .rainPage()
         .navigationTitle("My code")
     }
 }
@@ -83,12 +123,15 @@ struct SafetyNumber: View {
 
     var body: some View {
         let groups = number.split(separator: " ").map(String.init)
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: cell))], spacing: 8) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: max(76, cell)))], spacing: 8) {
             ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
-                Text(verbatim: group).font(.title3.monospaced()).speechSpellsOutCharacters().fixedSize()
+                Text(verbatim: group).speechSpellsOutCharacters().rainFont(.number).fixedSize()
             }
         }
-        .frame(maxWidth: 360)
+        .frame(maxWidth: 320)
+        .padding(12)
+        .foregroundStyle(Color("RainOnSecondary"))
+        .background(Color("RainSecondary"), in: RoundedRectangle(cornerRadius: 20))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("safetyNumber")
     }
@@ -111,41 +154,62 @@ struct ContactView: View {
     var body: some View {
         Form {
             if let person {
-                Section { person.stateLabel } footer: {
-                    switch person.state {
-                    case .verified: Text("Messages are locked for the key that you verified.")
-                    case .pending: Text("This code arrived in a way that others could have changed. Compare the safety number before writing.")
-                    case .keyChanged: Text("A different code came with this name. It can be a new installation of your contact, or somebody else.")
+                Section {
+                    HStack(spacing: 12) {
+                        Avatar(name: person.name)
+                        person.stateWords.rainFont(.state)
+                            .foregroundStyle(person.state == .keyChanged ? Color("RainOnEmber") : Color("RainState"))
                     }
+                    .padding(.vertical, 6)
+                } footer: {
+                    switch person.state {
+                    case .verified:
+                        if node.me == nil { Text("The keys of this device cannot be used now. See Network.") }
+                        else { Text("You can write now. They need to verify your code to see your messages.") }
+                    case .pending: Text("This code arrived in a way that others could have changed. Compare the safety number before writing.")
+                    case .keyChanged: Text("New messages are blocked. Copies already passed on may still reach the old phone.")
+                    }
+                }
+                .listRowBackground(person.state == .keyChanged ? Color("RainEmber") : Color("RainSheet"))
+                if person.state == .keyChanged {
+                    Section {
+                        StopOutstanding(person: person)
+                    } footer: {
+                        Text("Verify the code shown now, even if it is the one you had before.")
+                    }.rainRow()
                 }
                 Section {
                     SafetyNumber(number: person.shownKey.safetyNumber).frame(maxWidth: .infinity)
                     if person.state != .verified {
                         Button("The numbers are the same") { confirming = person }
+                            .buttonStyle(RainAction())
                             .accessibilityIdentifier("verify")
                     }
                 } header: { Text("Safety number of this contact") } footer: {
                     Text("Your contact finds it in “My code”. Compare it in person or on a call in which you recognise the voice.")
                 }
+                .rainRow()
                 Section {
                     if router.chat != contact {
                         Button("Write a message") { router.show(chat: contact) }
                     }
                     Button("Change the name") { name = person.name; renames = true }
-                    Button("Remove this contact", role: .destructive) { removes = true }
+                    Button("Remove this contact", role: .destructive) { removes = true }.tint(Color("RainAlertInk"))
                 }
-                if let problem { Label(problem, systemImage: "exclamationmark.triangle") }
+                .rainFont(.label).rainRow()
+                if let problem { Label(problem, systemImage: "exclamationmark.triangle").rainRow() }
             }
         }
         .formStyle(.grouped)
+        .rainList()
         .navigationTitle(Text(verbatim: person?.name ?? ""))
         .task(id: node.revision) { await load() }
         .confirmationDialog("Are all 13 groups the same?", isPresented: isConfirming, titleVisibility: .visible,
                             presenting: confirming) { shown in
             Button("Yes, verify this contact") { verify(shown) }
             Button("No", role: .cancel) {}
-        } message: { shown in
-            Text("From now on you can exchange messages with \(shown.name).")
+        } message: { _ in
+            Text("Then swap roles. Each of you needs to verify the other.")
         }
         .alert("Change the name", isPresented: $renames) {
             TextField("Name", text: $name)
@@ -199,6 +263,105 @@ struct ContactView: View {
             router.drafts[contact] = nil
             if router.chat == contact { router.chat = nil }
             dismiss()
+        }
+    }
+}
+
+struct StopOutstanding: View {
+    let person: Contact
+    @EnvironmentObject private var node: Participation
+    @State private var confirm = false
+    @State private var result: LocalizedStringKey?
+    @State private var stopping = false
+
+    var body: some View {
+        VStack {
+            Button("Stop all sends in this chat", role: .destructive) { confirm = true }
+                .tint(Color("RainAlertInk")).rainFont(.label)
+                .accessibilityIdentifier("stopOutstanding")
+                .disabled(stopping)
+                .confirmationDialog("Stop all sends in this chat?", isPresented: $confirm, titleVisibility: .visible) {
+                    Button("Cancel sending", role: .destructive) { stop() }
+                    Button("Keep", role: .cancel) {}
+                } message: {
+                    Text("Copies already passed on may still reach the old phone.")
+                }
+            if let result { Text(result).rainFont(.detail) }
+        }
+    }
+
+    private func stop() {
+        stopping = true
+        let shown = person
+        Task {
+            defer { stopping = false }
+            do {
+                let count = try await node.ask { try $0.cancelOutstanding(for: shown) }
+                if let count {
+                    result = count == 0 ? "No sends left to stop." : "Sending stopped here."
+                } else { result = "The contact changed meanwhile. Compare the number shown now." }
+            } catch { result = "Could not stop sending. Try again." }
+        }
+    }
+}
+
+private struct SeveralContactsView: View {
+    @EnvironmentObject private var node: Participation
+    @EnvironmentObject private var router: Router
+    @Environment(\.dismiss) private var dismiss
+    @State private var contacts: [Contact] = []
+    @State private var selected: [Contact] = []
+    @State private var text = ""
+    @State private var sending = false
+    @State private var problem: LocalizedStringKey?
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(contacts) { person in
+                    Toggle(isOn: choice(person)) {
+                        Text(verbatim: person.name).rainFont(.name)
+                    }
+                    .tint(Color("RainSwitchOn"))
+                    .disabled(sending || (selected.count >= 10 && !selected.contains(person)))
+                    .accessibilityIdentifier("recipient\(person.id)")
+                }
+            } header: {
+                Text("Choose up to 10 verified contacts. Each gets a separate message and sees no other recipients.")
+                    .rainFont(.detail).textCase(nil)
+            }
+            .rainRow()
+        }
+        .formStyle(.grouped)
+        .rainList()
+        .safeAreaInset(edge: .bottom) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Messages to send: \(selected.count)").rainFont(.label)
+                    .accessibilityIdentifier("sendCount")
+                if let problem { Text(problem).rainFont(.detail) }
+                MessageComposer(recipients: selected, text: $text, sending: $sending, problem: $problem) { _ in
+                    dismiss()
+                    router.chat = nil
+                    router.place = .chats
+                }
+            }
+            .padding().frame(maxWidth: 720).background(Color("RainCanvas"))
+        }
+        .navigationTitle("Write to several contacts")
+        .task(id: node.revision) {
+            guard let people = try? await node.ask({ try $0.contacts() }), !Task.isCancelled else { return }
+            contacts = people.filter { $0.state == .verified }
+            if !selected.allSatisfy({ contacts.contains($0) }) {
+                selected = []
+                problem = "Check your contacts again before writing."
+            }
+        }
+    }
+
+    private func choice(_ person: Contact) -> Binding<Bool> {
+        Binding { selected.contains(person) } set: { chosen in
+            if !chosen { selected.removeAll { $0.id == person.id } }
+            else if selected.count < 10, !selected.contains(person) { selected.append(person) }
         }
     }
 }

@@ -9,6 +9,111 @@ import UIKit
 import AppKit
 #endif
 
+struct RainDetail: ShapeStyle {
+    func resolve(in environment: EnvironmentValues) -> Color {
+        environment.colorSchemeContrast == .increased ? Color("RainText") : Color("RainDetail")
+    }
+}
+
+extension View {
+    func rainPage() -> some View {
+        rainFont(.body)
+            .foregroundStyle(Color("RainText"), RainDetail())
+            .background(Color("RainCanvas").ignoresSafeArea())
+    }
+
+    func rainList() -> some View {
+        scrollContentBackground(.hidden).rainPage()
+    }
+
+    func rainRow() -> some View {
+        self
+            .listRowBackground(Color("RainSheet"))
+            #if os(iOS)
+            .listRowSeparatorTint(Color("RainDivider"))
+            #endif
+    }
+
+    func rainField() -> some View { modifier(RainField()) }
+}
+
+private struct RainField: ViewModifier {
+    @Environment(\.colorSchemeContrast) private var contrast
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .textFieldStyle(.plain)
+            .focused($focused)
+            .rainFont(.body)
+            .foregroundStyle(Color("RainText"))
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .frame(minHeight: 56)
+            .background(focused ? Color("RainSecondary") : Color("RainCanvas"), in: RoundedRectangle(cornerRadius: 27))
+            .overlay {
+                RoundedRectangle(cornerRadius: 27)
+                    .strokeBorder(focused ? Color("RainFocus") : Color("RainEdge"),
+                                  lineWidth: focused || contrast == .increased ? 2 : 1)
+                    .allowsHitTesting(false)
+                if focused {
+                    RoundedRectangle(cornerRadius: 33).strokeBorder(Color("RainFocus"), lineWidth: 3)
+                        .padding(-6).allowsHitTesting(false)
+                }
+            }
+    }
+}
+
+struct RainAction: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.isFocused) private var focused
+
+    func makeBody(configuration: Configuration) -> some View {
+        let down = configuration.isPressed
+        let ink = down ? Color("RainOnPrimaryDown") : Color("RainOnPrimary")
+        let fill = down ? Color("RainPrimaryDown") : Color("RainPrimary")
+        return configuration.label
+            .rainFont(.label)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .frame(minHeight: 56)
+            .foregroundStyle(enabled ? ink : Color("RainOnInactive"))
+            .background(enabled ? fill : Color("RainInactive"), in: RoundedRectangle(cornerRadius: 28))
+            .contentShape(RoundedRectangle(cornerRadius: 28))
+            .overlay {
+                if focused {
+                    RoundedRectangle(cornerRadius: 34).strokeBorder(Color("RainFocus"), lineWidth: 3)
+                        .padding(-6).allowsHitTesting(false)
+                }
+            }
+    }
+}
+
+struct Avatar: View {
+    let name: String
+
+    var body: some View {
+        Text(verbatim: String(name.prefix(1)).localizedUppercase)
+            .rainFont(.initial)
+            .lineLimit(1).minimumScaleFactor(0.3)
+            .frame(width: 36, height: 36)
+            .foregroundStyle(Color("RainOnAvatar"))
+            .frame(width: 44, height: 44)
+            .background(Color("RainAvatar"), in: Circle())
+            .accessibilityHidden(true)
+    }
+}
+
+struct RainSign: View {
+    let image: String
+    @ScaledMetric(relativeTo: .footnote) private var size: CGFloat = 18
+
+    var body: some View {
+        Image(decorative: image).resizable().frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
 @MainActor
 enum Clipboard {
     static func copy(_ text: String) {

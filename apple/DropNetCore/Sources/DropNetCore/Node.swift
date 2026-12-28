@@ -2,6 +2,10 @@
 import Foundation
 
 public final class Node {
+    public static let counterNames = ["encounters_done","encounters_broken","envelopes_stored","envelopes_known","envelopes_refused",
+                                     "envelopes_taken","envelopes_evicted","envelopes_expired","messages_opened","receipts_learned",
+                                     "receipts_released"]
+
     public static func open(database: String, identity: LocalIdentity?, vault: KeyVault,
                             wall: @escaping () -> Int64, elapsed: @escaping () -> Int64) throws -> NodeAPI {
         try Core(database, identity, vault, wall, elapsed)
@@ -82,10 +86,7 @@ final class Core: NodeAPI {
     }
 
     func counters() throws -> [String: Int64] {
-        let names = ["encounters_done","encounters_broken","envelopes_stored","envelopes_known","envelopes_refused",
-                     "envelopes_taken","envelopes_evicted","envelopes_expired","messages_opened","receipts_learned",
-                     "receipts_released"]
-        var result = Dictionary(uniqueKeysWithValues: names.map { ($0, Int64(0)) })
+        var result = Dictionary(uniqueKeysWithValues: Node.counterNames.map { ($0, Int64(0)) })
         for row in try db.rows("SELECT * FROM counter") {
             let name = try row.string("name")
             if result[name] != nil { result[name] = try row.int("value") }
@@ -108,7 +109,8 @@ final class Core: NodeAPI {
         let previous = try last?.isNull("t") == true ? nil : last?.int("t")
         return try Overview(
             carried: Int(db.count("SELECT count(*) n FROM inventory WHERE tag=212 AND own=0 AND raw IS NOT NULL")),
-            travelling: Int(travelling()), capacity: capacity,
+            waiting: Int(db.count("SELECT count(*) n FROM message WHERE state='waiting'")),
+            travelling: Int(db.count("SELECT count(*) n FROM message WHERE state='travelling'")), capacity: capacity,
             bytes: db.count("SELECT coalesce(sum(length(raw)),0) n FROM inventory"),
             encounters: recent.filter { $0.time > time-hourMS }.count,
             lastEncounter: [previous,statistics.meetings.map { $0.time }.max()].compactMap { $0 }.max(),
@@ -117,7 +119,7 @@ final class Core: NodeAPI {
             clockSuspect: suspect >= 2 && 2*suspect > clocks.count)
     }
 
-    private func travelling() throws -> Int64 {
+    private func onWay() throws -> Int64 {
         try db.count("SELECT count(*) n FROM message WHERE state IN ('waiting','travelling')")
     }
 
@@ -160,13 +162,12 @@ final class Core: NodeAPI {
         var result = AddResult.added
         if let old = all.first(where: { sameName($0.name,name) }) {
             if old.state == .pending {
-                result = old.key == identity ? .unchanged : .replaced
+                result = old.key == identity && !inPerson ? .unchanged : .replaced
                 try write("UPDATE contact SET code=?, verified=? WHERE id=?", [code,inPerson ? 1 : 0,old.id])
-            } else if old.key == identity && old.state == .keyChanged {
-                result = .unchanged
-                try write("UPDATE contact SET pending=NULL WHERE id=?", [old.id])
-            } else if old.key == identity || old.pendingKey == identity { return (.unchanged,old) }
+            } else if old.key == identity && old.state == .verified { return (.unchanged,old) }
             else {
+                // Even the original code is only a candidate once a verified contact has changed.
+                if old.pendingKey == identity { return (.keyChanged,old) }
                 result = .keyChanged
                 try write("UPDATE contact SET pending=? WHERE id=?", [code,old.id])
             }
@@ -183,7 +184,10 @@ final class Core: NodeAPI {
     func verify(contact: Int64, shown: PublicIdentity) throws -> Bool {
         guard let old = try contacts().first(where: { $0.id == contact }), old.shownKey == shown else { return false }
         try change {
-            if old.key != shown { try discardReceipts(contact, sender: old.key.id) }
+            if old.key != shown {
+                try discardReceipts(contact, sender: old.key.id)
+                try write("UPDATE message SET earlier=1 WHERE contact=? AND earlier=0", [contact])
+            }
             try write("""
                 UPDATE contact SET code=?,verified=1,weekly=CASE WHEN code=? THEN weekly END,pending=NULL WHERE id=?
                 """, [shown.code,shown.code,contact])
@@ -237,9 +241,13 @@ final class Core: NodeAPI {
                                [contact,min(16384,max(0,limit))])
         return try rows.reversed().map { r in
             guard let state = states[try r.string("state")] else { throw StoreError.invalidDatabase }
+            let code: MessageCode
+            if state == .received { code = .current }
+            else if r.isNull("earlier") { code = .unknown }
+            else { code = try r.int("earlier") == 0 ? .current : .earlier }
             return try ChatMessage(id: r.int("id"), contact: contact, text: r.string("text"), created: r.int("created"),
                                    received: r.int("received"), expires: r.int("expires"), state: state,
-                                   takenBy: Int(r.int("taken")), unsupported: r.int("unsupported") == 1)
+                                   takenBy: Int(r.int("taken")), unsupported: r.int("unsupported") == 1, code: code)
         }
     }
 
@@ -263,8 +271,24 @@ final class Core: NodeAPI {
 
     func send(contact: Int64, text: String, days: Int) throws -> SendResult {
         guard let identity else { return .noIdentity }
-        guard [1,3,7].contains(days) else { throw StoreError.invalidLifetime }
         guard let c = try contacts().first(where: { $0.id == contact && $0.state == .verified }) else { return .notVerified }
+        return try queue([c], from: identity, text: text, days: days)
+    }
+
+    func send(to recipients: [Contact], text: String, days: Int) throws -> SendResult {
+        guard let identity else { return .noIdentity }
+        guard (1...10).contains(recipients.count), Set(recipients.map(\.id)).count == recipients.count else {
+            return .notVerified
+        }
+        let current = try contacts()
+        guard recipients.allSatisfy({ $0.state == .verified && current.contains($0) }) else { return .notVerified }
+        return try queue(recipients, from: identity, text: text, days: days)
+    }
+
+    private enum QueueError: Error { case full }
+
+    private func queue(_ recipients: [Contact], from identity: LocalIdentity, text: String, days: Int) throws -> SendResult {
+        guard [1,3,7].contains(days) else { throw StoreError.invalidLifetime }
         let whitespace = CharacterSet.whitespacesAndNewlines
             .subtracting(CharacterSet(charactersIn: "\u{feff}\u{200b}"))
             .union(CharacterSet(charactersIn: "\u{1c}\u{1d}\u{1e}\u{1f}"))
@@ -273,28 +297,37 @@ final class Core: NodeAPI {
         guard trimmed.utf8.count <= 800 else { return .tooLong }
         let time = now(), hour = time/hourMS
         try expire(hour)
-        guard try travelling() < 200 else { return .full }
-        // Keep a burst in order, without following a large clock correction into the future.
-        let last = try db.rows("SELECT created FROM message WHERE state<>'received' ORDER BY id DESC LIMIT 1")
+        guard try onWay() + Int64(recipients.count) <= 200 else { return .full }
+        // Prepare the independent envelopes before the transaction. A weekly key can require a vault write.
+        var last = try db.rows("SELECT created FROM message WHERE state<>'received' ORDER BY id DESC LIMIT 1")
             .first?.int("created") ?? -1
-        let created = (time..<time+1000).contains(last) ? min(last+1,(1<<48)-1) : time
-        let destination = try destination(c, hour: created/hourMS)
-        var secret = random(16)
-        while !secret.contains(where: { $0 != 0 }) { secret = random(16) }
-        let delta = (days == 1 ? 6 : 12) * hourMS
-        let expiry = (time + Int64(days*24)*hourMS + expiryOffset(-delta...delta) + hourMS-1)/hourMS
-        let item = try Item.seal(trimmed, from: identity, to: c.key, key: destination, created: created,
-                                 expires: expiry, secret: secret, weekly: weekly(created/hourMS))
-        let saved = try change {
-            guard try store(item, via: nil, time: time) else { return false }
-            try write("""
-                INSERT INTO message(contact,eid,text,created,received,expires,state,secret)
-                VALUES(?,?,?,?,?,?,'waiting',?)
-                """, [contact,item.id,trimmed,created,created,expiry*hourMS,secret])
-            return true
+        var batch: [(contact: Int64, item: Item, created: Int64, secret: Data)] = []
+        for c in recipients {
+            // Keep a burst in order, without following a large clock correction into the future.
+            let created = (time..<time+1000).contains(last) ? min(last+1,(1<<48)-1) : time
+            last = created
+            let destination = try destination(c, hour: created/hourMS)
+            var secret = random(16)
+            while !secret.contains(where: { $0 != 0 }) { secret = random(16) }
+            let delta = (days == 1 ? 6 : 12) * hourMS
+            let expiry = (time + Int64(days*24)*hourMS + expiryOffset(-delta...delta) + hourMS-1)/hourMS
+            let item = try Item.seal(trimmed, from: identity, to: c.key, key: destination, created: created,
+                                     expires: expiry, secret: secret, weekly: weekly(created/hourMS))
+            batch.append((c.id,item,created,secret))
         }
-        if saved { onChange?(.offer) }
-        return saved ? .saved : .full
+        do {
+            try change {
+                for (contact,item,created,secret) in batch {
+                    guard try store(item, via: nil, time: time) else { throw QueueError.full }
+                    try write("""
+                        INSERT INTO message(contact,eid,text,created,received,expires,state,secret,earlier)
+                        VALUES(?,?,?,?,?,?,'waiting',?,0)
+                        """, [contact,item.id,trimmed,created,created,item.expires*hourMS,secret])
+                }
+            }
+        } catch QueueError.full { return .full }
+        onChange?(.offer)
+        return .saved
     }
 
     func destination(_ contact: Contact, hour: Int64) throws -> Data {
@@ -313,6 +346,22 @@ final class Core: NodeAPI {
         try write("UPDATE message SET state='cancelled',secret=NULL WHERE eid=?", [id])
         guard try replace(receipt, time) else { throw StoreError.invalidDatabase }
         return true
+    }
+
+    func cancelOutstanding(for shown: Contact) throws -> Int? {
+        guard shown.state == .keyChanged, try contacts().contains(shown) else { return nil }
+        let time = now()
+        try expire(time/hourMS)
+        let count = try change {
+            let rows = try db.rows("SELECT eid,secret FROM message WHERE contact=? AND state IN ('waiting','travelling')",
+                                   [shown.id])
+            for row in rows {
+                guard try stop(row,time) else { throw StoreError.invalidDatabase }
+            }
+            return rows.count
+        }
+        if count > 0 { onChange?(.offer) }
+        return count
     }
 
     func cancel(message: Int64) throws -> Bool {

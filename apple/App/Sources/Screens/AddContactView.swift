@@ -7,8 +7,14 @@ import SwiftUI
 /// verified contact.
 struct AddContactView: View {
     enum Start: Identifiable, Equatable {
-        case choose, code(String)
-        var id: String { if case .code(let code) = self { return code } else { return "" } }
+        case choose, scan, code(String)
+        var id: String {
+            switch self {
+            case .choose: return "choose"
+            case .scan: return "scan"
+            case .code(let code): return code
+            }
+        }
     }
 
     private enum Step: Equatable {
@@ -42,10 +48,11 @@ struct AddContactView: View {
     @State private var saving = false
     /// The contact with this name and another code: is it the same person?
     @State private var known: Contact?
+    @State private var scannedChange: Contact?
 
     init(start: Start) {
         if case .code(let code) = start { _step = State(initialValue: .name(code: code, scanned: false)) }
-        else { _step = State(initialValue: .choose) }
+        else { _step = State(initialValue: start == .scan ? .scan : .choose) }
     }
 
     var body: some View {
@@ -66,75 +73,137 @@ struct AddContactView: View {
                 step = .name(code: code, scanned: true)
                 return true
             }
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Paste") { step = .choose }.accessibilityIdentifier("pasteInstead")
+                }
+            }
         case .name(let code, let scanned): nameForm(code, scanned)
         case .done(let title, let text, let contact):
-            ContentUnavailableView { Text(verbatim: title) } description: { Text(verbatim: text) } actions: {
-                if let contact { Button("Open the contact") { dismiss(); router.show(chat: contact) } }
-                Button("Close") { dismiss() }
+            ContentUnavailableView {
+                Text(verbatim: title).rainFont(.title)
+            } description: {
+                Text(verbatim: text).rainFont(.body).foregroundStyle(RainDetail())
+            } actions: {
+                if let scannedChange {
+                    StopOutstanding(person: scannedChange)
+                    Button("Verify scanned code") { verifyScan(scannedChange) }
+                        .buttonStyle(RainAction()).disabled(saving)
+                    if let problem { Text(problem.text).rainFont(.detail) }
+                }
+                if let contact {
+                    Button("Open the contact") { dismiss(); router.show(chat: contact) }.buttonStyle(RainAction())
+                }
+                Button("Close") { dismiss() }.rainFont(.label)
             }
+            .rainPage()
         }
     }
 
     private var choose: some View {
         Form {
             Section {
-                Button { problem = nil; step = .scan } label: { Label("Scan with the camera", systemImage: "qrcode.viewfinder") }
-                    .accessibilityIdentifier("scan")
-            } footer: { Text("Best when you are together: open “My code” on the other device.") }
+                Button { problem = nil; step = .scan } label: {
+                    Label("Scan with the camera", image: "RainScan").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(RainAction())
+                .accessibilityIdentifier("scan")
+            } footer: {
+                Text("Best when you are together: open “My code” on the other device.")
+                    .rainFont(.detail).foregroundStyle(RainDetail())
+            }
+            .rainRow()
             Section {
-                TextField("dropnet:1:…", text: $pasted, axis: .vertical)
+                TextField("dropnet:1:…", text: $pasted, prompt: Text("dropnet:1:…").foregroundColor(Color("RainDetail")),
+                          axis: .vertical)
                     .lineLimit(2...5)
+                    .rainField()
                     .autocorrectionDisabled()
                     #if os(iOS)
                     .textInputAutocapitalization(.never)
                     #endif
                     .accessibilityLabel("Contact code")
                     .accessibilityIdentifier("code")
-                Button("Paste") { if let text = Clipboard.text { pasted = text } }
+                Button("Paste") { if let text = Clipboard.text { pasted = text } }.rainFont(.label)
                 Button("Go on") {
                     if let code = contactCode(pasted) { problem = nil; step = .name(code: code, scanned: false) }
                     else { problem = .invalidCode }
                 }
+                .buttonStyle(RainAction())
                 .disabled(pasted.isEmpty)
                 .accessibilityIdentifier("goOn")
-            } header: { Text("Or paste a code") }
+            } header: {
+                Text("Or paste a code").textCase(nil).rainFont(.title).foregroundStyle(Color("RainText"))
+            }
+            .rainRow()
             problemLabel
         }
         .formStyle(.grouped)
+        .rainList()
     }
 
     @ViewBuilder private var problemLabel: some View {
         if let problem {
-            Label(problem.text, systemImage: "exclamationmark.triangle").accessibilityIdentifier(problem.rawValue)
+            Label(problem.text, systemImage: "exclamationmark.triangle")
+                .rainFont(.label).foregroundStyle(Color("RainOnNotice"))
+                .listRowBackground(Color("RainNotice"))
+                .accessibilityIdentifier(problem.rawValue)
         }
     }
 
     private func nameForm(_ code: String, _ scanned: Bool) -> some View {
         Form {
             Section {
-                TextField("Name", text: $name).accessibilityIdentifier("name")
-            } footer: { Text("Only you see this name. It never leaves this device.") }
+                TextField("Name", text: $name, prompt: Text("Name").foregroundColor(Color("RainDetail")))
+                    .rainField().accessibilityIdentifier("name")
+            } footer: {
+                Text("Only you see this name. It never leaves this device.").rainFont(.detail).foregroundStyle(RainDetail())
+            }
+            .rainRow()
             if scanned {
                 Section {
                     Toggle("The code was on the screen of this person, who is here with me", isOn: $present)
-                } footer: { Text("Then the contact is verified at once. Otherwise you compare the safety number later.") }
+                        .tint(Color("RainSwitchOn")).rainFont(.label)
+                } footer: {
+                    Text("If the code has changed, confirm it separately. Otherwise a live scan verifies the contact.")
+                        .rainFont(.detail).foregroundStyle(RainDetail())
+                }
+                .rainRow()
             } else {
                 Text("A code received in this way has to be verified: you will compare the safety number with your contact.")
-                    .font(.footnote)
+                    .rainFont(.body).rainRow()
             }
             Section {
                 Button("Add") { add(code, inPerson: scanned && present) }
+                    .buttonStyle(RainAction())
                     .disabled(saving || name.allSatisfy(\.isWhitespace))
                     .accessibilityIdentifier("add")
                 problemLabel
             }
+            .rainRow()
         }
         .formStyle(.grouped)
+        .rainList()
         .alert("Is it the same person?", isPresented: Binding { known != nil } set: { if !$0 { known = nil } }, presenting: known) { _ in
             Button("Same person, new device") { add(code, inPerson: scanned && present, samePerson: true) }
             Button("Somebody else", role: .cancel) { problem = .nameTaken }
         } message: { known in
             Text("You already have a contact named \(known.name), with another code. The same person has a new code after changing device or installing DropNet again. Somebody else needs another name.")
+        }
+    }
+
+    private func verifyScan(_ shown: Contact) {
+        saving = true
+        Task {
+            defer { saving = false }
+            guard (try? await node.ask({ try $0.verify(contact: shown.id, shown: shown.shownKey) })) == true else {
+                problem = .notSaved
+                return
+            }
+            scannedChange = nil
+            step = .done(title: String(localized: "Verified"),
+                         text: String(localized: "You can write now. They need to verify your code to see your messages."),
+                         contact: shown.id)
         }
     }
 
@@ -152,21 +221,16 @@ struct AddContactView: View {
             let result = answer?.result
             let contact = result?.1
             switch result?.0 {
-            case .added, .replaced:
-                node.notices.askPermission()
-                if contact?.state == .verified {
-                    step = .done(title: String(localized: "Contact added"),
-                                 text: String(localized: "It is verified: you can write now."), contact: contact?.id)
-                } else {
-                    step = .done(title: String(localized: "Contact added"),
-                                 text: String(localized: "Compare the safety number before writing."), contact: contact?.id)
-                }
-            case .unchanged:
-                step = .done(title: String(localized: "Already in your contacts"),
-                             text: String(localized: "Nothing has changed."), contact: contact?.id)
+            case .added, .replaced, .unchanged:
+                let title = result?.0 == .unchanged ? String(localized: "Already in your contacts") : String(localized: "Contact added")
+                let text = contact?.state == .verified
+                    ? String(localized: "You can write now. They need to verify your code to see your messages.")
+                    : String(localized: "Compare the safety number before writing.")
+                step = .done(title: title, text: text, contact: contact?.id)
             case .keyChanged:
-                step = .done(title: String(localized: "This is a different code"),
-                             text: String(localized: "You already have a contact with this name and another code. Compare the safety number again before writing."),
+                if inPerson, contact?.shownKey.code == code { scannedChange = contact }
+                step = .done(title: String(localized: "Code changed"),
+                             text: String(localized: "Verify the code shown now, even if it is the one you had before."),
                              contact: contact?.id)
             case .duplicateKey: problem = .duplicateKey
             case .isSelf: problem = .isSelf
@@ -194,6 +258,7 @@ struct SheetFrame<Content: View>: View {
         NavigationStack {
             content.toolbar { ToolbarItem(placement: .cancellationAction) { Button(closes) { dismiss() }.accessibilityIdentifier("close") } }
         }
+        .tint(Color("RainLink"))
         #if os(macOS)
         .frame(width: 480, height: 540)
         #endif

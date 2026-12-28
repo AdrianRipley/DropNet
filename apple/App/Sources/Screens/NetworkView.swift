@@ -5,6 +5,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 #if os(iOS)
 import UIKit
+#elseif os(macOS)
+import ServiceManagement
 #endif
 
 struct NetworkView: View {
@@ -23,55 +25,16 @@ struct NetworkView: View {
     var body: some View {
         Form {
             warnings
-            Section {
-                Toggle("Take part in the network", isOn: Binding { node.participating } set: { node.participate($0) })
-                    .accessibilityIdentifier("participate")
-                if node.participating {
-                    LabeledContent("Bluetooth") { node.bluetooth.label }
-                    LabeledContent("Local network") { networkLabel }
-                    #if os(iOS)
-                    if node.bluetooth == .denied || node.network == .denied {
-                        Button("Open Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
-                    }
-                    #endif
-                }
-            } footer: { footer }
-            if let numbers {
-                Section("Now") {
-                    LabeledContent("Encounters in the last hour") { Text(numbers.encounters, format: .number) }
-                    LabeledContent("Last encounter") {
-                        if let last = numbers.lastEncounter {
-                            Text(Date(timeIntervalSince1970: Double(last) / 1000).shortStamp)
-                        } else { Text("None yet") }
-                    }
-                    LabeledContent("Carried for others") { Text(numbers.carried, format: .number) }
-                    LabeledContent("Your messages travelling") { Text(numbers.travelling, format: .number) }
-                    LabeledContent("Space used") { Text(numbers.bytes, format: .byteCount(style: .file)) }
-                }
-            }
-            #if LIVE_ACTIVITY && os(iOS)
-            Section {
-                Toggle("Stay active in the background", isOn: Binding { node.keepsActive } set: { node.keepsActive = $0 })
-            } footer: { Text("Shows a Live Activity. From iOS 26 it lets DropNet use Bluetooth in the background as on screen. It uses more battery.") }
+            participation
+            #if os(macOS)
+            LoginSetting()
             #endif
-            Section {
-                Toggle("Delivery confirmations", isOn: receiptsBinding)
-            } footer: { Text("Your contacts learn that their message has reached your device, not whether you have read it. Without confirmations, copies travel until they expire.") }
-            Section {
-                Button("Import a file") { imports = true }.disabled(node.importing)
-                Button("Export a file", action: export)
-                if node.importing { ProgressView("Reading the file") }
-            } header: { Text("File") } footer: {
-                Text("A .dropnet file holds the locked messages carried by this device. Move it to another device with a USB stick or in any other way.")
-            }
-            Section {
-                NavigationLink("Test report") { ReportView() }.accessibilityIdentifier("report")
-                NavigationLink("Licences") { LicencesView() }.accessibilityIdentifier("licences")
-                LabeledContent("Version") { Text(verbatim: Participation.version) }
-            }
-            Section { EraseButton() }
+            if let numbers { overview(numbers) }
+            settings
+            Section { EraseButton() }.rainRow()
         }
         .formStyle(.grouped)
+        .rainList()
         .navigationTitle("Network")
         .task(id: node.revision) { await load() }
         .fileImporter(isPresented: $imports, allowedContentTypes: [.dropnet]) { result in
@@ -97,21 +60,112 @@ struct NetworkView: View {
         } message: { Text("Your contacts will have to scan and verify your new code. Messages locked for the old keys can no longer be opened.") }
     }
 
+    private var participation: some View {
+        Section {
+            Toggle("Take part in the network", isOn: Binding { node.participating } set: { node.participate($0) })
+                .rainFont(.label).tint(Color("RainSwitchOn"))
+                .accessibilityIdentifier("participate")
+            LabeledContent("Links opening or open") { Text(node.links.connections, format: .number).rainFont(.state) }
+            LabeledContent("Bluetooth search") { node.links.search.label }
+            LabeledContent("Bluetooth visibility") { node.links.advertising.label }
+            LabeledContent("Local network") { networkLabel }
+            #if os(iOS)
+            if node.links.search == .denied || node.links.advertising == .denied || node.links.network == .denied {
+                Button("Open Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
+            }
+            #endif
+        } footer: { footer.rainFont(.detail).foregroundStyle(RainDetail()) }
+        .rainRow()
+    }
+
+    private func overview(_ numbers: Overview) -> some View {
+        Section {
+            LabeledContent {
+                Text(numbers.encounters, format: .number).rainFont(.state)
+            } label: { Label("Encounters in the last hour", image: "RainEncounter") }
+            LabeledContent("Last encounter") {
+                if let last = numbers.lastEncounter {
+                    Text(Date(timeIntervalSince1970: Double(last) / 1000).shortStamp).rainFont(.time)
+                } else { Text("None yet").rainFont(.detail) }
+            }
+            LabeledContent {
+                Text(numbers.carried, format: .number).rainFont(.state)
+            } label: { Label("Carried for others", image: "RainCarried") }
+            LabeledContent {
+                Text(numbers.waiting, format: .number).rainFont(.state)
+            } label: { Label("Waiting", image: "RainWaiting") }
+            LabeledContent {
+                Text(numbers.travelling, format: .number).rainFont(.state)
+            } label: { Label("Travelling", image: "RainTravelling") }
+            LabeledContent {
+                Text(numbers.bytes, format: .byteCount(style: .file)).rainFont(.state)
+            } label: { Label("Space used", image: "RainStorage") }
+        } header: {
+            Text("Now").textCase(nil).rainFont(.title).foregroundStyle(Color("RainText"))
+        } footer: {
+            Text("Your message waits until a device reports saving it. A receipt confirms delivery. It says nothing about reading.")
+                .rainFont(.detail).foregroundStyle(RainDetail())
+        }
+        .rainRow()
+    }
+
+    @ViewBuilder private var settings: some View {
+        #if LIVE_ACTIVITY && os(iOS)
+        Section {
+            Toggle("Show Live Activity", isOn: Binding { node.keepsActive } set: { node.keepsActive = $0 })
+                .rainFont(.label).tint(Color("RainSwitchOn"))
+            if node.activityUnavailable { Text("Live Activity unavailable").rainFont(.detail) }
+        } footer: {
+            Text("Shows the last Bluetooth check for five minutes. May use more battery.")
+                .rainFont(.detail).foregroundStyle(RainDetail())
+        }
+        .rainRow()
+        #endif
+        Section {
+            Toggle("Delivery confirmations", isOn: receiptsBinding)
+                .rainFont(.label).tint(Color("RainSwitchOn"))
+        } footer: {
+            Text("Send a receipt when a message arrives here. Without a receipt, copies may travel until they expire.")
+                .rainFont(.detail).foregroundStyle(RainDetail())
+        }
+        .rainRow()
+        Section {
+            Button("Import a file") { imports = true }.disabled(node.importing)
+            Button("Export a file", action: export)
+            if node.importing { ProgressView("Reading the file") }
+        } header: { Text("File").textCase(nil).rainFont(.title).foregroundStyle(Color("RainText")) } footer: {
+            Text("A .dropnet file holds the locked messages carried by this device. Move it to another device with a USB stick or in any other way.")
+                .rainFont(.detail).foregroundStyle(RainDetail())
+        }
+        .rainRow()
+        Section {
+            NavigationLink("Test report") { ReportView() }.accessibilityIdentifier("report")
+            NavigationLink { LicencesView() } label: { Label("Licences", image: "RainMark") }
+                .accessibilityIdentifier("licences")
+            LabeledContent("Version") { Text(verbatim: Participation.version).rainFont(.state) }
+        }
+        .rainRow()
+    }
+
     // MARK: Texts
 
     @ViewBuilder private var warnings: some View {
         switch node.identityProblem {
         case .lost:
             Section {
-                Label("The keys of this device are gone", systemImage: "lock.slash").font(.headline)
+                Label("The keys of this device are gone", systemImage: "lock.slash").rainFont(.label)
                 Text("You can still carry other people's messages. To write and receive, new keys are needed.")
                 Button("Make new keys…") { replaces = true }
             }
+            .foregroundStyle(Color("RainOnNotice")).tint(Color("RainOnNotice"))
+            .listRowBackground(Color("RainNotice"))
         case .unreadable:
             Section {
-                Label("The keys of this device cannot be read now", systemImage: "lock.slash").font(.headline)
+                Label("The keys of this device cannot be read now", systemImage: "lock.slash").rainFont(.label)
                 Text("Nothing has been replaced. Unlock the device or start it again, then open DropNet.")
             }
+            .foregroundStyle(Color("RainOnNotice")).tint(Color("RainOnNotice"))
+            .listRowBackground(Color("RainNotice"))
         case nil: EmptyView()
         }
         if numbers?.clockSuspect == true {
@@ -119,28 +173,32 @@ struct NetworkView: View {
                 Label("Some devices nearby have a different time. If the time of this device is right, change nothing.",
                       systemImage: "clock.badge.exclamationmark")
             }
+            .foregroundStyle(Color("RainOnNotice")).tint(Color("RainOnNotice"))
+            .listRowBackground(Color("RainNotice"))
         }
         if let held = numbers?.heldBack, held > 0 {
             Section {
                 Label("Messages held back: \(held)", systemImage: "tray.full")
-                Text("They are for you, but their sender is not one of your verified contacts.").font(.footnote)
+                Text("They are for you, but their sender is not one of your verified contacts.").rainFont(.detail)
             }
+            .foregroundStyle(Color("RainOnNotice")).tint(Color("RainOnNotice"))
+            .listRowBackground(Color("RainNotice"))
         }
     }
 
     @ViewBuilder private var networkLabel: some View {
         #if os(iOS)
-        if node.network == .off { Sign("Only while the app is open", systemImage: "moon") } else { node.network.label }
+        if node.participating && node.links.network == .off { Sign("Only while the app is open", systemImage: "moon") } else { node.links.network.label }
         #else
-        node.network.label
+        node.links.network.label
         #endif
     }
 
     private var footer: Text {
         #if os(iOS)
-        return Text("When DropNet is not on the screen, an iPhone or iPad takes part less: iOS slows Bluetooth down, stops the local network, and only Apple devices that are looking for it can find it. If you close the app by swiping it away, it stops until you open it again. For a good exchange, keep DropNet open near other people.")
+        return Text("The switch saves your choice. In the background, the local network stops and Bluetooth is limited. If you swipe DropNet away, reopen it to resume.")
         #else
-        return Text("This Mac takes part while DropNet is running, also with the window closed, but not while the Mac sleeps.")
+        return Text("The switch saves your choice. DropNet can work with the window closed, while the app is running and the Mac is awake.")
         #endif
     }
 
@@ -201,7 +259,7 @@ private struct Sign: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: image).foregroundStyle(.tint).accessibilityHidden(true)
-            Text(words).multilineTextAlignment(.trailing)
+            Text(words).rainFont(.state).multilineTextAlignment(.trailing).foregroundStyle(Color("RainState"))
         }
     }
 }
@@ -211,7 +269,7 @@ extension LinkState {
         switch self {
         case .off: Sign("Off", systemImage: "circle")
         case .starting: Sign("Starting", systemImage: "circle.dotted")
-        case .on: Sign("Working", systemImage: "checkmark.circle")
+        case .on: Sign("Available", systemImage: "checkmark.circle")
         case .lookingOnly: Sign("Finds others, but cannot be found", systemImage: "circle.lefthalf.filled")
         case .poweredOff: Sign("Bluetooth is switched off", systemImage: "xmark.circle")
         case .denied: Sign("Not allowed in the settings of the system", systemImage: "hand.raised")
@@ -230,6 +288,7 @@ struct EraseButton: View {
 
     var body: some View {
         Button("Erase everything…", role: .destructive) { asks = true }
+            .tint(Color("RainAlertInk")).rainFont(.label)
             .accessibilityIdentifier("erase")
             .confirmationDialog("Erase everything?", isPresented: $asks, titleVisibility: .visible) {
                 Button("Erase everything", role: .destructive) {
@@ -246,42 +305,108 @@ struct EraseButton: View {
     }
 }
 
+#if os(macOS)
+/// The system owns this preference. Opening the app at login never changes participation.
+private struct LoginSetting: View {
+    @Environment(\.scenePhase) private var phase
+    @State private var status: SMAppService.Status = .notRegistered
+    @State private var failed = false
+
+    var body: some View {
+        Section {
+            Toggle("Open DropNet at login", isOn: Binding(get: {
+                status == .enabled || status == .requiresApproval
+            }, set: change))
+            .rainFont(.label).tint(Color("RainSwitchOn"))
+            .accessibilityIdentifier("login")
+            if status == .requiresApproval {
+                Button("Approve in System Settings") { SMAppService.openSystemSettingsLoginItems() }
+            }
+            if failed { Text("Could not change the login setting.").rainFont(.detail) }
+            else if status == .notFound { Text("Not available on this device").rainFont(.detail) }
+        }
+        .rainRow()
+        .onAppear { refresh() }
+        .onChange(of: phase) { _, phase in if phase == .active { refresh() } }
+    }
+
+    private func refresh() {
+        #if DEBUG
+        if Participation.isInvented { return }
+        #endif
+        status = SMAppService.mainApp.status
+    }
+
+    private func change(_ on: Bool) {
+        #if DEBUG
+        if Participation.isInvented { status = on ? .enabled : .notRegistered; return }
+        #endif
+        failed = false
+        do {
+            if on { try SMAppService.mainApp.register() }
+            else { try SMAppService.mainApp.unregister() }
+        } catch { failed = true }
+        refresh()
+    }
+}
+#endif
+
 private struct ReportView: View {
     @EnvironmentObject private var node: Participation
     @State private var report = ""
 
     var body: some View {
         ScrollView {
-            Text(verbatim: report).font(.caption.monospaced()).textSelection(.enabled).padding()
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if report.isEmpty { ProgressView() }
+            else {
+                Text(verbatim: report).rainFont(.time).textSelection(.enabled).padding()
+                    .accessibilityIdentifier("reportText")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .safeAreaInset(edge: .top) {
-            Text("Model, versions, counters and recent events. No names, texts, keys, addresses or places. Nothing is sent unless you share it.")
-                .font(.footnote).padding().frame(maxWidth: .infinity, alignment: .leading).background(.bar)
+            Text("Review the versions, role, links, counts and times since startup before sharing.")
+                .rainFont(.detail).padding().frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color("RainSheet"))
         }
+        .rainPage()
         .navigationTitle("Test report")
-        .toolbar { ShareLink(item: report).disabled(report.isEmpty) }
+        .toolbar { ShareLink(item: report).disabled(report.isEmpty).accessibilityIdentifier("shareReport") }
         .task { report = await node.report() }
     }
 }
 
 private struct LicencesView: View {
-    @State private var text = ""
+    @State private var licence = ""
+    @State private var rethink = ""
+    @State private var spline = ""
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("DropNet is free software under the GNU General Public License, version 3 or later. It comes without any warranty.")
                 Text("This app uses only its own code and the libraries of the system.")
-                Text(verbatim: text).font(.caption.monospaced())
+                DisclosureGroup {
+                    Text(verbatim: rethink).rainFont(.detail)
+                } label: { Text(verbatim: "Rethink Sans · SIL OFL 1.1").rainFont(.label) }
+                DisclosureGroup {
+                    Text(verbatim: spline).rainFont(.detail)
+                } label: { Text(verbatim: "Spline Sans Mono · SIL OFL 1.1").rainFont(.label) }
+                Text(verbatim: licence).rainFont(.time)
             }
             .padding()
         }
+        .rainPage()
         .navigationTitle("Licences")
         .task {
-            if let file = Bundle.main.url(forResource: "LICENSE", withExtension: nil) {
-                text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
-            }
+            licence = read("LICENSE", nil)
+            rethink = read("OFL-RethinkSans", "txt")
+            spline = read("OFL-SplineSansMono", "txt")
         }
+    }
+
+    private func read(_ name: String, _ ext: String?) -> String {
+        guard let file = Bundle.main.url(forResource: name, withExtension: ext) else { return "" }
+        return (try? String(contentsOf: file, encoding: .utf8)) ?? ""
     }
 }

@@ -9,20 +9,31 @@ struct ParticipationWidgets: WidgetBundle {
 }
 
 struct ParticipationWidget: Widget {
+    private func status(_ context: ActivityViewContext<ParticipationAttributes>) -> Text {
+        guard !context.isStale, let time = context.state.confirmed else { return Text("Open DropNet to check") }
+        return Text("Bluetooth available at \(time.formatted(date: .omitted, time: .shortened))")
+    }
+
     var body: some WidgetConfiguration {
-        ActivityConfiguration(for: ParticipationAttributes.self) { _ in
-            Label("DropNet is taking part", systemImage: "point.3.connected.trianglepath.dotted")
+        ActivityConfiguration(for: ParticipationAttributes.self) { context in
+            Label { status(context) } icon: { Image(systemName: "point.3.connected.trianglepath.dotted") }
                 .font(.headline)
+                .foregroundStyle(Color("RainText"))
                 .padding()
-        } dynamicIsland: { _ in
+                .activityBackgroundTint(Color("RainCanvas"))
+        } dynamicIsland: { context in
             DynamicIsland {
-                DynamicIslandExpandedRegion(.center) { Text("DropNet is taking part") }
+                DynamicIslandExpandedRegion(.center) {
+                    status(context).foregroundStyle(Color("RainPrimary"))
+                }
             } compactLeading: {
-                Image(systemName: "point.3.connected.trianglepath.dotted").accessibilityLabel("DropNet is taking part")
+                Image(systemName: "point.3.connected.trianglepath.dotted")
+                    .foregroundStyle(Color("RainPrimary")).accessibilityLabel(status(context))
             } compactTrailing: {
                 EmptyView()
             } minimal: {
-                Image(systemName: "point.3.connected.trianglepath.dotted").accessibilityLabel("DropNet is taking part")
+                Image(systemName: "point.3.connected.trianglepath.dotted")
+                    .foregroundStyle(Color("RainPrimary")).accessibilityLabel(status(context))
             }
         }
     }

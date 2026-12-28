@@ -310,10 +310,11 @@ final class PersistenceTests: XCTestCase {
             try db.run("DROP INDEX oldest")
             try db.run("CREATE TABLE delivered (id BLOB PRIMARY KEY, until INTEGER NOT NULL)")
             try db.run("INSERT INTO delivered VALUES(?,?)",[key,494096])
+            try db.run("ALTER TABLE message DROP COLUMN earlier")
             try db.run("PRAGMA user_version=1")
         }
         let n = try time.node(path:file.path)
-        XCTAssertEqual(try n.db.count("PRAGMA user_version",key:"user_version"),2)
+        XCTAssertEqual(try n.db.count("PRAGMA user_version",key:"user_version"),3)
         XCTAssertEqual(try n.db.rows("PRAGMA index_info(due_release)").first?.string("name"),"release")
         XCTAssertEqual(try n.db.count("SELECT count(*) n FROM delivered WHERE id=? AND sender IS NULL",[key]),1)
     }

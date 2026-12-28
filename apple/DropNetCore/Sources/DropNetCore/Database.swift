@@ -55,11 +55,11 @@ final class Database {
         if version == 0 {
             guard try count("SELECT count(*) n FROM sqlite_master") == 0 else { throw StoreError.invalidDatabase }
             try transaction {
-                for statement in Self.schema { try run(statement) }
-                for statement in Self.version2 { try run(statement) }
-                try run("PRAGMA user_version = 2")
+                for statement in Self.schema + Self.version2 { try run(statement) }
+                try run(Self.version3)
+                try run("PRAGMA user_version = 3")
             }
-        } else if version != 1 && version != 2 { throw StoreError.incompatibleSchema(version) }
+        } else if !(1...3).contains(version) { throw StoreError.incompatibleSchema(version) }
         guard try rows("PRAGMA quick_check(1)").first?.string("quick_check") == "ok" else {
             throw StoreError.invalidDatabase
         }
@@ -73,10 +73,11 @@ final class Database {
         // Request a hardware flush on Apple for both committed writes and WAL checkpoints.
         try run("PRAGMA fullfsync = ON")
         try run("PRAGMA checkpoint_fullfsync = ON")
-        if version == 1 {
+        if version == 1 || version == 2 {
             try transaction {
-                for statement in Self.version2 { try run(statement) }
-                try run("PRAGMA user_version = 2")
+                if version == 1 { for statement in Self.version2 { try run(statement) } }
+                try run(Self.version3)
+                try run("PRAGMA user_version = 3")
             }
         }
         // Find the next sixteen releases without sorting the entire remaining queue each time.
@@ -165,6 +166,8 @@ final class Database {
         "CREATE INDEX relayed ON inventory(via,arrival) WHERE own=0 AND tag=212 AND raw IS NOT NULL",
         "CREATE INDEX oldest ON inventory(arrival) WHERE own=0 AND tag=212 AND raw IS NOT NULL"
     ]
+    // NULL on old rows. We cannot infer the recipient of a past send from today's contact.
+    private static let version3 = "ALTER TABLE message ADD COLUMN earlier INTEGER"
     private static let schema = [
         "CREATE TABLE meta (name TEXT PRIMARY KEY, value INTEGER NOT NULL)",
         "INSERT INTO meta VALUES ('clock',0),('receipts',1)",

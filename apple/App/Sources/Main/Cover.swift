@@ -18,11 +18,10 @@ final class Cover: NSObject {
     @objc private func hide(_ note: Notification) {
         guard let scene = note.object as? UIWindowScene, windows[ObjectIdentifier(scene)] == nil else { return }
         let page = UIViewController()
-        page.view.backgroundColor = .systemBackground
-        let name = UILabel()
-        name.text = "DropNet"
-        name.font = .preferredFont(forTextStyle: .title1)
-        name.textColor = .secondaryLabel
+        page.view.backgroundColor = UIColor(named: "RainCanvas") ?? .systemBackground
+        let name = UIImageView(image: UIImage(named: "RainSignature"))
+        name.tintColor = UIColor(named: "RainLink") ?? .label
+        name.contentMode = .scaleAspectFit
         name.translatesAutoresizingMaskIntoConstraints = false
         page.view.addSubview(name)
         NSLayoutConstraint.activate([name.centerXAnchor.constraint(equalTo: page.view.centerXAnchor),
