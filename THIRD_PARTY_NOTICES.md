@@ -29,6 +29,10 @@ JAR come from Gradle. Original notices are retained. See
 
 ## Apple app
 
+The app bundles the same two variable fonts as Android, both under the SIL Open Font
+License 1.1. The licence texts for [Rethink Sans 1.001](apple/App/Resources/OFL-RethinkSans.txt)
+and [Spline Sans Mono 1.004](apple/App/Resources/OFL-SplineSansMono.txt) are also in Network → Licences.
+
 The app uses system frameworks including CryptoKit, SQLite, CoreBluetooth and
 Network. [Project generation](apple/App/make-project.sh) downloads XcodeGen 2.49.1.
 On Linux the Swift package uses `swift-crypto` 5.4.0 and `swift-asn1` 1.8.1

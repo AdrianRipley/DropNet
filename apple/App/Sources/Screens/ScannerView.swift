@@ -25,23 +25,35 @@ struct ScannerView: View {
                     .ignoresSafeArea(edges: .bottom)
                     .overlay(alignment: .bottom) {
                         Text("Point the camera at the code")
-                            .padding(10).background(.regularMaterial, in: Capsule()).padding(24)
+                            .rainFont(.label).multilineTextAlignment(.center)
+                            .foregroundStyle(Color("RainText"))
+                            .padding(16).background(Color("RainCanvas"), in: RoundedRectangle(cornerRadius: 20))
+                            .padding(24)
                     }
                     .accessibilityElement()
                     .accessibilityLabel("Camera. Point it at the code.")
             case .denied:
                 ContentUnavailableView {
                     Label("DropNet may not use the camera", systemImage: "video.slash")
+                        .rainFont(.title)
                 } description: {
                     Text("You can allow it in the settings of the system, or paste the code instead.")
+                        .rainFont(.body).foregroundStyle(RainDetail())
                 } actions: {
                     #if os(iOS)
                     Button("Open Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
+                        .buttonStyle(RainAction())
                     #endif
                 }
-            case .missing: Notice("No camera", "video.slash", "Paste the code instead.")
+            case .missing:
+                ContentUnavailableView {
+                    Label("No camera", systemImage: "video.slash").rainFont(.title)
+                } description: {
+                    Text("Paste the code instead.").rainFont(.body).foregroundStyle(RainDetail())
+                }
             }
         }
+        .rainPage()
         .task { await camera.start() }
         .onDisappear { camera.stop() }
         .onChange(of: camera.text) { _, text in

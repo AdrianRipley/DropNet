@@ -8,7 +8,10 @@ struct WelcomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                Text("DropNet").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                Image("RainSignature").resizable().scaledToFit().frame(maxWidth: 218)
+                    .foregroundStyle(Color("RainLink"))
+                    .accessibilityLabel("DropNet").accessibilityAddTraits(.isHeader)
+                RainArt(scene: .welcome)
                 point("point.3.connected.trianglepath.dotted",
                       "Messages pass from one nearby device to the next, without Internet, until they meet the person they are for. They may arrive late or not at all.")
                 point("exclamationmark.shield",
@@ -19,9 +22,10 @@ struct WelcomeView: View {
                     Button { node.finishWelcome(participate: true) } label: {
                         Text("Start taking part").frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(RainAction())
                     .accessibilityIdentifier("start")
                     Button("Not now") { node.finishWelcome(participate: false) }
+                        .rainFont(.label).foregroundStyle(Color("RainLink")).frame(minHeight: 48)
                         .accessibilityIdentifier("notNow")
                 }
                 .controlSize(.large)
@@ -30,12 +34,13 @@ struct WelcomeView: View {
             .frame(maxWidth: 560)
             .frame(maxWidth: .infinity)
         }
+        .rainPage()
     }
 
     private func point(_ image: String, _ text: LocalizedStringKey) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 16) {
             Image(systemName: image).font(.title2).foregroundStyle(.tint).frame(width: 36).accessibilityHidden(true)
-            Text(text).fixedSize(horizontal: false, vertical: true)
+            Text(text).rainFont(.body).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

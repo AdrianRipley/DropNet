@@ -24,6 +24,7 @@ targets:
     sources:
       - App/LiveActivity
       - App/Resources/Localizable.xcstrings
+      - App/Resources/FirstRain.xcassets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.dropnet.app.live
