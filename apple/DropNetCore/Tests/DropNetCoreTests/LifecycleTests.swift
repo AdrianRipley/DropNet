@@ -41,6 +41,9 @@ final class LifecycleTests: XCTestCase {
         let code = try XCTUnwrap(b.me?.code)
         XCTAssertEqual(try a.addContact(name:"other",code:code,inPerson:true).0,.duplicateKey)
         XCTAssertEqual(try a.addContact(name:"  ",code:code,inPerson:true).0,.invalidName)
+        for name in ["\u{200D}", "a\u{0}b", "a\nb"] {
+            XCTAssertEqual(try a.addContact(name:name,code:code,inPerson:true).0,.invalidName)
+        }
         XCTAssertEqual(try a.addContact(name:"other",code:"?",inPerson:true).0,.invalidCode)
         XCTAssertEqual(try a.addContact(name:"self",code:XCTUnwrap(a.me?.code),inPerson:true).0,.isSelf)
         XCTAssertEqual(try a.rename(contact:id,name:"new"),.replaced)

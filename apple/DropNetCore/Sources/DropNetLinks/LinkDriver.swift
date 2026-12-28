@@ -72,6 +72,11 @@ public final class LinkDriver {
             kind = frame[frame.startIndex]
             pieces = framing.cut(frame, limit: limit)
         }
+        // A transport can lose its usable value length, including while a frame is queued.
+        guard let piece = pieces.first, !(framing is ValueFraming) || piece.count <= limit else {
+            broken = "bad value length"
+            return nil
+        }
         sending = true
         waiting = waiting ?? now
         return pieces.removeFirst()

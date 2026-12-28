@@ -141,11 +141,81 @@ final class PersistenceTests: XCTestCase {
         XCTAssertEqual(n.accept(item,via:"v",file:true,pending:&pending),1)
     }
 
+    func testDeletedTextAndReceiptPrivacyAcrossRestartAndClockRollback() throws {
+        let owner = try LocalIdentity(), vault = Vault()
+        let a = try time.node(LocalIdentity()), b = try time.node(LocalIdentity())
+        do {
+            let n = try time.node(owner,path:file.path,vault:vault)
+            let contact = try n.add(a)
+            _ = try n.add(b,name:"second")
+            for sender in [a,b] {
+                XCTAssertEqual(try sender.send(contact:sender.add(n),text:"one",days:3),.saved)
+                _ = try n.importFile(sender.export().0)
+            }
+            XCTAssertEqual(try n.db.count("SELECT count(*) n FROM due"),2)
+            let message = try XCTUnwrap(n.messages(contact:contact,limit:1).first)
+            XCTAssertTrue(try n.delete(message:message.id))
+            time.ms -= 25*hourMS
+            try n.removeContact(contact)
+            XCTAssertEqual(try n.db.count("SELECT count(*) n FROM due"),1)
+            XCTAssertEqual(try n.db.count("SELECT count(*) n FROM delivered"),2)
+        }
+        do {
+            let n = try time.node(owner,path:file.path,vault:vault)
+            XCTAssertEqual(try n.db.count("SELECT count(*) n FROM due"),1)
+            try n.saveReceipts(false)
+            XCTAssertEqual(try n.db.count("SELECT count(*) n FROM due"),0)
+            try n.saveReceipts(true)
+        }
+        time.ms += 26*hourMS
+        let n = try time.node(owner,path:file.path,vault:vault)
+        XCTAssertTrue(n.receipts)
+        XCTAssertEqual(try n.counters()["receipts_released"],0)
+        XCTAssertEqual(try n.overview().carried,2)
+    }
+
+    func testFailedDisableIsRetriedAndCannotReviveOldReceipts() throws {
+        for enable in [false,true] {
+            let a = try time.node(LocalIdentity()), b = try time.node(LocalIdentity())
+            _ = try b.add(a)
+            XCTAssertEqual(try a.send(contact:a.add(b),text:"test",days:1),.saved)
+            try meet(a,b)
+            try b.db.run("CREATE TRIGGER broken BEFORE DELETE ON due BEGIN SELECT RAISE(ABORT,'full'); END")
+            XCTAssertThrowsError(try b.saveReceipts(false))
+            XCTAssertFalse(b.receipts)
+            try b.db.run("DROP TRIGGER broken")
+            if enable { try b.saveReceipts(true) }
+            _ = try b.maintain()
+            XCTAssertEqual(try b.db.count("SELECT count(*) n FROM due"),0)
+            XCTAssertEqual(try b.db.count("SELECT value n FROM meta WHERE name='receipts'"),enable ? 1 : 0)
+        }
+    }
+
+    func testReceiptPromotionReusesRememberedSlotAfterRestart() throws {
+        let old = try pseudo(1), new = try pseudo(2)
+        do {
+            let n = try time.node(path:file.path)
+            n.receiptCapacity = 1
+            XCTAssertEqual(try n.importFile(writeFile([old.1,new.0])).stored,2)
+            try n.db.run("UPDATE inventory SET raw=NULL WHERE id=?", [new.0.id])
+            try n.db.run("""
+                WITH RECURSIVE seq(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM seq WHERE x<4095)
+                INSERT INTO inventory(id,tag,expires,arrival) SELECT randomblob(16),212,494072,0 FROM seq
+                """)
+            XCTAssertEqual(try n.importFile(writeFile([new.1])).stored,1)
+        }
+        let n = try time.node(path:file.path)
+        XCTAssertEqual(try n.db.count("SELECT count(*) n FROM inventory WHERE raw IS NULL"),4096)
+        XCTAssertEqual(try n.export().0,writeFile([new.1]))
+        XCTAssertEqual(try n.importFile(writeFile([old.0])).known,1)
+    }
+
     func testMigrationRetainsLegacyDeliveryIds() throws {
         let key = try pseudo(1).0.id
         do {
             let db = try Database(file.path)
             try db.run("DROP TABLE delivered")
+            try db.run("DROP INDEX due_release")
             try db.run("DROP INDEX relayed")
             try db.run("DROP INDEX oldest")
             try db.run("CREATE TABLE delivered (id BLOB PRIMARY KEY, until INTEGER NOT NULL)")
@@ -154,6 +224,7 @@ final class PersistenceTests: XCTestCase {
         }
         let n = try time.node(path:file.path)
         XCTAssertEqual(try n.db.count("PRAGMA user_version",key:"user_version"),2)
+        XCTAssertEqual(try n.db.rows("PRAGMA index_info(due_release)").first?.string("name"),"release")
         XCTAssertEqual(try n.db.count("SELECT count(*) n FROM delivered WHERE id=? AND sender IS NULL",[key]),1)
     }
 
@@ -251,6 +322,12 @@ final class PersistenceTests: XCTestCase {
         XCTAssertEqual(try a.send(contact:peer,text:"ahead",days:1),.saved)
         try meet(a,node)
         XCTAssertEqual(try node.chats().first?.last.text,"ahead")
+        let middle = try node.weekly(hour+700)
+        try a.db.run("UPDATE contact SET weekly=? WHERE id=?", [middle,peer])
+        time.ms += 1000
+        XCTAssertEqual(try a.send(contact:peer,text:"retained",days:1),.saved)
+        try meet(a,node)
+        XCTAssertEqual(try node.chats().first?.last.text,"retained")
         let name = try XCTUnwrap(node.db.rows("SELECT name FROM weekly ORDER BY last LIMIT 1").first?.string("name"))
         vault.values[name] = Data([0])
         XCTAssertThrowsError(try node.consider([Arrival(item:pseudo(1).0,time:time.ms)],time:time.ms))
@@ -258,5 +335,20 @@ final class PersistenceTests: XCTestCase {
         XCTAssertEqual(try node.db.count("SELECT count(*) n FROM weekly WHERE name=?", [name]),0)
         XCTAssertNotEqual(try node.weekly(hour),weekly)
         XCTAssertNoThrow(try node.consider([Arrival(item:pseudo(1).0,time:time.ms)],time:time.ms))
+    }
+
+    func testWeeklyLimitWaitsForConfirmedDeletion() throws {
+        let vault = Vault(), n = try time.node(LocalIdentity(),vault:vault), hour = time.ms/hourMS
+        let first = try n.weekly(hour)
+        for i in 1..<64 { _ = try n.weekly(hour+Int64(i*700)) }
+        XCTAssertEqual(try n.weekly(hour+335),first)
+        XCTAssertThrowsError(try n.weekly(hour+336))
+        time.ms += 528*hourMS
+        _ = try n.maintain()
+        XCTAssertEqual(vault.values.count,64)
+        time.ms += hourMS
+        _ = try n.maintain()
+        XCTAssertEqual(vault.values.count,64)
+        XCTAssertNotEqual(try n.weekly(time.ms/hourMS),first)
     }
 }

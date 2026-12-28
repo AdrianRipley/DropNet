@@ -6,7 +6,7 @@ import Foundation
 public final class EventLog {
     private let capacity: Int
     private let elapsed: () -> Int64
-    private let start: Int64
+    private var start: Int64
     public private(set) var lines: [String] = []
 
     public init(capacity: Int = 200, elapsed: @escaping () -> Int64) {
@@ -17,6 +17,11 @@ public final class EventLog {
     public func add(_ event: String) {
         if lines.count == capacity { lines.removeFirst() }
         lines.append(String(format: "+%.1f s ", Double(elapsed() - start) / 1000) + String(event.prefix(200)))
+    }
+
+    func clear() {
+        lines.removeAll()
+        start = elapsed()
     }
 }
 

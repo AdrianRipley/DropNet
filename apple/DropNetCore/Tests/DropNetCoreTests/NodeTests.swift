@@ -52,6 +52,25 @@ extension Core {
 final class NodeTests: XCTestCase {
     let time = Time()
 
+    func testLifetimeAddsMillisecondJitterBeforeRounding() throws {
+        let a = try time.node(LocalIdentity()), peer = try a.add(time.node(LocalIdentity()))
+        time.ms += 1
+        for days in [1,3,7] {
+            let span = (days == 1 ? 6 : 12)*hourMS
+            for offset in [-span, -1, 0, span] {
+                a.expiryOffset = { range in
+                    XCTAssertEqual(range,-span...span)
+                    return offset
+                }
+                XCTAssertEqual(try a.send(contact:peer,text:"\u{2003}test\u{00a0}",days:days),.saved)
+                let rounded = (time.ms + offset + hourMS-1)/hourMS
+                let message = try XCTUnwrap(a.messages(contact:peer,limit:1).first)
+                XCTAssertEqual(message.expires,(rounded+Int64(days*24))*hourMS)
+                XCTAssertEqual(message.text,"test")
+            }
+        }
+    }
+
     func testPrivateOpeningRestartAndReceipt() throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:file) }
@@ -106,6 +125,7 @@ final class NodeTests: XCTestCase {
         try meet(c,b)
         XCTAssertEqual(try b.overview().heldBack,1)
         XCTAssertTrue(try b.verify(contact:sender,shown:XCTUnwrap(c.me)))
+        XCTAssertEqual(try b.db.count("SELECT count(*) n FROM due"),1,"only the new sender")
         XCTAssertEqual(try b.messages(contact:sender,limit:10).count,2)
         let message = try XCTUnwrap(c.messages(contact:target,limit:1).first)
         XCTAssertFalse(try c.delete(message:message.id))

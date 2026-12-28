@@ -34,8 +34,9 @@ struct Budget {
     }
 
     mutating func consume(_ elapsed: Int64, via: String, attempt: Bool) {
+        guard attempt else { return } // A known id leaves this slot reserved until the link ends.
         reserved[via,default:0] -= 1
-        if attempt { attempts.append((elapsed,via)) }
+        attempts.append((elapsed,via))
     }
 
     mutating func canStore(_ elapsed: Int64, via: String) -> Bool {

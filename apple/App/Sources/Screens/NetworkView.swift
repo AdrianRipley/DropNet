@@ -13,6 +13,7 @@ struct NetworkView: View {
     @Environment(\.openURL) private var openURL
     @State private var numbers: Overview?
     @State private var receipts = true
+    @State private var receiptsFailed = false
     @State private var imports = false
     @State private var exports = false
     @State private var bundle = BundleFile(data: Data())
@@ -85,6 +86,11 @@ struct NetworkView: View {
         .alert("File", isPresented: Binding { message != nil } set: { if !$0 { message = nil } }, presenting: message) { _ in
             Button("OK") {}
         } message: { $0 }
+        .alert("Delivery confirmations", isPresented: $receiptsFailed) {
+            Button("OK") {}
+        } message: {
+            Text("Nothing has been deleted. Check that there is free space on this device, then try again.")
+        }
         .confirmationDialog("Make new keys?", isPresented: $replaces, titleVisibility: .visible) {
             Button("Make new keys", role: .destructive) { node.replaceIdentity() }
             Button("Not now", role: .cancel) {}
@@ -143,7 +149,10 @@ struct NetworkView: View {
     private var receiptsBinding: Binding<Bool> {
         Binding { receipts } set: { new in
             receipts = new
-            Task { try? await node.ask { $0.receipts = new } }
+            Task {
+                do { try await node.ask { try $0.saveReceipts(new) } }
+                catch { receiptsFailed = true; await load() }
+            }
         }
     }
 

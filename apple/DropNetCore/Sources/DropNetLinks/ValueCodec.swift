@@ -27,7 +27,7 @@ public struct ValueFraming: Framing {
     public init() {}
 
     public mutating func cut(_ frame: Data, limit: Int) -> [Data] {
-        precondition((1...maxFrame).contains(frame.count) && limit >= 2)
+        guard (1...maxFrame).contains(frame.count), limit >= 2 else { return [] }
         let step = min(limit, Self.maxValue) - 1
         var values: [Data] = []
         var rest = Data(frame)

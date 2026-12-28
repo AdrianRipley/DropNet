@@ -56,6 +56,7 @@ final class StubTransport: Transport {
     var calls: [String] = []
     func start() { calls.append("start") }
     func stop() { calls.append("stop") }
+    func forgetNeighbours() { calls.append("forget") }
     func hurry() { calls.append("hurry") }
     func foreground(_ yes: Bool) { calls.append("foreground \(yes)") }
 }
@@ -81,6 +82,21 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(left.finished, "done"); XCTAssertEqual(right.finished, "done")
         XCTAssertEqual(right.end(), .moved)
         XCTAssertNil(right.next(limit: 20, now: 0))
+    }
+
+    func testMissingOrShrinkingBluetoothLimitClosesOnlyTheLink() throws {
+        for limit in [0,1,10] {
+            let session = ScriptedSession(out: [Data(count: 60)], expected: 1)
+            let driver = LinkDriver(session: session, framing: ValueFraming(), now: 0)
+            driver.start()
+            if limit == 10 {
+                let piece = try XCTUnwrap(driver.next(limit: 20, now: 1))
+                driver.sent(piece)
+            }
+            XCTAssertNil(driver.next(limit: limit, now: 2))
+            XCTAssertEqual(driver.finished,"bad value length")
+            XCTAssertEqual(driver.end(),.failed)
+        }
     }
 
     func testTheNextFrameIsAskedOnlyWhenTheOneBeforeHasLeft() {
@@ -302,6 +318,51 @@ final class EngineTests: XCTestCase {
             engine.foreground(true)
             XCTAssertEqual(node.maintained, 1)
             XCTAssertFalse(engine.held)
+        }
+    }
+
+    func testEraseClearsLinkStateAndReport() {
+        let queue = DispatchQueue(label: "test"), node = StubNode(), transport = StubTransport()
+        let replacement = StubNode()
+        var time: Int64 = 0
+        let engine = Engine(queue: queue, wall: { time }, elapsed: { time })
+        queue.sync {
+            engine.add(transport)
+            engine.use(node)
+            engine.participate(true)
+            engine.log.add("before")
+            node.onChange?(.offer)
+            node.onChange?(.arrived)
+            time = 15000
+            engine.forgetInstallation()
+            XCTAssertEqual(transport.calls.last,"forget")
+            XCTAssertFalse(engine.participating)
+            XCTAssertNil(engine.node)
+            XCTAssertEqual(engine.revision,0)
+            engine.log.add("after")
+            XCTAssertEqual(engine.log.lines,["+0.0 s after"])
+            engine.use(replacement)
+            engine.participate(true)
+        }
+        queue.sync {
+            XCTAssertEqual(replacement.maintained, 1, "old arrivals cannot schedule work on a new installation")
+            XCTAssertFalse(transport.calls.contains("hurry"))
+        }
+    }
+
+    func testQueuedMaintenanceWaitsWhenBackgroundTimeRunsOut() {
+        let queue = DispatchQueue(label: "test"), node = StubNode()
+        let engine = Engine(queue: queue, wall: milliseconds, elapsed: milliseconds, hidesOffScreen: true)
+        queue.sync {
+            engine.use(node)
+            node.maintained = 0
+            node.onChange?(.arrived)
+            engine.rest()
+        }
+        queue.sync {
+            XCTAssertEqual(node.maintained,0)
+            engine.foreground(true)
+            XCTAssertEqual(node.maintained,1)
         }
     }
 

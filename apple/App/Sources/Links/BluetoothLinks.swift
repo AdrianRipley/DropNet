@@ -28,6 +28,7 @@ final class BluetoothLinks: NSObject, Transport {
     private var serving = false
     /// Nil while the system has not answered yet.
     private var advertising: Bool?
+    private var retryDelay: Int64 = 10_000
     private var lookAgain = false
 
     private var call: Call?
@@ -64,7 +65,10 @@ final class BluetoothLinks: NSObject, Transport {
     private final class Guest {
         let central: CBCentral
         let driver: LinkDriver
-        init(_ central: CBCentral, driver: LinkDriver) { self.central = central; self.driver = driver }
+        let started: Int64
+        init(_ central: CBCentral, driver: LinkDriver, started: Int64) {
+            self.central = central; self.driver = driver; self.started = started
+        }
     }
 
     init(engine: Engine) { self.engine = engine; super.init() }
@@ -98,6 +102,12 @@ final class BluetoothLinks: NSObject, Transport {
         pauses.clear()
     }
 
+    func forgetNeighbours() {
+        labels = Labels()
+        pauses.clear()
+        schedule = ScanSchedule()
+    }
+
     func hurry() {
         schedule.hurry(now: engine.elapsed())
         if background { restartScan() }
@@ -113,18 +123,25 @@ final class BluetoothLinks: NSObject, Transport {
 
     /// Brings the radio to what the user wants and what the system allows.
     private func refresh() {
+        // A stop can race restoration, before either manager first reports poweredOn.
+        if central?.state == .poweredOn {
+            for old in restoredNeighbours { central?.cancelPeripheralConnection(old) }
+            restoredNeighbours = []
+            if !wanted, schedule.scanning || central?.isScanning == true { central?.stopScan() }
+        }
+        if !wanted, server?.state == .poweredOn, !restoredServices.isEmpty || (!serving && server?.isAdvertising == true) {
+            restoredServices = []
+            server?.stopAdvertising()
+            withdraw()
+        }
         let canLook = wanted && central?.state == .poweredOn
         if canLook != looking {
             looking = canLook
             if canLook {
-                // Encounters that were under way when the system closed the app cannot go on.
-                for old in restoredNeighbours { central?.cancelPeripheralConnection(old) }
-                restoredNeighbours = []
                 schedule.reset()
                 scan()
             } else {
                 closeCall("stopped", record: false)
-                if schedule.scanning, central?.state == .poweredOn { central?.stopScan() }
                 schedule.reset()
                 scanGeneration += 1
             }
@@ -132,7 +149,7 @@ final class BluetoothLinks: NSObject, Transport {
         let canServe = wanted && server?.state == .poweredOn
         if canServe != serving {
             serving = canServe
-            if canServe { publish() } else {
+            if canServe { retryDelay = 10_000; publish() } else {
                 let on = server?.state == .poweredOn
                 for id in Array(guests.keys) { closeGuest(id, "stopped", tell: on) }
                 advertising = nil
@@ -228,7 +245,8 @@ final class BluetoothLinks: NSObject, Transport {
         guard looking, call == nil else { return }
         let id = neighbour.identifier
         if !OneLink.mayCall(id, calling: nil, guests: Set(guests.keys))
-            || pauses.blocked(id.uuidString, now: now, revision: engine.revision) {
+            || pauses.blocked(id.uuidString, now: now, revision: engine.revision)
+            || !engine.slots.take(incoming: false) {
             // On screen the scan starts again by itself. In the background this runs if the system lets the app go on.
             if background, !lookAgain {
                 lookAgain = true
@@ -240,12 +258,12 @@ final class BluetoothLinks: NSObject, Transport {
             }
             return
         }
-        guard engine.slots.take(incoming: false) else { return }
         schedule.hurry(now: now)
         call = Call(neighbour, started: now, revision: engine.revision)
         neighbour.delegate = self
         scan()
         tickWhileLinked()
+        engine.linksChanged?() // Include connection and discovery in the background task.
         central?.connect(neighbour, options: nil)
     }
 
@@ -299,7 +317,9 @@ final class BluetoothLinks: NSObject, Transport {
         guard let server else { return }
         // After the system has closed and opened the app again, the service is still there with its subscribers.
         if let old = restoredServices.first(where: { $0.uuid == Self.service }),
-           let tx = old.characteristics?.first(where: { $0.uuid == Self.tx }) as? CBMutableCharacteristic {
+           old.characteristics?.contains(where: { $0.uuid == Self.rx && $0.properties.contains([.write, .writeWithoutResponse]) }) == true,
+           let tx = old.characteristics?.first(where: { $0.uuid == Self.tx }) as? CBMutableCharacteristic,
+           tx.properties.contains(.notify) {
             restoredServices = []
             notify = tx
             for central in tx.subscribedCentrals ?? [] {
@@ -310,6 +330,7 @@ final class BluetoothLinks: NSObject, Transport {
             return
         }
         restoredServices = []
+        if server.isAdvertising { server.stopAdvertising() }
         withdraw()
         let rx = CBMutableCharacteristic(type: Self.rx, properties: [.write, .writeWithoutResponse], value: nil,
                                          permissions: [.writeable])
@@ -323,6 +344,17 @@ final class BluetoothLinks: NSObject, Transport {
     /// Only the service: no name or other data.
     private func advertise() { server?.startAdvertising([CBAdvertisementDataServiceUUIDsKey: [Self.service]]) }
 
+    private func retryPublication(addService: Bool) {
+        advertising = false
+        state = currentState()
+        guard let tx = notify else { return }
+        engine.after(retryDelay) { [weak self, weak tx] in
+            guard let self, let tx, self.notify === tx, self.serving, self.advertising == false else { return }
+            if addService { self.publish() } else { self.advertise() }
+        }
+        retryDelay = min(300_000, retryDelay * 2)
+    }
+
     private func welcome(_ central: CBCentral) {
         let id = central.identifier
         // One link for each connection, also when it is over.
@@ -331,9 +363,15 @@ final class BluetoothLinks: NSObject, Transport {
         case .refused: sayGoodbye(central); return
         case .new: break
         }
-        guard serving, OneLink.mayWelcome(id, calling: call?.neighbour.identifier), engine.slots.take(incoming: true) else {
+        guard serving, OneLink.mayWelcome(id, calling: call?.neighbour.identifier) else {
             sayGoodbye(central)
             return
+        }
+        if !engine.slots.take(incoming: true) {
+            let waiting = guests.map { (id: $0.key, since: $0.value.started, greeted: $0.value.driver.greeted) }
+            guard let silent = silentGuest(waiting, now: engine.elapsed()) else { sayGoodbye(central); return }
+            closeGuest(silent, "silent")
+            guard engine.slots.take(incoming: true) else { sayGoodbye(central); return }
         }
         guard let driver = engine.open(initiator: false, neighbour: labels.label(for: id.uuidString), link: .bluetooth,
                                        framing: ValueFraming()) else {
@@ -341,7 +379,7 @@ final class BluetoothLinks: NSObject, Transport {
             sayGoodbye(central)
             return
         }
-        let guest = Guest(central, driver: driver)
+        let guest = Guest(central, driver: driver, started: engine.elapsed())
         guests[id] = guest
         schedule.hurry(now: engine.elapsed())
         server?.setDesiredConnectionLatency(.low, for: central)
@@ -429,8 +467,9 @@ extension BluetoothLinks: CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
-        guard let call = current(peripheral), characteristic.uuid == Self.tx, call.driver == nil else { return }
-        guard error == nil, characteristic.isNotifying else { closeCall("no notifications"); return }
+        guard let call = current(peripheral), characteristic.uuid == Self.tx else { return }
+        guard error == nil, characteristic.isNotifying else { endCall("no notifications"); return }
+        guard call.driver == nil else { return }
         guard let driver = engine.open(initiator: true, neighbour: labels.label(for: peripheral.identifier.uuidString),
                                        link: .bluetooth, framing: ValueFraming()) else {
             closeCall("not now"); return
@@ -450,8 +489,8 @@ extension BluetoothLinks: CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
-        guard let call = current(peripheral), !call.end.pending, characteristic.uuid == Self.tx, error == nil,
-              let value = characteristic.value else { return }
+        guard let call = current(peripheral), !call.end.pending, characteristic.uuid == Self.tx else { return }
+        guard error == nil, let value = characteristic.value else { endCall("notification failed"); return }
         // The neighbour cannot disconnect: this value asks for it.
         // It can come even before the confirmation of the subscription.
         if value == ValueFraming.close { endCall("closed by the neighbour"); return }
@@ -478,14 +517,21 @@ extension BluetoothLinks: CBPeripheralManagerDelegate {
         guard serving else { return }
         if error == nil { advertise(); return }
         engine.log.add("ble service not added")
-        advertising = false
-        state = currentState()
-        engine.after(10_000) { [weak self] in if let self, self.serving, self.advertising == false { self.publish() } }
+        retryPublication(addService: true)
     }
 
     func peripheralManagerDidStartAdvertising(_ peripheral: CBPeripheralManager, error: Error?) {
-        advertising = serving && error == nil
-        if error != nil { engine.log.add("ble not announced") }
+        guard serving else {
+            if peripheral.state == .poweredOn { peripheral.stopAdvertising() }
+            return
+        }
+        if error != nil, !peripheral.isAdvertising {
+            engine.log.add("ble not announced")
+            retryPublication(addService: false)
+            return
+        }
+        retryDelay = 10_000
+        advertising = true
         state = currentState()
     }
 

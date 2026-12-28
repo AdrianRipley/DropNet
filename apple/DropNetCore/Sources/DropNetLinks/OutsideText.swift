@@ -21,11 +21,17 @@ public func contactToReplace(name: String, code: String, in contacts: [Contact])
 /// The beginning of a `.dropnet` file, never more than what the largest node writes, which holds 40,000 envelopes and
 /// 100,000 receipts: the size comes from outside.
 public func readBundle(_ file: URL, limit: Int = 8 + 40_000 * 1_015 + 100_000 * 55) throws -> Data {
+    try readBundlePrefix(file, limit: limit).data
+}
+
+public func readBundlePrefix(_ file: URL, limit: Int = 8 + 40_000 * 1_015 + 100_000 * 55) throws
+    -> (data: Data, truncated: Bool) {
     let handle = try FileHandle(forReadingFrom: file)
     defer { try? handle.close() }
     var data = Data()
     while data.count < limit, let part = try handle.read(upToCount: min(65_536, limit - data.count)), !part.isEmpty {
         data += part
     }
-    return data
+    let extra = data.count == limit ? try handle.read(upToCount: 1) : nil
+    return (data, extra?.isEmpty == false)
 }
