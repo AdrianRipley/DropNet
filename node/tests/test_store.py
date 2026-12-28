@@ -70,6 +70,15 @@ sys.exit(1)"""
             self.node()
         self.assertFalse(self.keys.exists())
 
+    def test_new_receipt_index_replaces_the_old_one(self):
+        n = self.node()
+        n._db.executescript('DROP INDEX IF EXISTS receipt_choice; CREATE INDEX IF NOT EXISTS preference ON receipt(had);')
+        n.close()
+        n = self.node()
+        indexes = {row['name'] for row in n._db.execute('PRAGMA index_list(receipt)')}
+        self.assertIn('receipt_choice', indexes)
+        self.assertNotIn('preference', indexes)
+
     def test_damaged_or_newer_database(self):
         self.node().close()
         db = sqlite3.connect(self.db)
@@ -199,6 +208,15 @@ sys.exit(1)"""
             self.assertNotIn(text.strip().encode(), self.db.read_bytes())
 
     def test_schema_upgrade_preserves_conversation_and_delivery(self):
+        self.upgrade_delivery()
+
+    def test_schema_upgrade_uses_valid_due_if_carried_copy_is_damaged(self):
+        self.upgrade_delivery(damage=True)
+
+    def test_schema_upgrade_never_assigns_a_confirmation_to_a_replacement_key(self):
+        self.upgrade_delivery(replaced=True)
+
+    def upgrade_delivery(self, damage=False, replaced=False):
         now = START * HOUR
         n = self.node(wall=lambda: now)
         sender = e.LocalIdentity.generate()
@@ -226,9 +244,21 @@ sys.exit(1)"""
             CREATE TABLE meta AS SELECT identity,highest,receipts,last FROM old;
             DROP TABLE old;
         """)
+        if damage:
+            with db:
+                db.execute('UPDATE envelope SET raw=zeroblob(501)')
+        if replaced:
+            new = e.LocalIdentity.generate().public
+            with db:
+                db.execute('UPDATE contact SET key=?,sender=?', (new.ed + new.x, new.contact_id))
         db.close()
         n = self.node(wall=lambda: now)
         self.assertEqual(2, n._store.scalar('PRAGMA user_version'))
+        if replaced:
+            self.assertEqual(0, n._store.scalar('SELECT count(*) FROM due'))
+            self.assertEqual(1, n._store.scalar('SELECT count(*) FROM delivered WHERE sender IS NULL'))
+            self.assertEqual(['same'], [m.text for m in n.messages(contact.id, 10)])
+            return
         self.assertEqual(1, load(n, [sealed()]).stored)
         self.assertEqual(['same'], [m.text for m in n.messages(contact.id, 10)])
-        self.assertEqual(1, n._store.scalar('SELECT count(*) FROM due'))
+        self.assertEqual(0 if damage else 1, n._store.scalar('SELECT count(*) FROM due'))

@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Check build inputs
+on:
+  workflow_call:
+    inputs:
+      paths:
+        description: Space-separated paths relative to the repository root
+        required: true
+        type: string
+    outputs:
+      run:
+        value: ${{ jobs.changes.outputs.run }}
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # Check the whole diff, including deletions. A truncated event file list can miss a build input.
+      - id: diff
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          INPUTS: ${{ inputs.paths }}
+        run: |
+          read -ra paths <<< "$INPUTS"
+          unchanged() {
+            git diff --quiet --no-renames "$1" "$GITHUB_SHA" -- .github .gitattributes "${paths[@]}"
+          }
+          run=true
+          if [[ $GITHUB_EVENT_NAME == pull_request ]] && unchanged "$BASE"; then
+            run=false
+          elif [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF == refs/heads/* &&
+                  $GITHUB_REF != "refs/heads/$DEFAULT_BRANCH" ]] &&
+               git cat-file -e "$BASE^{commit}" 2>/dev/null && unchanged "$BASE" &&
+               # A newer push can cancel an earlier build. Include the branch's earlier changes.
+               fork=$(git merge-base "origin/$DEFAULT_BRANCH" "$GITHUB_SHA") && unchanged "$fork"; then
+            run=false
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"

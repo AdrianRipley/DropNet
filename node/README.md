@@ -70,6 +70,11 @@ Everything can be done from the page. From a terminal, also while the program ru
 | `dropnet export FILE`, `import FILE` | carries messages with a USB stick; a large file may have to be imported more than once, and the command says so |
 | `dropnet erase` | deletes identity, contacts and messages |
 
+Each import inspects at most 100,000 items, including duplicates and skipped sizes. If the file
+continues, the page and command report that it is too large. The command returns 1. Items already
+stored are kept. Importing the same file starts at the beginning, so use a smaller file to reach
+items beyond that limit.
+
 Useful options of `run`: `--no-bluetooth`, `--no-network`, `--folder` for another data folder, `--peer
 IP:PORT` when the local network does not let devices find each other (the other computer uses `--port`).
 On the first start Windows and macOS may ask whether DropNet can use the network: it needs private ones only.
@@ -79,8 +84,16 @@ Bluetooth:
 - On Linux you can refuse any Bluetooth pairing request, because DropNet does not need pairing.
 - On Windows and macOS the program finds neighbours that can be found, such as phones and Linux computers, but
   cannot be found itself: two of these computers meet only over the local network or with a file.
-- On Linux with a BlueZ older than 5.69 (Debian 12, Ubuntu 22.04) only one neighbour at a time can connect to
-  the program. Debian 13 or Ubuntu 24.04 is better. `bluetoothctl --version` shows yours.
+- Use BlueZ 5.69 or later for separate notifications on Linux. Earlier versions can send a neighbour's
+  notifications to other subscribers too, including metadata and encrypted envelopes. Check with
+  `bluetoothctl --version`. You can disable Bluetooth with `--no-bluetooth`.
+- If the adapter only supports incoming links or the client library detects BlueZ older than 5.55,
+  the program keeps answering where possible and reports why it cannot call out.
+- On Linux the program gives a new caller up to one second to subscribe before starting a scan or
+  another call. This drops to a quarter second on adapters that report simultaneous roles.
+  If a scan cannot start, the program retries after 5, 10, 20, 40 and then 60 seconds. After four
+  refusals, `dropnet status --report` says whether it is still answering. Each retry gets a fresh
+  discovery session. The program does not reset the adapter or stop other programs' searches.
 
 ## A computer that is always on
 

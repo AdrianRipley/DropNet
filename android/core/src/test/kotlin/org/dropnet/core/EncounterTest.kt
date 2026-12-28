@@ -166,9 +166,44 @@ class EncounterTest {
             if (r.ready) i.receive(r.poll(0)!!, 0) else r.receive(i.poll(0)!!, 0)
         }
         assertEquals(List(4) { 6 }, i.outbox.map { it[0].toInt() })
-        r.receive(i.outbox.removeFirst(), 0)
-        i.receive(r.outbox.removeFirst(), 0)
+        r.receive(i.poll(0)!!, 0)
+        i.receive(r.poll(0)!!, 0)
         assertEquals(List(4) { 6 }, i.outbox.map { it[0].toInt() })
+    }
+
+    private fun offering(carrier: MemoryCarrier): Encounter {
+        val i = engine(carrier, true)
+        val r = engine(MemoryCarrier(), false)
+        i.start(0)
+        r.start(0)
+        while (r.ready || i.ready && i.outbox.firstOrNull()?.get(0)?.toInt() != 6) {
+            if (r.ready) i.receive(r.poll(0)!!, 0) else r.receive(i.poll(0)!!, 0)
+        }
+        return i
+    }
+
+    @Test fun anAckCannotClaimAnEnvelopeStillInTheQueue() {
+        val carrier = carrying(20, 8)
+        val i = offering(carrier)
+        val queued = (Frame.decode(i.outbox.first()) as Frame.Data).envelope.id
+        i.receive(Frame.Ack(queued, STORED).encode(), 0)
+        assertTrue(carrier.takenIds.isEmpty())
+        assertTrue(i.closed?.startsWith("error") == true)
+        assertNull(i.poll(0))
+    }
+
+    @Test fun fourRefusalsStopRefillingTheWindowEvenIfLaterAnswersArePositive() {
+        val i = offering(carrying(20, 8))
+        repeat(4) {
+            val sent = (Frame.decode(i.poll(0)!!) as Frame.Data).envelope.id
+            i.receive(Frame.Ack(sent, REFUSED).encode(), 0)
+        }
+        repeat(3) {
+            val sent = (Frame.decode(i.poll(0)!!) as Frame.Data).envelope.id
+            i.receive(Frame.Ack(sent, STORED).encode(), 0)
+        }
+        assertSame(Frame.Done, Frame.decode(i.poll(0)!!))
+        assertNull(i.poll(0))
     }
 
     @Test fun whatChangesInTheStoreMeanwhileIsNotSent() {
@@ -335,7 +370,8 @@ class EncounterTest {
         val lister = comparing(300).first
         lister.receive(Frame.Missing(END, ByteArray(38)).encode(), 0)
         assertNull(lister.closed)
-        val long = comparing(1022 * 8).first
+        wrong(comparing(1022 * 8).first, Frame.Missing(GO_ON, ByteArray(1022)), "complete bitmap marked non-final")
+        val long = comparing(1022 * 8 + 1).first
         long.receive(Frame.Missing(GO_ON, ByteArray(1022)).encode(), 0)
         assertNull(long.closed)
         wrong(long, Frame.Missing(END, ByteArray(0)), "empty last frame")

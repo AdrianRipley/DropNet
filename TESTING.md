@@ -1,27 +1,86 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# Test DropNet on real devices
+# Test DropNet
 
-Nothing in 0.7.0-dev has been tried on real devices. Every attempt counts, **failures most of all**.
+These tests target 0.7.0-dev. Record every attempt, **failures most of all**.
 Use invented messages and contacts only. DropNet is a test version: never use it for anything that
 matters. (The released [v0.5.0-demo](https://github.com/AdrianRipley/DropNet/releases/tag/v0.5.0-demo)
 sends plaintext and cannot take part in these tests; its instructions are in the files of that tag.)
+
+## Automated checks
+
+From the repository root, use a fresh Linux environment with Python 3.11, GCC, Make, `systemctl` and
+`dbus-daemon`. Install the [node dependencies](node/README.md) with both link options.
+The C tests need the ASan and UBSan runtimes. The carrier file tests use a private bus.
+The two builds below must match byte for byte.
+
+```sh
+python .github/ci/require-tests.py protocol/interop
+work=$(mktemp -d)
+export DROPNET_SOURCES="$work/sources"
+python node/scripts/make_carrier.py --download "$DROPNET_SOURCES" --output "$work/first"
+python node/scripts/make_carrier.py --sources "$DROPNET_SOURCES" --output "$work/second"
+cmp "$work/first/"*.pyz "$work/second/"*.pyz
+(cd node && python ../.github/ci/require-tests.py tests test_carrier_file.py)
+make -C carrier all test fuzz sizes
+```
+
+The required Python suites fail on missing or skipped tests. The carrier file job also compares
+builds from two CPU architectures. To replay a nightly C test, run `carrier/build/sanitize`
+with the decimal seed from the log. The [firmware job](.github/workflows/carrier.yml)
+pins the build image and Zephyr revision and reports RAM and ROM use.
+
+### Android
+
+Use JDK 17, the [Android SDK](docs/ANDROID.md) and a disposable source tree on Linux.
+Check the wrapper before starting Gradle. The second release build runs offline with clean
+outputs and the build cache disabled.
+
+```sh
+sha256sum --check .github/actions/android/wrapper.sha256
+cp .github/actions/android/verification-metadata.xml android/gradle/
+cd android
+sh gradlew --no-daemon --no-build-cache --dependency-verification=strict \
+  :core:test :core:interopClasspath :app:testDebugUnitTest :app:lintDebug \
+  :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
+apk=app/build/outputs/apk/release/app-release-unsigned.apk
+first=$(mktemp)
+cp "$apk" "$first"
+sh gradlew --no-daemon --no-build-cache --dependency-verification=strict --offline \
+  :app:clean :core:clean :app:assembleRelease
+cmp "$first" "$apk"
+```
+
+CI installs the debug and test packages on disposable API 26, 29 and 35 emulators.
+The [instrumentation script](.github/ci/instrument.sh) can erase the installation's data.
+It records the schema upgrade, platform, file provider and complete screen suite separately.
+
+### Dependency changes
+
+Review checksum changes independently of the dependency update. Compare the wrapper JAR
+and distribution with [Gradle's published hashes](https://gradle.org/release-checksums/).
+Generate candidate Linux dependency metadata in a clean tree with the first Gradle command
+above, replacing `--dependency-verification=strict` with `--write-verification-metadata sha256`.
+Check each new artifact and its source before updating the copy under `.github/actions/android/`.
+For desktop packaging and the virtual relay, match each new wheel's filename and SHA-256
+with the upstream release before updating `.github/ci/wheels.sha256`. The carrier file uses
+the separate source archive hashes in `node/scripts/carrier.sha256`.
 
 ## Before you start
 
 - Install the same commit on every device: [Android](docs/ANDROID.md),
   [iPhone, iPad and Mac](apple/README.md), [computer and Raspberry Pi](node/README.md). Write down the commit.
 - Check date and time on every device.
-- In the test names below, **A** writes, **B** carries, **C** receives. Each can be any platform: mixed
-  pairs are the most interesting. A computer running without identity can only be B.
+- In the test names below, **A** writes, **B** carries, **C** receives. Check for a common link.
+  The Python program on Windows and macOS can initiate Bluetooth links only. Two such programs
+  need a local network or a file. A computer running without identity can only be B.
 - A and C add and verify each other (see the [guide](docs/GUIDE.md)). B needs no contacts.
 - Open Network and check that taking part is on and that Bluetooth or the local network is working.
   Android uses Bluetooth and files; the local network is for Apple devices and computers.
 - A meeting may take a few minutes. Wait up to 10 before calling it a failure, then note the time you waited.
 
-**Test report.** After each test, on every device, open Network and then **Test report**, read it and save
-or share it. It holds device model, system and app version, counters and recent radio events, without
-names, texts, keys, addresses or absolute times. Make it soon after the test: it keeps only the last 200
-events.
+**Test report.** Open **Network → Test report** soon after each test, or use `dropnet status --report`
+on a computer. Recent events can be overwritten or lost on restart. Save the original privately.
+Only share the relevant counters and relative times after checking for identifying details.
 
 ## The tests
 
@@ -31,7 +90,8 @@ events.
 2. Wait without touching anything.
 
 **Expect:** the message on A goes from *Waiting* to *Travelling · taken by 1*; it appears once on C.
-**Note:** platforms, which state changes and when, time until it appears, Bluetooth or local network.
+**Note:** platforms, state changes, elapsed time until it appears and link type. Each reply reporting a new
+stored copy increases the count, even if the same device previously stored a copy.
 
 ### 2. Three devices: B carries
 **Preparation:** C switched off or out of reach and out of the local network. A and B near each other.
@@ -47,23 +107,24 @@ messages before step 5 (the number is under Network).
 
 ### 3. The receipt comes back to A
 **Preparation:** continue from test 2, with delivery confirmations on at C.
-1. Leave B and C together for at least 70 minutes: the receipt is released 10 to 60 minutes after arrival.
+1. Leave B and C together for at least 70 minutes. The receipt is due 10 to 60 minutes after opening.
+   Allow time for maintenance and another successful exchange.
 2. Switch A on and bring it near B. Keep C away.
 
 **Expect:** A shows *Delivered*. On B the number of other people's messages goes down.
-**Note:** times of each step and when the state changed. Repeat once with confirmations off at C: A should
+**Note:** elapsed time between steps and state changes. Repeat with a fresh message and confirmations off at C: A should
 never show *Delivered*.
 
 ### 4. Cancelling
 **Preparation:** C away. A and B near each other.
 1. On A write to C and wait for *Travelling*.
 2. On A cancel sending.
-3. Wait a few minutes, then switch A off.
+3. Wait for another exchange. Check whether B dropped the copy, then switch A off.
 4. Bring C near B.
 
-**Expect:** A shows *Cancelled* at once and keeps showing it. C receives nothing.
-**Note:** whether C received it, and whether B had been near A after step 2. If B had not, C may
-receive it: that is expected.
+**Expect:** A shows *Cancelled* at once and keeps showing it. C receives nothing if B
+has dropped the only remaining copy.
+**Note:** whether B received the cancellation before step 4. Proximity alone does not confirm this.
 
 ### 5. A `.dropnet` file
 **Preparation:** taking part off on A and C, or the two far apart.
@@ -78,14 +139,14 @@ receive it: that is expected.
 
 ### 6. Phone in a pocket
 **Preparation:** A and C as in test 1. On the phone under test (C) leave the app, lock the screen and put
-it away. On Android switch on "Keep running in the background"; on iPhone note whether "Stay active in the
-background" is on.
+it away. On Android switch on "Keep running in the background". On iPhone record whether the
+[optional Live Activity build](apple/README.md#live-activity-a-separate-step) is in use and active.
 1. Wait 30 minutes.
 2. On A, near C, write to C.
 3. Leave C untouched for 15 minutes, then look.
 
 **Expect:** unknown; this is what the test is for. Hoped: a notification without text or sender.
-**Note:** phone model, system version, battery saving settings, whether and when it arrived, whether the
+**Note:** system version, battery saving settings, whether and when it arrived, whether the
 notification came. Repeat with C writing and A receiving, and after several hours in the pocket.
 
 ### 7. iPhone with the app closed
@@ -126,11 +187,11 @@ counts. One phone over three days is an observation, not a measurement of DropNe
 3. Repeat through one wall, and with the phones in pockets.
 
 **Expect:** unknown.
-**Note:** for every distance: arrived or not, seconds taken, obstacles, device models.
+**Note:** for every distance: arrived or not, seconds taken, obstacles, device roles.
 
 ## Report
 
-Open an issue with the experiment template. Include: test number, commit, models and system versions,
-which device had which role, exact steps and times, what you expected and saw for **every** attempt, how
-many times you tried, and the test reports you chose to share. Read each file before posting it. If
-something was not measured, say so. Vulnerabilities go through [SECURITY.md](SECURITY.md) instead.
+Use the experiment issue template. Give the test number, commit, system versions, device roles,
+steps, elapsed times, attempt count and expected and observed results for **every** attempt. Remove
+names, locations, device identifiers, model details, addresses, contact codes, texts, paths and exact
+timestamps before sharing any extracts. Mark anything you did not measure. Vulnerabilities go through [SECURITY.md](SECURITY.md) instead.

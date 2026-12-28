@@ -3,6 +3,76 @@ package org.dropnet.demo
 
 import org.dropnet.core.ReconnectPause
 import org.dropnet.core.Session
+import java.util.UUID
+
+/** Only this process knows the mapping. A short job must honour the previous caller's pause. */
+internal class BlePeers {
+    private val labels = object : LinkedHashMap<String, String>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>) = size > 256
+    }
+    val pauses = BlePauses()
+    fun label(address: String) = labels.getOrPut(address) { UUID.randomUUID().toString() }
+    fun canCall(address: String, now: Long) = labels[address]?.let { !pauses.blocked(it, now) } ?: true
+}
+
+internal enum class ScanAction { IGNORE, DELIVER, START_SERVICE, SHORT_JOB }
+
+internal fun scanAction(sdk: Int, optedIn: Boolean, active: Boolean, allowed: Boolean,
+                        userStopped: Boolean): ScanAction = when {
+    !optedIn || !allowed -> ScanAction.IGNORE
+    active -> ScanAction.DELIVER
+    userStopped -> ScanAction.IGNORE
+    sdk < 31 -> ScanAction.START_SERVICE
+    else -> ScanAction.SHORT_JOB
+}
+
+internal fun freshScan(ageMillis: Long, connectable: Boolean) = connectable && ageMillis in 0L..15_000L
+
+/** One non-persistent handoff. A stream of matches must not continually replace a scheduled job. */
+internal class ScanHandoff<T> {
+    private var candidate: T? = null
+    private var next = 0L
+
+    fun offer(value: T, now: Long): Boolean {
+        if (now < next) return false
+        candidate = value
+        next = now + 30_000
+        return true
+    }
+
+    fun take() = candidate.also { candidate = null }
+    fun expire(value: T) { if (candidate === value) candidate = null }
+    fun reset() { candidate = null; next = 0 }
+}
+
+/** Start, stop and finish run on the main thread. The worker reads active. */
+internal class ScanRuns {
+    @Volatile private var running: Call? = null
+    fun start(finish: () -> Unit) = Call(finish).also { running = it }
+    fun stop() = running.also { running = null }
+
+    inner class Call(private val finish: () -> Unit) {
+        val active get() = running === this
+        fun done() {
+            if (!active) return
+            stop()
+            finish()
+        }
+    }
+}
+
+// The platform's minimum batch delay is 5 seconds. Use immediate results on simpler controllers.
+internal class ScanDelivery(filters: Boolean, batching: Boolean) {
+    var delay = if (filters && batching) 5000L else 0L
+        private set
+    var callbackOnly = false
+        private set
+
+    fun rejected(throttled: Boolean) {
+        if (throttled) return
+        if (delay > 0) delay = 0 else callbackOnly = true
+    }
+}
 
 internal class BlePauses {
     private val history = ReconnectPause()
@@ -20,28 +90,29 @@ internal class BlePauses {
     }
 }
 
-/** Only a TX subscription occupies one of the two inbound slots. */
-internal class BleSlots<T> {
+/** Android 8 and 9 queue direct connection requests. Keep one caller on low-RAM devices too. */
+internal class BleSlots<T>(sdk: Int = 26, lowRam: Boolean = false) {
+    private val callers = mutableSetOf<T>()
+    private val callLimit = if (sdk >= 29 && !lowRam) 2 else 1
+    private val inboundLimit = if (lowRam) 1 else 2
     private val incoming = mutableSetOf<T>()
     private var graceUntil = 0L
-    var outgoing = false
-        private set
+    val full get() = callers.size + incoming.size >= 3 || callers.size >= callLimit
 
     fun subscribe(peer: T, now: Long): Boolean {
-        if (incoming.size >= 2 || !incoming.add(peer)) return false
+        if (incoming.size >= inboundLimit || callers.size + incoming.size >= 3 ||
+            peer in callers || !incoming.add(peer)) return false
         // Give the next scan window a chance even if a neighbour keeps subscribing.
         if (now >= graceUntil + 10_000 || graceUntil == 0L) graceUntil = now + 2000
         return true
     }
 
     fun call(peer: T, now: Long): Boolean {
-        if (outgoing || peer in incoming || now < graceUntil) return false
-        outgoing = true
-        return true
+        return !full && peer !in incoming && now >= graceUntil && callers.add(peer)
     }
 
     fun ended(peer: T, central: Boolean) {
-        if (central) outgoing = false else incoming.remove(peer)
+        if (central) callers.remove(peer) else incoming.remove(peer)
     }
 }
 
@@ -68,19 +139,24 @@ internal class BleWaiting<T> {
  * 20 s screen off, subject to interference, OS scheduling and controller overrides.
  * AdapterService defaults to 5 starts/30 s and a 10 min timeout. Leave headroom for both.
  */
-internal class BleWindows(saved: String = "") {
+internal class BleWindows(saved: String = "", interruptedAt: Long? = null) {
     enum class Mode { FAST, CONTINUOUS }
-    private val starts = ArrayDeque(saved.split(',').mapNotNull { it.toLongOrNull() }.takeLast(4))
+    private val starts = ArrayDeque(if (interruptedAt != null) List(4) { interruptedAt }
+        else saved.split(',').mapNotNull { it.toLongOrNull() }.takeLast(4))
 
     // The platform quota is per app, even across a process restart.
     fun checkpoint() = starts.joinToString(",")
     var mode: Mode? = null
         private set
+    var pending = false
+        private set
+    private var retry = 0L
     private var until = 0L
     private var next = 0L
     private var interactiveBefore: Boolean? = null
 
     fun reset() {
+        pending = false
         mode = null
         next = 0
     }
@@ -89,28 +165,45 @@ internal class BleWindows(saved: String = "") {
         if (mode == null) next = 0
     }
 
-    fun failed(now: Long) {
+    fun failed(now: Long, throttled: Boolean = false, listener: Boolean = false) {
+        if (listener) pending = false
         mode = null
-        next = now + 10_000
+        next = 0
+        if (throttled) {
+            // A full window also survives a checkpoint before Android allows scanning again.
+            starts.clear()
+            repeat(4) { starts.addLast(now) }
+        } else retry = maxOf(retry, now + 10_000)
     }
 
     /** Monotonic time. The caller switches scanners only on a mode change or renewal. */
-    fun tick(now: Long, interactive: Boolean, outgoing: Boolean): Long {
+    fun tick(now: Long, interactive: Boolean, outgoing: Boolean, listen: Boolean = false): Long {
         starts.removeAll { it > now || now - it >= 30_000 }
-        val wanted = if (interactive) Mode.FAST else Mode.CONTINUOUS
+        fun earliest() = maxOf(retry, if (starts.size < 4) now else starts.first() + 30_000)
+        if (listen != pending) {
+            mode = null
+            next = 0
+            if (listen) {
+                if (now < earliest()) return earliest()
+                starts.addLast(now)
+            }
+            pending = listen
+        }
         if (interactiveBefore != interactive) {
             interactiveBefore = interactive
-            reset()
+            mode = null
+            next = 0
         }
-        if (interactive && outgoing) {
-            reset()
+        if ((interactive && outgoing) || (!interactive && pending)) {
+            mode = null
+            next = 0
             return Long.MAX_VALUE
         }
+        val wanted = if (interactive) Mode.FAST else Mode.CONTINUOUS
         if (mode == wanted && now < until) return until
         if (mode == Mode.FAST) mode = null
-        val available = if (starts.size < 4) now else starts.first() + 30_000
-        val earliest = maxOf(available, next)
-        if (now < earliest) return earliest
+        val start = maxOf(earliest(), next)
+        if (now < start) return start
         starts.addLast(now)
         mode = wanted
         until = now + if (interactive) 1200 else 420_000
@@ -126,9 +219,9 @@ internal class BleAdvertising {
     var awaitingResult = false
         private set
 
-    fun result(now: Long, success: Boolean) {
+    fun result(now: Long, success: Boolean, unsupported: Boolean = false) {
         awaitingResult = false
-        due = now + if (success) 3_600_000L else retry
+        due = if (unsupported) Long.MAX_VALUE else now + if (success) 3_600_000L else retry
         retry = if (success) 10_000L else minOf(300_000L, retry * 2)
     }
 

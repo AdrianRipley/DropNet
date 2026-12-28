@@ -79,6 +79,8 @@ final class Database {
                 try run("PRAGMA user_version = 2")
             }
         }
+        // Find the next sixteen releases without sorting the entire remaining queue each time.
+        try run("CREATE INDEX IF NOT EXISTS due_release ON due(release)")
     }
 
     deinit { sqlite3_close(handle) }

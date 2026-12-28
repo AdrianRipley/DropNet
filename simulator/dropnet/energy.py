@@ -75,7 +75,7 @@ class EnergyConfig:
     def __post_init__(self):
         values = [getattr(self, f) for f in self.__dataclass_fields__]
         if (not all(finite(v) for v in values) or not 0 < self.duty_cycle <= 1
-                or self.scan_interval_s <= 0 or self.adv_interval_s <= 0
+                or self.scan_interval_s <= 0 or self.adv_interval_s <= 0 or self.scan_window_s <= 0
                 or any(v < 0 for v in values)):
             raise ValueError('invalid energy config')
 
@@ -93,9 +93,13 @@ def first_detection(start, end, config, rng):
     ignored); detection is placed at the window's overlap start plus a uniform
     fraction of the useful overlap.
     """
+    if not finite(start) or not finite(end) or not 0 <= start <= end:
+        raise ValueError('invalid discovery window')
     if config.duty_cycle >= 1:
         return start
     T, W, A = config.scan_interval_s, config.scan_window_s, config.adv_interval_s
+    if end + T == end or not math.isfinite(end / T):
+        raise ValueError('scan period is too small for this clock')
     phase = rng.uniform(0, T)
     k = math.floor((start - phase) / T)
     while True:
@@ -147,8 +151,10 @@ def node_energy(trace, nodes, horizon, config):
     """
     if trace is None:
         raise ValueError('run the Simulator with trace=True')
+    if not finite(horizon) or horizon < 0:
+        raise ValueError('invalid energy horizon')
     out = {n: defaultdict(float) for n in nodes}
-    for n in nodes:
+    for n in out:
         out[n]['scan_j'] = config.duty_cycle * config.scan_power_w * horizon
         out[n]['adv_j'] = (horizon / config.adv_interval_s) * config.adv_event_j
         out[n]['connection_j'] = 0.0

@@ -123,7 +123,7 @@ object Words {
     fun time(message: ChatMessage): Long = minOf(message.created, message.received)
 
     /** The different contact codes inside a longer text, for example the message one was sent with. */
-    fun codes(text: String): List<String> = CODE.findAll(text).map { it.value }.distinct().toList()
+    fun codes(text: String): List<String> = CODE.findAll(text).map { it.value }.distinct().take(2).toList()
 
     /** Letter by letter, for a screen reader. */
     fun spelled(text: String): String = text.toList().joinToString(" ")
@@ -133,5 +133,6 @@ object Words {
         return if (first.isEmpty()) "?" else first.substring(0, first.offsetByCodePoints(0, 1)).uppercase()
     }
 
-    private val CODE = Regex(Regex.escape(PublicIdentity.PREFIX) + "[A-Za-z0-9_-]+")
+    // Keep padding attached so the strict contact parser rejects a non-canonical code.
+    private val CODE = Regex(Regex.escape(PublicIdentity.PREFIX) + "[A-Za-z0-9_=-]+")
 }

@@ -5,6 +5,11 @@ phones go silent? This study changes only that, in the simulated towns of the
 [network design study](NETWORK_DESIGN_STUDY.md). **All numbers are model output, not radio measurements.** The people
 and their habits are invented, and no phone has confirmed anything written here.
 
+The campaign replays the historical model with `replay=True` to preserve the published
+results. The timing limitations described in the [network design study](NETWORK_DESIGN_STUDY.md)
+also apply here. Its delivered-only latency differs from the wait measure here, where a missing
+message counts as an infinite wait. Intervals are per comparison across ten towns.
+
 ## Answers
 
 Ten towns of 400 people. In every run of a town the same 120 messages go from the same authors to the same recipients.

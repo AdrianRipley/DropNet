@@ -17,15 +17,7 @@ class ParticipationService : Service() {
         val host = Participation.of(this)
         val stopping = intent?.action == STOP
         try {
-            val stop = PendingIntent.getService(this, 1, Intent(this, ParticipationService::class.java).setAction(STOP),
-                PendingIntent.FLAG_IMMUTABLE)
-            val notification = builder(this, "participation", R.string.service_channel, NotificationManager.IMPORTANCE_LOW)
-                .setContentTitle(getString(R.string.service_running))
-                .apply {
-                    if (Build.VERSION.SDK_INT == 30) setContentText(getString(R.string.service_location))
-                }
-                .setOngoing(true).setOnlyAlertOnce(true)
-                .addAction(Notification.Action.Builder(null, getString(R.string.service_stop), stop).build()).build()
+            val notification = notification(this)
             when {
                 Build.VERSION.SDK_INT >= 31 -> startForeground(7, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
                 Build.VERSION.SDK_INT >= 29 -> startForeground(7, notification,
@@ -53,6 +45,18 @@ class ParticipationService : Service() {
 
     companion object {
         const val STOP = "org.dropnet.demo.STOP_PARTICIPATION"
+
+        internal fun notification(context: Context, timeout: Long = 0): Notification {
+            val stop = PendingIntent.getService(context, 1, Intent(context, ParticipationService::class.java).setAction(STOP),
+                PendingIntent.FLAG_IMMUTABLE)
+            return builder(context, "participation", R.string.service_channel, NotificationManager.IMPORTANCE_LOW)
+                .setContentTitle(context.getString(R.string.service_running))
+                .apply {
+                    if (Build.VERSION.SDK_INT == 30) setContentText(context.getString(R.string.service_location))
+                }
+                .setOngoing(true).setOnlyAlertOnce(true).setTimeoutAfter(timeout)
+                .addAction(Notification.Action.Builder(null, context.getString(R.string.service_stop), stop).build()).build()
+        }
 
         private fun builder(context: Context, channel: String, title: Int, importance: Int): Notification.Builder {
             val manager = context.getSystemService(NotificationManager::class.java)

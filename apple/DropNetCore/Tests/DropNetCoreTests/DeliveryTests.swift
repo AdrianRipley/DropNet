@@ -5,6 +5,39 @@ import XCTest
 final class DeliveryTests: XCTestCase {
     let time = Time()
 
+    func testCancellationInSameImportStepDoesNotScheduleAnotherReceipt() throws {
+        let a = try time.node(LocalIdentity()), b = try time.node(LocalIdentity())
+        let peer = try a.add(b), sender = try b.add(a)
+        XCTAssertEqual(try a.send(contact:peer,text:"once",days:1),.saved)
+        let envelope = try a.export().0
+        let message = try XCTUnwrap(a.messages(contact:peer,limit:1).first)
+        XCTAssertTrue(try a.cancel(message:message.id))
+        let receipt = try a.export().0
+        XCTAssertEqual(try b.importFile(envelope + receipt.dropFirst(magic.count)).stored,2)
+        XCTAssertEqual(try b.messages(contact:sender,limit:2).map(\.text),["once"])
+        XCTAssertEqual(try b.export().0,receipt)
+        XCTAssertEqual(try b.db.count("SELECT count(*) n FROM due"),0)
+    }
+
+    func testLateAckAtExpiryBeforeMaintenance() throws {
+        let a = try time.node(LocalIdentity()), b = try time.node()
+        let peer = try a.add(time.node(LocalIdentity()))
+        XCTAssertEqual(try a.send(contact:peer,text:"late",days:1),.saved)
+        let message = try XCTUnwrap(a.messages(contact:peer,limit:1).first)
+        try meet(a,b) { frame in
+            if frame.first == 7 {
+                XCTAssertEqual(frame.last,1)
+                self.time.ms = message.expires
+            }
+        }
+        XCTAssertEqual(try a.counters()["envelopes_taken"],1)
+        XCTAssertEqual(try a.messages(contact:peer,limit:1).first?.state,.waiting)
+        _ = try a.maintain()
+        let after = try XCTUnwrap(a.messages(contact:peer,limit:1).first)
+        XCTAssertEqual(after.state,.expired)
+        XCTAssertEqual(after.takenBy,0)
+    }
+
     func testDeliveries() throws {
         let people = try cases("identities",3)
         let alice = try XCTUnwrap(people.first { $0.name == "alice" })

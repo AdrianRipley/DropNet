@@ -4,11 +4,16 @@ package org.dropnet.demo
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.job.JobInfo
+import android.app.job.JobScheduler
 import android.bluetooth.BluetoothManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.res.Configuration
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
@@ -138,7 +143,7 @@ object PlatformCheck {
             check(AndroidVault(context).load(name).contentEquals(secret))
             // Damaged for good is the same as gone.
             val whole = file.readBytes()
-            for (damaged in listOf(whole.clone().also { it[20] = (it[20] + 1).toByte() }, whole.copyOf(27), ByteArray(0))) {
+            for (damaged in listOf(whole.clone().also { it[20] = (it[20] + 1).toByte() }, whole.copyOf(27), ByteArray(0), whole + 0.toByte())) {
                 file.writeBytes(damaged)
                 check(vault.load(name) == null)
             }
@@ -168,6 +173,16 @@ object PlatformCheck {
         check(file.delete())
         check(runCatching { IdentityStore.loadOrCreate(context) }.exceptionOrNull() is IdentityStore.Lost)
         check(IdentityStore.loadOrCreate(context, true).public != first)
+        // An undeletable stale path must not be paired with a new wrapping key.
+        val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        keys.deleteEntry("dropnet_identity_wrap_v1")
+        check(file.delete() && file.mkdir())
+        val child = File(file, "occupied").apply { writeBytes(bytes) }
+        try {
+            check(runCatching { IdentityStore.loadOrCreate(context, true) }.isFailure)
+            check(!keys.containsAlias("dropnet_identity_wrap_v1"))
+        } finally { child.delete(); file.delete() }
+        IdentityStore.loadOrCreate(context, true)
     }
 
     private fun service(test: SelfTestInstrumentation) {
@@ -284,18 +299,35 @@ object PlatformCheck {
             }
             awaitState { host.radio == working }
             val action = manager.activeNotifications.single { it.id == 7 }.notification.actions.single()
+            // Stand in for a scan registration even on an emulator without a Bluetooth adapter.
+            checkNotNull(ScanReceiver.token(app, 0))
+            val jobs = app.getSystemService(JobScheduler::class.java)
+            check(jobs.getPendingJob(ScanJob.JOB) == null)
+            if (Build.VERSION.SDK_INT >= 31) {
+                // A match could already be waiting for quota when the user presses Stop.
+                val deferred = JobInfo.Builder(ScanJob.JOB, ComponentName(app, ScanJob::class.java))
+                    .setMinimumLatency(60_000).build()
+                check(jobs.schedule(deferred) == JobScheduler.RESULT_SUCCESS)
+            } else check(!ScanJob.schedule(app))
             action.actionIntent.send()
             awaitState { host.radio == Host.Radio.OFF && !host.participating && manager.activeNotifications.none { it.id == 7 } }
+            awaitState {
+                ScanReceiver.token(app, PendingIntent.FLAG_NO_CREATE) == null &&
+                    jobs.getPendingJob(ScanJob.JOB) == null && manager.activeNotifications.none { it.id == ScanJob.JOB }
+            }
             val first = IdentityStore.loadOrCreate(app).public
             val old = app.getDatabasePath("dropnet-old.sqlite")
             old.createNewFile()
+            val abandoned = File(app.cacheDir, "documents/${Files.NAME}")
+            abandoned.parentFile!!.mkdirs()
+            abandoned.writeText("interrupted import")
             val erased = CountDownLatch(1)
             test.runOnMainSync {
                 host.autostart = true
                 host.eraseEverything { if (it && !host.autostart) erased.countDown() }
             }
             check(erased.await(10, TimeUnit.SECONDS))
-            check(!old.exists() && IdentityStore.loadOrCreate(app).public != first)
+            check(!old.exists() && !abandoned.exists() && IdentityStore.loadOrCreate(app).public != first)
         } finally {
             test.runOnMainSync { host.participate(false, false) }
             manager.cancel(8)

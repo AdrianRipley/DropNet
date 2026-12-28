@@ -20,6 +20,19 @@ class ExperimentTests(unittest.TestCase):
             '--output=<external-path>', '--replay=fixtures/input.json',
             '--output=scripts/outputs/example', 'relative=name.json'])
 
+    def test_command_metadata_redacts_parent_escapes(self):
+        root = Path('/example/repository/simulator')
+        self.assertEqual(portable_command([str(root / '..' / 'sensitive'), '--output=../private'], root),
+                         ['<external-path>', '--output=<external-path>'])
+
+    def test_duplicate_seeds_are_not_independent_runs(self):
+        rows = [dict(seed=7, contacts=40, loss=0, capacity=2048, policy=policy,
+                     delivery_fraction=.5, bytes_per_generated=10, peak_queue_bytes=100,
+                     median_latency=None, bytes_per_delivered=100, attempted_bytes=400, delivered=20)
+                for policy in ('direct', 'epidemic')]
+        with self.assertRaises(ValueError):
+            aggregate(rows * 2)
+
     def test_inputs_repeat_and_density_pairing(self):
         m1, c1 = inputs(7, 40)
         m2, c2 = inputs(7, 100)
@@ -52,12 +65,26 @@ class ExperimentTests(unittest.TestCase):
         self.assertEqual(a['counters']['attempts'], a['counters']['completed_transfers'])
         self.assertEqual(a['delivered'], a['counters'].get('local_delivery', 0))
 
+    def test_ephemeral_memory_and_disk_stores_agree(self):
+        messages, contacts = inputs(4, 40)
+        conditions = messages, contacts, 'compact', 100004, 2048, 3600
+        self.assertEqual(run_one(*conditions), run_one(*conditions, memory=True))
+
     def test_restart_demo_persists_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / 'demo'
             restart_demo(folder)
             for filename in ('trace.json', 'result.json', 'A.sqlite', 'B.sqlite', 'C.sqlite'):
                 self.assertTrue((folder / filename).exists())
+
+    def test_only_created_messages_count_at_observation_horizon(self):
+        messages, contacts = inputs(0, 0)
+        metrics = run_one(messages, contacts, 'direct', 0, 2048, 900)
+        self.assertEqual(metrics['generated'], sum(m.created <= 900 for m in messages))
+        empty = run_one(messages, contacts, 'direct', 0, 2048, 0)
+        self.assertEqual(empty['generated'], 0)
+        self.assertIsNone(empty['delivery_fraction'])
+        self.assertIsNone(empty['total_bytes_per_generated'])
 
     def test_pooled_total_traffic_includes_zero_delivery_runs(self):
         rows = []

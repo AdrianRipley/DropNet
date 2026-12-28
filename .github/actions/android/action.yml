@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Android build tools
+description: Verify the wrapper, enforce the Linux dependency checksums and install the declared SDK.
+runs:
+  using: composite
+  steps:
+    - name: Check Gradle before running it
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      run: |
+        sha256sum --check .github/actions/android/wrapper.sha256
+        cp .github/actions/android/verification-metadata.xml android/gradle/
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: temurin
+        java-version: '17'
+        cache: gradle
+        cache-jdk: false
+        cache-path: ~/.gradle/caches/modules-2
+        cache-dependency-path: |
+          .github/actions/android/wrapper.sha256
+          .github/actions/android/verification-metadata.xml
+        cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
+    - name: Install Android build components
+      shell: bash
+      run: |
+        "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+          'platforms;android-36.1' 'build-tools;36.1.0' 'platform-tools'

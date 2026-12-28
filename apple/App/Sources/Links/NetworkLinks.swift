@@ -12,7 +12,6 @@ import Network
 /// Never compiled or run on a real device by its author: see apple/README.md.
 final class NetworkLinks: Transport {
     static let type = "_dropnet._tcp"
-    private static let version = "4"
     private static let connectTime: Int64 = 15_000
     private static let retryTime: Int64 = 10_000
     private static let lookupTime: Int64 = 5_000
@@ -70,8 +69,6 @@ final class NetworkLinks: Transport {
     func start() {
         guard !wanted else { return }
         wanted = true
-        name = String(UInt64.random(in: 0 ... .max), radix: 16)
-        peers = NetworkPeers(me: name)
         refresh()
     }
 
@@ -79,6 +76,12 @@ final class NetworkLinks: Transport {
         guard wanted else { return }
         wanted = false
         refresh()
+    }
+
+    func forgetNeighbours() {
+        labels = Labels()
+        name = ""
+        peers = NetworkPeers(me: name)
     }
 
     func hurry() { callNext() }
@@ -92,7 +95,12 @@ final class NetworkLinks: Transport {
         let run = wanted && (onScreen || !onlyOnScreen)
         if run != running {
             running = run
-            if run { listen(); browse() } else {
+            if run {
+                name = String(UInt64.random(in: 0 ... .max), radix: 16)
+                peers.announce(as: name)
+                listen()
+                browse()
+            } else {
                 for link in Array(links.values) { close(link, "stopped", record: false) }
                 closeListener(.off)
                 closeBrowser(.off)
@@ -135,7 +143,7 @@ final class NetworkLinks: Transport {
             return
         }
         self.listener = listener
-        let text = NWTXTRecord(["v": Self.version])
+        let text = NWTXTRecord(["v": NetworkPeers.version])
         listener.service = NWListener.Service(name: name, type: Self.type, domain: "local.", txtRecord: text)
         listener.stateUpdateHandler = { [weak self, weak listener] state in
             guard let self, let listener, self.listener === listener else { return }
@@ -148,7 +156,10 @@ final class NetworkLinks: Transport {
             default: break
             }
         }
-        listener.newConnectionHandler = { [weak self] connection in self?.welcome(connection) }
+        listener.newConnectionHandler = { [weak self, weak listener] connection in
+            guard let self, let listener, self.listener === listener else { connection.cancel(); return }
+            self.welcome(connection)
+        }
         listener.start(queue: engine.queue)
     }
 
@@ -201,10 +212,10 @@ final class NetworkLinks: Transport {
     private func list(_ results: Set<NWBrowser.Result>) {
         var now: [String: [NWInterface]] = [:]
         for result in results {
-            guard case .service(let name, _, _, _) = result.endpoint, name != self.name, name.utf8.count <= 63 else { continue }
-            // Without a record yet the neighbour is tried: the first frame says the version too.
-            if case .bonjour(let text) = result.metadata, let version = text["v"], version != Self.version { continue }
-            now[name, default: []] += result.interfaces
+            guard case .service(let name, _, _, _) = result.endpoint, case .bonjour(let text) = result.metadata,
+                  peers.accepts(name: name, version: text["v"]) else { continue }
+            let places = result.interfaces.filter { $0.index > 0 && $0.type != .cellular }
+            if !places.isEmpty { now[name, default: []] += places }
         }
         listedAt = engine.elapsed()
         hears = !now.isEmpty
@@ -251,28 +262,30 @@ final class NetworkLinks: Transport {
         let revision = engine.revision
         guard running, lookup == nil, !links.values.contains(where: { $0.name != nil }), engine.slots.used < engine.slots.limit,
               let name = peers.next(now: engine.elapsed(), revision: revision, busy: busy) else { return }
-        let places = interfaces[name] ?? []
+        guard let places = interfaces[name], !places.isEmpty else { return }
         // After a failure the next interface is tried.
-        let place = places.isEmpty ? nil : places[peers.failures(name) % places.count]
+        let place = places[peers.failures(name) % places.count]
+        guard let index = UInt32(exactly: place.index) else { return }
         let subnets = ownSubnets()
-        let lookup = LocalLookup(queue: engine.queue, accept: { isOnLink($0, interface: $1, subnets) }, done: { [weak self] found in
-            self?.call(name, at: found, places, revision)
+        let lookup = LocalLookup(queue: engine.queue, accept: { $1 == index && isOnLink($0, interface: index, subnets) }, done: { [weak self] found in
+            self?.call(name, at: found, revision)
         })
         self.lookup = lookup
         engine.after(Self.lookupTime) { [weak self, weak lookup] in
             guard let self, let lookup, self.lookup === lookup else { return }
             lookup.cancel()
-            self.call(name, at: nil, places, revision)
+            self.call(name, at: nil, revision)
         }
-        lookup.start(name: name, type: Self.type, interface: UInt32(place?.index ?? 0))
+        lookup.start(name: name, type: Self.type, interface: index)
     }
 
-    private func call(_ name: String, at place: LocalLookup.Place?, _ places: [NWInterface], _ revision: Int64) {
+    private func call(_ name: String, at place: LocalLookup.Place?, _ revision: Int64) {
         lookup = nil
         guard running else { return }
         let now = engine.elapsed()
-        let interface = places.first { $0.index == Int(place?.interface ?? 0) }
-        guard let place, let host = Self.host(place.address, interface), let port = NWEndpoint.Port(rawValue: place.port) else {
+        guard let place, let interface = interfaces[name]?.first(where: { $0.index == Int(place.interface) }),
+              let bytes = localDestination(place.address, interface: place.interface, ownSubnets()),
+              let host = Self.host(bytes, interface), let port = NWEndpoint.Port(rawValue: place.port) else {
             engine.log.add("tcp client not found")
             ended(name, nil, now, revision, .failed)
             return
@@ -287,10 +300,9 @@ final class NetworkLinks: Transport {
     }
 
     /// An address that is valid only on its link needs the interface.
-    private static func host(_ address: [UInt8], _ interface: NWInterface?) -> NWEndpoint.Host? {
+    private static func host(_ address: [UInt8], _ interface: NWInterface) -> NWEndpoint.Host? {
         if address.count == 4 { return IPv4Address(Data(address)).map { .ipv4($0) } }
         if address.starts(with: [0xFE, 0x80]) {
-            guard let interface else { return nil }
             return IPv6Address(Data(address), interface).map { .ipv6($0) }
         }
         return IPv6Address(Data(address)).map { .ipv6($0) }

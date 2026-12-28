@@ -184,6 +184,35 @@ class ProtocolTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.contact(0, 'A', 'B', loss=float('nan'))
 
+    def test_invalid_batch_leaves_no_scheduled_events(self):
+        sim = Simulator(self.nodes())
+        with self.assertRaises(ValueError):
+            sim.run([self.msg()], [self.contact(2, 'A', 'B'), self.contact(3, 'A', 'D')])
+        self.assertEqual(sim.events, [])
+        self.assertEqual(sim.run([self.msg()])['generated'], 1)
+
+    def test_invalid_clock_is_rejected_before_use(self):
+        sim = Simulator(self.nodes())
+        with self.assertRaises(ValueError):
+            sim.run(horizon=float('nan'))
+        with self.assertRaises(ValueError):
+            self.stores['C'].accept(self.msg(), float('nan'))
+        self.assertEqual(self.stores['C'].deliveries(), [])
+
+    def test_admission_checks_capacity_inside_a_write_transaction(self):
+        store = self.nodes()['A']
+        original = store._make_room
+        def checked(message):
+            self.assertTrue(store.db.in_transaction)
+            return original(message)
+        store._make_room = checked
+        self.assertEqual(store.accept(self.msg(), 0), 'accepted_transfers')
+
+    def test_out_of_range_sqlite_inputs(self):
+        for fields in (dict(expires=10**400), dict(hop_limit=2**63)):
+            with self.assertRaises(ValueError):
+                self.msg(**fields)
+
 
 if __name__ == '__main__':
     unittest.main()

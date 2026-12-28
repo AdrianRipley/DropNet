@@ -153,6 +153,15 @@ class AddressTest(unittest.TestCase):
             self.assertIsNone(network._source(bad, HOME), bad)
         self.assertIsNone(network._source('192.168.1.7', {}))
 
+    def test_an_overly_wide_netmask_does_not_allow_public_addresses(self):
+        for address, local, mask in [('8.8.8.8', '10.0.0.1', '0.0.0.0/0'),
+                                     ('2001:db8::1', 'fd00::7', '::/0')]:
+            self.assertIsNone(network._source(address, {local: ipaddress.ip_network(mask)}))
+
+    def test_link_local_addresses_on_different_interfaces_are_distinct(self):
+        self.assertNotEqual(network._key('fe80::1%2'), network._key('fe80::1%3'))
+        self.assertIsNone(network._source('192.168.1.7%', HOME))
+
 
 @needs_zeroconf
 class MeetingTest(Case):
@@ -314,6 +323,98 @@ class AnnouncementTest(Case):
             with self.subTest(bad):
                 self.assertIsNone(await self.announced(link, **bad))
         self.assertIsNone(await self.announced(self.quiet({}), **good), 'nothing is called where nothing listens')
+
+    async def test_announcements_cannot_target_this_host(self):
+        link = self.quiet(HOME)
+        for address in HOME:
+            with self.subTest(address):
+                self.assertIsNone(await self.announced(link, addresses=[address]))
+        for address in ('192.168.1.7', 'fd00:1::7'):
+            mixed = [*HOME, address, address]
+            found = await self.announced(link, addresses=mixed, keep=True)
+            self.assertEqual([a for a, _ in found.addresses], [address])
+            self.assertIsNone(await self.announced(link, keep=True, port=80), 'withdraw a stale destination')
+
+    async def test_new_subnet_checked_before_each_address(self):
+        link = self.quiet(HOME)
+        link.loopback = False
+        found = await self.announced(link, addresses=['192.168.1.7', '192.168.1.8'], keep=True)
+
+        async def change(*args, **kwargs):
+            link._subnets = {}
+            raise OSError
+
+        with mock.patch('asyncio.open_connection', side_effect=change) as dial:
+            await link._reach(found)
+            self.assertEqual(dial.await_count, 1)
+
+    async def test_removed_announcement_cancels_pending_lookup(self):
+        link = self.quiet()
+        change = mock.Mock()
+        change.name = 'Removed'
+        with mock.patch.object(link, '_resolve', side_effect=lambda *args: None):
+            link._ask(None, 'gone', False)
+            task = link._resolving['gone']
+            link._seen(None, network.SERVICE, 'gone', change)
+            await asyncio.gather(task, return_exceptions=True)
+            self.assertTrue(task.cancelled())
+
+    async def test_full_update_replaces_an_incomplete_lookup(self):
+        link = self.quiet()
+        link._ask(None, 'back', False)
+        task = link._resolving['back']
+        found = await self.announced(link, name='back', whole=True, keep=True)
+        self.assertIsNotNone(found)
+        await asyncio.gather(task, return_exceptions=True)
+        self.assertTrue(task.cancelled())
+
+    async def test_local_addresses_are_protected_even_if_listening_fails(self):
+        link = self.quiet()
+        local = '192.168.1.8'
+        subnets = {**HOME, local: HOME['192.168.1.9']}
+
+        async def listen(accept, address, port):
+            if address == local:
+                raise OSError
+            return mock.Mock(), 4000
+
+        with mock.patch.object(network, '_server', listen):
+            await link._listen(subnets)
+        self.assertNotIn(local, link._subnets)
+        self.assertIsNone(await self.announced(link, addresses=[local]))
+
+    async def test_confirmation_obeys_resolution_limit(self):
+        link = self.quiet()
+        for i in range(network.MAX_FOUND):
+            await self.announced(link, name=str(i), keep=True)
+        link._mdns = mock.Mock()
+        try:
+            link._confirm(time.monotonic() + network.CONFIRM_SECONDS + 1)
+            self.assertEqual(len(link._resolving), network.MAX_RESOLVING)
+        finally:
+            link._mdns = None
+            await link._silence()
+
+    async def test_aliases_do_not_take_every_call_in_one_round(self):
+        link = self.quiet()
+        for i in range(network.MAX_CALLS + 2):
+            await self.announced(link, name='z' + str(i), keep=True)
+        await self.announced(link, name='z-other', addresses=['127.0.0.2'], keep=True)
+        dialled = []
+
+        async def dial(found):
+            dialled.append(found.addresses[0][0])
+
+        with (mock.patch.object(link, '_reach', dial), mock.patch.object(random, 'shuffle'),
+              mock.patch.object(random, 'random', return_value=0)):
+            task = asyncio.create_task(link._call())
+            try:
+                await until(lambda: dialled, 3)
+                await asyncio.sleep(.05)
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+        self.assertCountEqual(dialled, ['127.0.0.1', '127.0.0.2'])
 
     @needs_addresses
     async def test_a_call_leaves_from_the_address_that_listens_there(self):
@@ -598,6 +699,23 @@ class HostileTest(Case):
             link = await self.link(node)
             await self.connect(link)
             await until(lambda: node.opened and node.opened[0].ended, 8)
+
+    async def test_failed_session_does_not_wait_for_a_blocked_drain(self):
+        for rejected in (False, True):
+            with self.subTest(rejected=rejected):
+                node = Node(limits=Limits(hello_seconds=.1))
+                session = node.open(True, 'neighbour', LinkKind.NETWORK)
+                reader, writer = asyncio.StreamReader(), mock.Mock()
+
+                async def blocked():
+                    if rejected:
+                        reader.feed_data(b'\x00\x01x')
+                    await asyncio.Future()
+
+                writer.drain = blocked
+                meeting = network._Meeting(session, reader, writer, network._Place(True))
+                await asyncio.wait_for(meeting.run(), 1.8)
+                self.assertTrue(session.closed.startswith('error:') if rejected else session.closed == 'silence')
 
     @needs_addresses
     async def test_many_connections(self):

@@ -8,6 +8,8 @@ place. Every number here is an assumption, not a mobility measurement. The same
 from dataclasses import dataclass, field
 import random
 
+from .core import finite
+
 HOUR = 3600.0
 DAY = 24 * HOUR
 TTL = 72 * HOUR
@@ -166,6 +168,10 @@ def _day(town, p, weekday, friends, rng):
 
 def build(people, seed, days=6, rate=4.0, fixed=0, start_day=None, measure=(48 * HOUR, 72 * HOUR)):
     """One seeded town. [rate] is the mean number of messages written per person per day."""
+    if (type(people) is not int or people < 2 or type(days) is not int or days < 1
+            or type(fixed) is not int or fixed < 0 or not finite(rate) or rate <= 0
+            or people + fixed > 2**16 or rate > 2**24 / people / days):
+        raise ValueError('invalid population, days, fixed count or message rate')
     world = random.Random(f'town/{people}/{seed}')
     horizon = days * DAY
     town = _Town(people, world)
@@ -200,7 +206,10 @@ def build(people, seed, days=6, rate=4.0, fixed=0, start_day=None, measure=(48 *
         # 24 three-minute sessions between 7 and 23: 5 % of the day.
         starts = sorted(day * DAY + world.uniform(7, 23) * HOUR for day in range(days) for _ in range(24))
         app_open.append([(s, s + 180.0) for s in starts])
-    for place in town.busiest(fixed):
+    locations = town.busiest(fixed)
+    if len(locations) != fixed:
+        raise ValueError('too few distinct locations for fixed nodes')
+    for place in locations:
         stays.append([(0.0, horizon, place)])
 
     text = random.Random(f'text/{people}/{seed}/{rate}')
@@ -208,10 +217,13 @@ def build(people, seed, days=6, rate=4.0, fixed=0, start_day=None, measure=(48 *
     messages = []
     weights = [1 / (k + 1) for k in range(5)]
     for p in range(people):
+        intensity = rate * activity[p] / (16 * HOUR)
+        if activity[p] > 0 and not intensity:
+            raise ValueError('message rate below clock resolution')
         for day in range(days):
             t = day * DAY + 7 * HOUR
             while activity[p] > 0:
-                t += text.expovariate(rate * activity[p] / (16 * HOUR))
+                t += text.expovariate(intensity)
                 if t >= day * DAY + 23 * HOUR:
                     break
                 q = text.choices(friends[p], weights[:len(friends[p])])[0]

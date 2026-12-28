@@ -18,10 +18,16 @@ public protocol Transport: AnyObject {
     var state: LinkState { get }
     func start()
     func stop()
+    /// Forget temporary neighbour identifiers when this installation is erased.
+    func forgetNeighbours()
     /// There is something new for the neighbours around.
     func hurry()
     /// The app is on screen, or no longer.
     func foreground(_ yes: Bool)
+}
+
+public extension Transport {
+    func forgetNeighbours() {}
 }
 
 /// The node, its clock and its links on one serial queue. Everything except `init`, `ask` and `run` is called on it.
@@ -48,6 +54,7 @@ public final class Engine: @unchecked Sendable {
     private let hurryEvery: Int64
     private var next: Int64 = .max
     private var generation = 0
+    private var installation = 0
     private var hurried: Int64?
     private var hurryWaiting = false
     private var maintainWaiting = false
@@ -115,6 +122,9 @@ public final class Engine: @unchecked Sendable {
     public func use(_ node: NodeAPI?) {
         self.node?.onChange = nil
         if node == nil { transports.forEach { $0.stop() } }
+        installation += 1
+        maintainWaiting = false
+        hurryWaiting = false
         self.node = node
         node?.onChange = { [weak self] change in self?.nodeChanged(change) }
         generation += 1
@@ -129,6 +139,15 @@ public final class Engine: @unchecked Sendable {
         participating = on
         guard node != nil else { return }
         transports.forEach { on ? $0.start() : $0.stop() }
+    }
+
+    public func forgetInstallation() {
+        participate(false)
+        use(nil)
+        transports.forEach { $0.forgetNeighbours() }
+        log.clear()
+        revision = 0
+        hurried = nil
     }
 
     public func foreground(_ yes: Bool) {
@@ -161,7 +180,8 @@ public final class Engine: @unchecked Sendable {
         generation += 1
         let mine = generation
         after(min(max(next - wall(), shortest), 3_600_000)) { [weak self] in
-            guard let self, mine == self.generation, !self.held else { return }
+            guard let self, mine == self.generation else { return }
+            guard !self.held else { self.next = .min; return }
             self.maintain()
         }
     }
@@ -179,8 +199,11 @@ public final class Engine: @unchecked Sendable {
     private func maintainSoon() {
         guard !maintainWaiting else { return }
         maintainWaiting = true
+        let mine = installation
         queue.async {
+            guard mine == self.installation else { return }
             self.maintainWaiting = false
+            guard !self.held else { self.next = .min; return }
             self.maintain()
         }
     }
@@ -189,9 +212,10 @@ public final class Engine: @unchecked Sendable {
     private func hurry() {
         guard !hurryWaiting else { return }
         hurryWaiting = true
+        let mine = installation
         let wait = hurried.map { max(0, $0 + hurryEvery - elapsed()) } ?? 0
         after(wait) { [weak self] in
-            guard let self else { return }
+            guard let self, mine == self.installation else { return }
             self.hurryWaiting = false
             self.hurried = self.elapsed()
             if self.participating, self.node != nil { self.transports.forEach { $0.hurry() } }

@@ -25,6 +25,7 @@ enum Clipboard {
         #if os(iOS)
         UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: text]],
                                       options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(60)])
+        copied = UIPasteboard.general.changeCount
         #else
         let board = NSPasteboard.general
         _ = board.prepareForNewContents(with: [.currentHostOnly])
@@ -37,16 +38,18 @@ enum Clipboard {
         #endif
     }
 
-    #if os(macOS)
     /// The state of the clipboard after the last private text.
     private static var copied: Int?
 
     /// Only if nothing else has been copied meanwhile.
     static func forgetPrivate() {
+        #if os(iOS)
+        if let copied, UIPasteboard.general.changeCount == copied { UIPasteboard.general.items = [] }
+        #else
         if let copied, NSPasteboard.general.changeCount == copied { NSPasteboard.general.clearContents() }
+        #endif
         copied = nil
     }
-    #endif
 
     /// On iOS the system asks the user first.
     static var text: String? {

@@ -32,7 +32,11 @@ object ContactRules {
     /** Characters that nobody sees or that turn the direction of the text. Joiners stay: some scripts need them. */
     private val UNSEEN = Regex("[\\u00AD\\u061C\\u200B\\u200E\\u200F\\u202A-\\u202E\\u2060-\\u206F\\uFEFF]")
 
-    fun normalize(name: String): String? = name.replace(UNSEEN, "").trim().takeIf { it.isNotEmpty() && it.length <= MAX_NAME }
+    fun normalize(name: String): String? = name.replace(UNSEEN, "").trim().takeIf { clean ->
+        clean.length in 1..MAX_NAME && clean.codePoints().noneMatch {
+            Character.isISOControl(it) || it in 0xD800..0xDFFF || it == 0x2028 || it == 0x2029
+        } && folded(clean).isNotBlank()
+    }
 
     /** Whether people would take two names for the same one: case, compatibility forms and unseen characters do not count. */
     fun sameName(a: String, b: String): Boolean = folded(a) == folded(b)

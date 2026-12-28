@@ -99,3 +99,31 @@ class NodeLinkTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(2, session.polls)
         self.assertEqual(54, len(values))
         self.assertEqual(1014 + 54, link.tx_stats.bytes)
+
+    async def test_close_marker_waits_for_an_outstanding_write(self):
+        link = NodeLink(None, 23)
+        link.is_central = True
+        link.connection = AsyncMock()
+        release = asyncio.Event()
+        checked = []
+
+        async def write(value):
+            link.notified(b'\x80')
+            await release.wait()
+            checked.append('write')
+
+        async def disconnect():
+            checked.append('disconnect')
+
+        link.connection.disconnect.side_effect = disconnect
+        link.write = write
+        session = AsyncMock()
+        session.poll = lambda: frames.Data(self.items[0]).encode()
+        session.closed = None
+        async with asyncio.timeout(1):
+            task = asyncio.create_task(link.pump(session))
+            while not link.close_marker:
+                await asyncio.sleep(0)
+            release.set()
+            await task
+        self.assertEqual(checked, ['write', 'disconnect'])

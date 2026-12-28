@@ -26,6 +26,16 @@ internal class Hold(private val db: Db, private val clock: Clock, private val st
 
     fun envelope(id: Id): Envelope? = stored(id.bytes)?.takeIf { isLive(it.expires, clock.hour()) }
 
+    /** A clock change must never let a cancelled message leave later. Never spread a damaged token. */
+    fun cancel(id: ByteArray, secret: ByteArray?) {
+        val envelope = stored(id) ?: return
+        val receipt = secret?.takeIf { it.size == 16 }?.let(envelope::receipt)
+        if (receipt?.id == envelope.id && learn(receipt, own = true) == STORED) return
+        // A damaged reference is not authority to delete something carried for another sender.
+        db.exec(Sql.ENVELOPE_CANCEL, id)
+        snapshot = null
+    }
+
     private fun stored(id: ByteArray): Envelope? =
         db.query(Sql.ENVELOPE_RAW, id) { (if (it.isNull(0)) null else it.bytes(0)) to it.long(1) }.firstOrNull()
             ?.let { (raw, expires) -> checked(id, raw, expires) }
@@ -78,7 +88,7 @@ internal class Hold(private val db: Db, private val clock: Clock, private val st
             db.insert(Sql.ENVELOPE_INSERT, id, envelope.raw, envelope.expires, 0, via, now, Opening.NOT_TRIED)
             full
         } ?: return REFUSED
-        if (evicted) stats.add("envelopes_evicted")
+        if (evicted) stats.evictions++
         if (!file) window.stored(ticks, via)
         snapshot = null
         return STORED
@@ -89,7 +99,7 @@ internal class Hold(private val db: Db, private val clock: Clock, private val st
         val full = db.count(Sql.COUNT_HELD) >= Limits.CARRIED
         if (full && !evict("", now)) return false
         db.insert(Sql.ENVELOPE_INSERT, envelope.id.bytes, envelope.raw, envelope.expires, 1, "", now, Opening.NOT_FOR_US)
-        if (full) stats.add("envelopes_evicted")
+        if (full) stats.evictions++
         snapshot = null
         return true
     }
@@ -108,37 +118,56 @@ internal class Hold(private val db: Db, private val clock: Clock, private val st
      * Takes over a live receipt: it replaces the envelope in one step. STORED if it is new here, KNOWN if it was held,
      * REFUSED if it is not live, not [allowed] (see [store]) or there is no place for it. When all places are taken, a
      * receipt for an envelope that was never here is ignored; one for an envelope carried here, or [own] (made here),
-     * takes the place of the least useful, whose id stays remembered while there is room. [limited]: it comes from a
-     * neighbour, and new receipts above the limit of the window are ignored.
+     * takes the place of the least useful, whose id stays remembered while there is room.
      */
-    fun learn(receipt: Receipt, own: Boolean = false, allowed: Boolean = true, limited: Boolean = false): Int {
+    fun learn(receipt: Receipt, own: Boolean = false, allowed: Boolean = true): Int {
         val id = receipt.id.bytes
-        if (!isLive(receipt.expires, clock.hour())) return REFUSED
+        // After a clock rollback keep our own receipts, but do not offer or export them until live.
+        val hour = clock.hour()
+        if (receipt.expires <= hour || !own && !isLive(receipt.expires, hour)) return REFUSED
         if (db.count(Sql.RECEIPT_HAS, id) > 0) return KNOWN
-        val ticks = clock.ticks()
-        if (!allowed || limited && learned.full(ticks)) return REFUSED
+        if (!allowed) return REFUSED
         val taken = db.transaction {
-            val had = own || db.count(Sql.ENVELOPE_HAS, id) > 0
-            if (db.count(Sql.RECEIPT_COUNT) >= Limits.RECEIPTS) {
-                if (!had) return@transaction false
-                val (least, expires) = db.query(Sql.RECEIPT_LEAST) { it.bytes(0) to it.long(1) }.first()
-                db.exec(Sql.RECEIPT_DELETE, least)
-                if (db.count(Sql.COUNT_REMEMBERED) < Limits.OTHER_IDS) db.insert(Sql.ENVELOPE_REMEMBER, least, expires, clock.now())
-            }
+            val had = own || db.count(Sql.ENVELOPE_CARRIED, id) > 0
+            val full = db.count(Sql.RECEIPT_COUNT) >= Limits.RECEIPTS
+            if (full && !had) return@transaction false
+            // The incoming id may itself free a remembered slot for the displaced receipt.
             db.exec(Sql.ENVELOPE_DELETE, id)
+            if (full) {
+                val (least, expires, carried) = db.query(Sql.RECEIPT_LEAST) { Triple(it.bytes(0), it.long(1), it.long(2) != 0L) }.first()
+                db.exec(Sql.RECEIPT_DELETE, least)
+                if (db.count(Sql.COUNT_REMEMBERED) < Limits.OTHER_IDS) {
+                    val state = if (carried) Opening.NOT_FOR_US else Opening.RECEIPT_ONLY
+                    db.exec(Sql.ENVELOPE_REMEMBER, least, expires, clock.now(), state)
+                }
+            }
+            // Publishing locally already removes the pending row. A cancellation from elsewhere retires it too.
+            if (!own) db.exec(Sql.DUE_DELETE, id)
             db.insert(Sql.RECEIPT_INSERT, id, receipt.raw, receipt.expires, if (had) 1 else 0)
             // A cancelled message stays cancelled, whatever receipt arrives.
             db.exec(Sql.MESSAGE_CLOSED, MessageState.DELIVERED.ordinal, id, MessageState.WAITING.ordinal)
             true
         }
         if (!taken) return REFUSED
-        if (limited) learned.add(ticks)
         snapshot = null
         return STORED
     }
 
     /** The receipts of one frame of a neighbour in one transaction; the number of new ones. */
-    fun learnAll(receipts: List<Receipt>): Int = db.transaction { receipts.count { learn(it, limited = true) == STORED } }
+    fun learnAll(receipts: List<Receipt>): Int {
+        val ticks = clock.ticks()
+        val room = learned.left(ticks)
+        val stored = db.transaction {
+            var count = 0
+            for (receipt in receipts) {
+                if (count == room) break
+                if (learn(receipt) == STORED) count++
+            }
+            count
+        }
+        repeat(stored) { learned.add(ticks) }
+        return stored
+    }
 
     /**
      * Removes what is over at [hour]; true if something went. An own message is recorded as expired in the same step: if

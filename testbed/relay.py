@@ -19,7 +19,7 @@ from dropnet_node.node import Node
 from dropnet_node.policy import HOUR, WINDOW
 from memory import fake_envelope
 from node_link import NodeLink
-from probe import RUNNER, adb
+from probe import RUNNER, adb, require_bench
 
 APP = 'org.dropnet.demo'
 
@@ -114,6 +114,7 @@ class Android:
 
 @asynccontextmanager
 async def android(scenario, role, mtu, data):
+    require_bench()
     subprocess.run(['adb', 'shell', '-T', f"run-as {APP} sh -c 'cat > cache/relay-input'"],
                    input=data, timeout=15, check=True)
     proc = await asyncio.create_subprocess_exec(
@@ -241,7 +242,6 @@ async def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('case', nargs='?', choices=['central', 'peripheral', 'smoke', 'load'])
     case = parser.parse_args().case
-    require(adb('emu', 'avd', 'name').splitlines()[0] == 'DropNet', 'expected disposable DropNet AVD')
     for scenario in ([case] if case else ['central', 'peripheral', 'load']):
         async with asyncio.timeout(320):
             await run(scenario)

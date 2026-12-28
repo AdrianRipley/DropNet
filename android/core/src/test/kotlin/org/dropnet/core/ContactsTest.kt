@@ -87,6 +87,13 @@ class ContactsTest {
         assertEquals("\uD83D\uDC69\u200D\uD83D\uDD27", ContactRules.normalize("\uD83D\uDC69\u200D\uD83D\uDD27"))
     }
 
+    @Test fun namesAreVisibleSingleLinesOfValidText() {
+        for (bad in listOf("\u200D\u200C", "A\u0000B", "A\nB", "A\u2028B", "A\uD800")) {
+            assertNull(ContactRules.normalize(bad))
+        }
+        assertEquals("a\u200Db", ContactRules.normalize("a\u200Db"))
+    }
+
     @Test fun oneKeyOneNameAndNeverOneself() {
         add("Alice", alice)
         assertEquals(AddResult.DUPLICATE_KEY, add("Other", alice))

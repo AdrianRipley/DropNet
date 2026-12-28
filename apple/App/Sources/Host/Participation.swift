@@ -42,7 +42,7 @@ final class Participation: ObservableObject {
     private let source: Source
     private let settings: UserDefaults
     private var onScreen = false
-    private var opening = false
+    private var opening: UUID?
     private var waitingToTell = false
     /// Changes when everything is erased: what was started before must not reach the new installation.
     private var installationID = UUID()
@@ -135,7 +135,7 @@ final class Participation: ObservableObject {
         let id = installationID
         // Files chosen by the user are outside the sandbox of the app.
         let granted = url.startAccessingSecurityScopedResource()
-        let data = await Task.detached { try? readBundle(url) }.value
+        let prefix = await Task.detached { try? readBundlePrefix(url) }.value
         if granted { url.stopAccessingSecurityScopedResource() }
         #if os(iOS)
         // What another app hands over can be a copy that iOS leaves in the app's own Documents/Inbox.
@@ -143,26 +143,27 @@ final class Participation: ObservableObject {
         if url.resolvingSymlinksInPath().deletingLastPathComponent().path == inbox { try? FileManager.default.removeItem(at: url) }
         #endif
         guard id == installationID, phase == .open else { return .erased }
-        guard let data else { return .unreadable }
+        guard let prefix else { return .unreadable }
         let result: Result<(last: Imported?, complete: Bool), Error> = await withCheckedContinuation { answer in
-            engine.steps({ try $0.importSteps(data) }) { answer.resume(returning: $0) }
+            engine.steps({ try $0.importSteps(prefix.data) }) { answer.resume(returning: $0) }
         }
         guard id == installationID else { return .erased }
         guard case .success(let (last, whole)) = result else { return .unreadable }
-        return .read(last ?? Imported(stored: 0, known: 0, refused: 0, damaged: false), whole: whole)
+        let totals = last ?? Imported(stored: 0, known: 0, refused: 0, damaged: false)
+        return .read(totals, whole: whole && !prefix.truncated && !totals.truncated)
     }
 
     func participate(_ on: Bool) {
+        if case .installation = source { settings.set(on, forKey: "participating") }
         guard on != participating else { return }
         participating = on
-        settings.set(on, forKey: "participating")
         apply()
     }
 
     func finishWelcome(participate on: Bool) {
-        welcomed = true
-        settings.set(true, forKey: "welcomed")
         participate(on)
+        welcomed = true
+        if case .installation = source { settings.set(true, forKey: "welcomed") }
     }
 
     /// Only after the user has confirmed, and only if the identity is really gone.
@@ -176,6 +177,7 @@ final class Participation: ObservableObject {
     /// Deletes messages, contacts, envelopes and keys, then starts as a new installation.
     func eraseEverything() async -> Bool {
         installationID = UUID()
+        Clipboard.forgetPrivate()
         participate(false)
         phase = .starting
         begin()
@@ -183,7 +185,7 @@ final class Participation: ObservableObject {
         let source = source, settings = settings
         let done: Bool = await withCheckedContinuation { answer in
             engine.run { engine in
-                engine.use(nil)
+                engine.forgetInstallation()
                 var done = true
                 if case .installation = source {
                     do { try Installation.standard(settings).erase() } catch { done = false }
@@ -192,7 +194,7 @@ final class Participation: ObservableObject {
             }
         }
         if done {
-            notices.clear()
+            if case .installation = source { notices.clear() }
             welcomed = false
         }
         open(replaceLost: false)
@@ -236,8 +238,9 @@ final class Participation: ObservableObject {
     func tryAgain() { if phase == .failed || phase == .locked { open(replaceLost: false) } }
 
     private func open(replaceLost: Bool) {
-        guard !opening else { return }
-        opening = true
+        guard opening != installationID else { return }
+        let id = installationID
+        opening = id
         begin()
         let source = source, settings = settings
         engine.run { engine in
@@ -260,13 +263,16 @@ final class Participation: ObservableObject {
                 phase = .failed
             }
             let result = (phase, problem, me)
-            DispatchQueue.main.async { MainActor.assumeIsolated { self.opened(result.0, result.1, result.2) } }
+            DispatchQueue.main.async { MainActor.assumeIsolated {
+                defer { self.end() }
+                guard self.installationID == id else { return }
+                self.opening = nil
+                self.opened(result.0, result.1, result.2)
+            } }
         }
     }
 
     private func opened(_ phase: Phase, _ problem: IdentityProblem?, _ me: PublicIdentity?) {
-        opening = false
-        defer { end() }
         self.phase = phase
         identityProblem = problem
         self.me = me
@@ -278,7 +284,7 @@ final class Participation: ObservableObject {
             participating = welcomed
         } else {
             welcomed = settings.bool(forKey: "welcomed")
-            participating = settings.bool(forKey: "participating")
+            participating = welcomed && settings.bool(forKey: "participating")
         }
         apply()
     }
@@ -365,7 +371,7 @@ final class Participation: ObservableObject {
     // MARK: Changes
 
     private func changed(_ change: Change) {
-        if change == .arrived, !onScreen { notices.arrived() }
+        if case .installation = source, change == .arrived, !onScreen { notices.arrived() }
         tell()
     }
 
@@ -398,7 +404,7 @@ final class Participation: ObservableObject {
         guard yes != onScreen else { return }
         onScreen = yes
         if yes {
-            notices.clear()
+            if case .installation = source { notices.clear() }
             revision += 1
         }
         apply()
@@ -408,8 +414,12 @@ final class Participation: ObservableObject {
     // MARK: Live Activity, a separate step of the build (apple/project.live-activity.yml)
 
     var keepsActive: Bool {
-        get { settings.bool(forKey: "keepActive") }
+        get {
+            guard case .installation = source else { return false }
+            return settings.bool(forKey: "keepActive")
+        }
         set {
+            guard case .installation = source else { return }
             objectWillChange.send()
             settings.set(newValue, forKey: "keepActive")
             apply()
@@ -419,6 +429,7 @@ final class Participation: ObservableObject {
     /// An activity can only be started while the app is on screen.
     private func keepActive(_ on: Bool) {
         #if LIVE_ACTIVITY && os(iOS)
+        guard case .installation = source else { return }
         if on, keepsActive { if onScreen { KeepActive.start() } } else { KeepActive.stop() }
         #endif
     }

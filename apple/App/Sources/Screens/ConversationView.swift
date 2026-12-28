@@ -14,7 +14,7 @@ struct ConversationView: View {
     @State private var limit = 100
     @State private var loaded = false
     @State private var text = ""
-    @State private var days = 7
+    @State private var days = 3
     @State private var sending = false
     @State private var problem: LocalizedStringKey?
     @State private var showsContact = false

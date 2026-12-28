@@ -26,6 +26,12 @@ class EnergyTest(unittest.TestCase):
             self.assertEqual(getattr(EnergyConfig(), name), value)
         self.assertIn('ESTIMATE', parameter_table_markdown())
 
+    def test_energy_accepts_iterators_and_rejects_negative_time(self):
+        self.assertEqual(node_energy([], iter('AB'), 10, EnergyConfig()),
+                         node_energy([], 'AB', 10, EnergyConfig()))
+        with self.assertRaises(ValueError):
+            node_energy([], 'A', -1, EnergyConfig())
+
     def test_full_duty_is_identity(self):
         _, contacts = inputs(3, 100)
         detected, stats = discover_contacts(contacts, EnergyConfig(), 3)
@@ -66,6 +72,13 @@ class EnergyTest(unittest.TestCase):
         cfg = EnergyConfig(duty_cycle=0.01, scan_interval_s=100, adv_interval_s=1)
         hits = sum(first_detection(0, 1, cfg, random.Random(i)) is not None for i in range(200))
         self.assertLess(hits, 20)
+
+    def test_impossible_detection_window_is_rejected(self):
+        import random
+        with self.assertRaises(ValueError):
+            first_detection(0, float('nan'), EnergyConfig(), random.Random(1))
+        with self.assertRaises(ValueError):
+            EnergyConfig(duty_cycle=1e-300, scan_interval_s=1e-200)
 
     def test_node_energy_accounting(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -37,6 +37,561 @@ class NodeTest {
 
     // Delivery, receipts, cancellation
 
+    @Test fun maintenanceLeavesAnArrivalToTheLinkUntilItsAck() {
+        alice.node.send(toBob, "private", 3)
+        val envelope = Envelope(exported(alice).drop(FILE_MAGIC.size + 2).toByteArray())
+        val link = bob.node.open(false, "peer", LinkKind.BLUETOOTH) as Link
+        assertEquals(STORED, link.admit(envelope))
+        link.consider(envelope)
+        bob.node.maintain()
+        assertEquals(0, bob.count("message"))
+        link.end()
+        assertEquals(1, bob.count("message"))
+    }
+
+    @Test fun failedDisableStopsReleaseAndIsRetried() {
+        alice.node.send(toBob, "private", 3)
+        meet(alice, bob)
+        bob.db.failing = { it == Sql.DUE_CLEAR }
+        assertTrue(runCatching { bob.node.receipts = false }.isFailure)
+        bob.db.failing = { false }
+        time.advance(61 * minute)
+        bob.node.maintain()
+        bob.restart(close = false)
+        assertEquals(0, bob.count("receipt"))
+        assertEquals(0, bob.count("due"))
+        assertFalse(bob.node.receipts)
+    }
+
+    @Test fun reEnablingAfterFailedDisableDoesNotPublishOldConfirmations() {
+        alice.node.send(toBob, "private", 3)
+        meet(alice, bob)
+        bob.db.failing = { it == Sql.META_SET }
+        assertTrue(runCatching { bob.node.receipts = false }.isFailure)
+        bob.db.failing = { false }
+        bob.node.receipts = true
+        assertEquals(0, bob.count("due"))
+    }
+
+    @Test fun replacingTheVerifiedKeyDropsPendingConfirmationsEvenAfterTextDeletion() {
+        alice.node.send(toBob, "private", 3)
+        meet(alice, bob)
+        assertTrue(bob.node.delete(only(bob, toAlice).id))
+        bob.node.addContact(alice.name, carol.code(), false)
+        assertEquals(1, bob.count("due"))
+        assertTrue(bob.node.verify(toAlice, carol.node.me!!))
+        bob.restart()
+        assertEquals(0, bob.count("due"))
+        assertEquals(1, bob.count("delivered"))
+    }
+
+    @Test fun legacyPendingReceiptIsNotAssignedToAReplacementKey() {
+        alice.node.send(toBob, "old key", 3)
+        meet(alice, bob)
+        restoreLegacyQueue()
+        // Version one kept both the old text and pending receipt on replacement.
+        val replacement = carol.node.me!!
+        bob.db.exec(Sql.CONTACT_UPDATE, replacement.ed, replacement.x, ContactState.VERIFIED.ordinal, null, null, toAlice)
+        bob.restart(close = false)
+        assertEquals(0, bob.count("due"))
+        assertEquals(1, bob.count("message"))
+        assertEquals(1, bob.count("delivered"))
+    }
+
+    @Test fun schemaTwoChecksTheOriginalSenderEvenAfterTextDeletion() {
+        val toCarol = bob.knows(carol)
+        alice.node.send(toBob, "old key", 3)
+        carol.node.send(carol.knows(bob), "keep", 3)
+        meet(alice, bob)
+        meet(carol, bob)
+        for (id in listOf(toAlice, toCarol)) assertTrue(bob.node.delete(only(bob, id).id))
+        bob.node.close()
+        // Version two kept the queue on verified replacement, with the same contact id.
+        val replacement = testIdentity("new").public
+        bob.db.exec(Sql.CONTACT_UPDATE, replacement.ed, replacement.x, ContactState.VERIFIED.ordinal, null, null, toAlice)
+        bob.db.exec(Sql.DUE_INSERT, ByteArray(16), ByteArray(1), 0, 0, toCarol)
+        bob.db.exec(Sql.META_SET, "schema", 2)
+        bob.db.failing = { it == Sql.META_SET }
+        assertThrows(java.sql.SQLException::class.java) { bob.restart(close = false) }
+        bob.db.failing = { false }
+        assertEquals(3, bob.count("due"))
+        bob.restart(close = false)
+        assertEquals(1, bob.count("due"))
+        assertEquals(1, bob.count("due", "contact = $toCarol"))
+        assertEquals(2, bob.count("delivered"))
+        time.advance(61 * minute)
+        bob.node.maintain()
+        assertEquals(1, bob.count("receipt"))
+    }
+
+    @Test fun upgradeReadsTheSameContactOnlyOncePerPage() {
+        repeat(2) { alice.node.send(toBob, "keep $it", 3) }
+        meet(alice, bob)
+        bob.node.close()
+        bob.db.exec(Sql.META_SET, "schema", 2)
+        val seen = mutableListOf<String>()
+        bob.db.seen = seen
+        bob.restart(close = false)
+        assertEquals(2, bob.count("due"))
+        assertEquals(1, seen.count { it == Sql.CONTACT_BY_ID })
+    }
+
+    @Test fun aReceiptInTheSameFileBatchDoesNotLeaveAnotherConfirmationPending() {
+        alice.node.send(toBob, "closed", 3)
+        val first = exported(alice)
+        assertTrue(alice.node.cancel(only(alice, toBob).id))
+        val both = first + exported(alice).drop(FILE_MAGIC.size).toByteArray()
+        assertEquals(2, bob.node.import(both.inputStream()).stored)
+        assertEquals(1, bob.count("message"))
+        assertEquals(1, bob.count("receipt"))
+        assertEquals(0, bob.count("due"))
+    }
+
+    @Test fun receiptFrameRollbackDoesNotChargeTheWindow() {
+        val peer = stranger("relay")
+        val receipts = fresh(Limits.RECEIPTS_PER_WINDOW, 1).map { it.second }
+        var inserts = 0
+        peer.db.failing = { it == Sql.RECEIPT_INSERT && ++inserts == 2 }
+        assertTrue(runCatching { peer.node.hold.learnAll(receipts.take(2)) }.isFailure)
+        peer.db.failing = { false }
+        assertEquals(0, peer.count("receipt"))
+        assertEquals(Limits.RECEIPTS_PER_WINDOW, receipts.chunked(RECEIPTS_PER_FRAME).sumOf(peer.node.hold::learnAll))
+    }
+
+    @Test fun aLaterFailureDoesNotHideTheReceiptAlreadyPublished() {
+        alice.node.send(toBob, "one", 3)
+        alice.node.send(toBob, "two", 3)
+        meet(alice, bob)
+        bob.changes.clear()
+        time.advance(61 * minute)
+        var inserts = 0
+        bob.db.failing = { it == Sql.RECEIPT_INSERT && ++inserts == 2 }
+        bob.node.maintain()
+        assertEquals(1, bob.count("receipt"))
+        assertEquals(1, bob.count("due"))
+        assertEquals(1L, bob.node.counters()["receipts_released"])
+        assertTrue(Change.OFFER in bob.changes)
+        bob.db.failing = { false }
+        bob.node.maintain()
+        assertEquals(2L, bob.node.counters()["receipts_released"])
+        assertEquals(0, bob.count("due"))
+    }
+
+    @Test fun stoppingConfirmationsIsAtomicAndDoesNotRecallPublishedReceiptsOrPreventCancellation() {
+        alice.node.send(toBob, "public", 3)
+        meet(alice, bob)
+        time.advance(61 * minute)
+        bob.node.maintain()
+        alice.node.send(toBob, "private", 3)
+        meet(alice, bob)
+        assertEquals(1, bob.count("due"))
+        bob.db.failing = { it == Sql.DUE_CLEAR }
+        assertTrue(runCatching { bob.node.receipts = false }.isFailure)
+        bob.db.failing = { false }
+        bob.restart(close = false)
+        assertTrue(bob.node.receipts)
+        assertEquals(1, bob.count("due"))
+        bob.node.receipts = false
+        bob.node.receipts = true
+        bob.restart(close = false)
+        time.advance(61 * minute)
+        bob.node.maintain()
+        assertEquals(1, bob.count("receipt"))
+        meet(alice, bob)
+        assertEquals(MessageState.TRAVELLING, alice.states(toBob)["private"])
+        alice.node.receipts = false
+        val privateMessage = alice.node.messages(toBob, 2).single { it.text == "private" }
+        assertTrue(alice.node.cancel(privateMessage.id))
+        meet(alice, bob)
+        assertEquals(2, bob.count("receipt"))
+    }
+
+    @Test fun removingOneContactDropsOnlyTheirPendingConfirmationsEvenAfterTextDeletion() {
+        val other = bob.knows(carol)
+        carol.node.send(carol.knows(bob), "keep", 3)
+        alice.node.send(toBob, "discard", 3)
+        meet(alice, bob)
+        meet(carol, bob)
+        assertTrue(bob.node.delete(only(bob, toAlice).id))
+        assertTrue(bob.node.delete(only(bob, other).id))
+        assertEquals(2, bob.count("due"))
+        bob.restart()
+        bob.db.failing = { it == Sql.CONTACT_DELETE }
+        assertTrue(runCatching { bob.node.removeContact(toAlice) }.isFailure)
+        assertEquals(2, bob.count("due"))
+        bob.db.failing = { false }
+        bob.node.removeContact(toAlice)
+        assertEquals(1, bob.count("due"))
+        bob.restart(close = false)
+        time.advance(61 * minute)
+        bob.node.maintain()
+        meet(alice, bob)
+        meet(carol, bob)
+        assertEquals(MessageState.TRAVELLING, only(alice, toBob).state)
+        assertEquals(MessageState.DELIVERED, only(carol, carol.knows(bob)).state)
+    }
+
+    @Test fun aBackwardClockCorrectionNeverBringsAPendingConfirmationForward() {
+        alice.node.send(toBob, "later", 3)
+        meet(alice, bob)
+        val due = (bob.db.raw("SELECT release_at FROM due").single().single() as Number).toLong()
+        bob.shift = -25 * HOUR_MILLIS
+        bob.restart()
+        bob.node.maintain()
+        assertEquals(0, bob.count("receipt"))
+        assertEquals(1, bob.count("due"))
+        bob.shift = 0
+        time.advance(due - time.wall - 1)
+        bob.node.maintain()
+        assertEquals(0, bob.count("receipt"))
+        time.advance(1)
+        bob.node.maintain()
+        assertEquals(1, bob.count("receipt"))
+    }
+
+    @Test fun aReceivedCancellationAlsoRetiresThePrivateConfirmation() {
+        alice.node.send(toBob, "cancel", 3)
+        meet(alice, bob)
+        assertEquals(1, bob.count("due"))
+        assertTrue(alice.node.cancel(only(alice, toBob).id))
+        meet(alice, bob)
+        assertEquals(0, bob.count("due"))
+        assertEquals(1, bob.count("receipt"))
+        assertEquals(0L, bob.node.counters()["receipts_released"])
+    }
+
+    private fun restoreLegacyQueue() {
+        bob.node.close()
+        bob.db.raw("ALTER TABLE due RENAME TO old_due")
+        bob.db.raw("CREATE TABLE due(id BLOB PRIMARY KEY NOT NULL, raw BLOB NOT NULL, expires INTEGER NOT NULL, release_at INTEGER NOT NULL)")
+        bob.db.raw("INSERT INTO due SELECT id, raw, expires, release_at FROM old_due")
+        bob.db.raw("DROP TABLE old_due")
+        bob.db.raw("UPDATE meta SET value = 1 WHERE name = 'schema'")
+    }
+
+    @Test fun schemaOneDropsTheEntireQueueWhenConfirmationsAreDisabled() {
+        alice.node.send(toBob, "private", 3)
+        meet(alice, bob)
+        restoreLegacyQueue()
+        bob.db.exec(Sql.META_SET, "receipts", 0)
+        bob.restart(close = false)
+        assertFalse(bob.node.receipts)
+        assertEquals(0, bob.count("due"))
+        bob.node.receipts = true
+        time.advance(61 * minute)
+        bob.node.maintain()
+        assertEquals(0, bob.count("receipt"))
+    }
+
+    @Test fun schemaOnePreservesAttributableConfirmationsAndDiscardsOrphans() {
+        alice.node.send(toBob, "keep", 3)
+        alice.node.send(toBob, "orphan", 3)
+        meet(alice, bob)
+        assertTrue(bob.node.delete(bob.node.messages(toAlice, 2).last().id))
+        restoreLegacyQueue()
+        bob.db.failing = { it == Sql.META_SET }
+        assertTrue(runCatching { bob.restart(close = false) }.isFailure)
+        bob.db.failing = { false }
+        assertEquals(2, bob.count("due"))
+        assertEquals(4, bob.db.raw("PRAGMA table_info(due)").size)
+        bob.restart(close = false)
+        assertEquals(1, bob.count("due"))
+        assertEquals(1, bob.count("due", "contact = $toAlice"))
+        assertEquals(2, bob.count("delivered"))
+        bob.node.removeContact(toAlice)
+        assertEquals(0, bob.count("due"))
+    }
+
+    @Test fun aStoredEnvelopeExpiringAfterTheAckIsNotOpened() {
+        alice.node.send(toBob, "expired", 1)
+        val expires = (alice.db.raw("SELECT expires FROM envelope").single().single() as Number).toLong()
+        val met = meet(alice, bob) { side, frame ->
+            if (side == 'R' && Frame.decode(frame) is Frame.Ack) bob.shift = expires * HOUR_MILLIS - time.wall
+            frame
+        }
+        assertEquals(listOf(STORED), met.acks('R'))
+        assertTrue(bob.texts(toAlice).isEmpty())
+        assertEquals(0, bob.count("due"))
+        assertEquals(0, bob.count("delivered"))
+    }
+
+    @Test fun aLateAckDoesNotChangeTheCopyCountAfterCancellation() {
+        alice.node.send(toBob, "cancel", 3)
+        val id = only(alice, toBob).id
+        meet(alice, bob) { side, frame ->
+            if (side == 'R' && Frame.decode(frame) is Frame.Ack) assertTrue(alice.node.cancel(id))
+            frame
+        }
+        assertEquals(MessageState.CANCELLED, only(alice, toBob).state)
+        assertEquals(0, only(alice, toBob).takenBy)
+        assertEquals(1L, alice.node.counters()["envelopes_taken"])
+    }
+
+    @Test fun knownAndUnknownExpiredArrivalsUseDifferentAttemptsOnOverlappingLinks() {
+        val samples = load(bob, 1, 21)
+        val unknown = fresh(1, 22).single().first
+        time.advance(72 * HOUR_MILLIS)
+        val one = bob.node.open(true, "same", LinkKind.BLUETOOTH) as Link
+        val two = bob.node.open(true, "same", LinkKind.BLUETOOTH) as Link
+        assertEquals(KNOWN, one.admit(samples.single().first))
+        assertEquals(REFUSED, two.admit(unknown))
+        one.end()
+        assertEquals(Limits.TRIED_PER_NEIGHBOUR - Limits.ROOM, bob.node.tries.left(time.elapsed, "same"))
+        two.end()
+        assertEquals(Limits.TRIED_PER_NEIGHBOUR - 1, bob.node.tries.left(time.elapsed, "same"))
+    }
+
+    @Test fun missingMaintenanceDoesNotSuppressTheNextWeeklyAnnouncement() {
+        repeat(3) {
+            time.advance(Limits.NEW_KEY_HOURS * HOUR_MILLIS)
+            alice.node.maintain()
+        }
+        assertEquals(4, alice.count("receive_key"))
+        time.advance(2 * Limits.NEW_KEY_HOURS * HOUR_MILLIS)
+        // Sending can precede the first delayed maintenance pass.
+        alice.node.send(toBob, "new week", 3)
+        alice.node.maintain()
+        assertEquals(5, alice.count("receive_key"))
+        assertTrue(alice.vault.deleted.isEmpty())
+        meet(alice, bob)
+        val last = (bob.db.raw("SELECT receive_last FROM contact").single().single() as Number).toLong()
+        assertEquals(time.wall / HOUR_MILLIS + RECEIVE_KEY_HOURS, last)
+        time.advance(HOUR_MILLIS)
+        alice.node.maintain()
+        assertEquals(3, alice.count("receive_key"))
+    }
+
+    @Test fun aTemporaryClockLeadDoesNotCountAsTwoExpiryObservations() {
+        time.advance((RECEIVE_KEY_HOURS + MAX_AHEAD_HOURS) * HOUR_MILLIS)
+        alice.shift = HOUR_MILLIS
+        alice.node.maintain()
+        alice.shift = 0
+        alice.restart()
+        alice.node.maintain()
+        time.advance(2 * HOUR_MILLIS)
+        alice.node.maintain()
+        assertTrue(alice.vault.deleted.isEmpty())
+        time.advance(HOUR_MILLIS)
+        alice.node.maintain()
+        assertEquals(1, alice.vault.deleted.size)
+    }
+
+    @Test fun theNewestKeyIsAnnouncedAsSoonAsTheClockCatchesUp() {
+        val original = alice.db.query(Sql.KEYS) { it.bytes(0) }.single()
+        alice.shift = -72 * HOUR_MILLIS
+        alice.node.maintain()
+        assertEquals(2, alice.count("receive_key"))
+        alice.shift = 0
+        alice.node.send(toBob, "clock corrected", 3)
+        meet(alice, bob)
+        assertArrayEquals(original, bob.db.contact(toAlice)!!.receiveKey)
+    }
+
+    @Test fun aFullSetOfFutureKeysNeverHidesTheOldestHeldKeyFromOpening() {
+        val original = bob.db.query(Sql.KEYS) { it.bytes(0) }.single()
+        // Simulate keys from a clock repeatedly set too far ahead. Future keys must not be announced or deleted.
+        repeat(Limits.RECEIVE_KEYS - 1) { index ->
+            val private = ByteArray(32).also { Random(90L + index).nextBytes(it) }
+            val public = Sealing.publicOf(private)
+            bob.vault.save("receive-" + hex(public), private)
+            bob.db.insert(Sql.KEY_INSERT, public, time.wall / HOUR_MILLIS + RECEIVE_KEY_HOURS + 1 + index)
+        }
+        bob.shift = -25 * HOUR_MILLIS
+        bob.restart()
+        assertTrue(bob.node.inbox.announcement(time.wall + bob.shift).isEmpty())
+        assertEquals(SendResult.FULL, bob.node.send(toAlice, "no announcement", 3))
+        assertEquals(0, bob.count("message"))
+        assertEquals(0, bob.count("envelope"))
+        assertEquals(Limits.RECEIVE_KEYS, bob.vault.secrets.size)
+        assertTrue(bob.vault.deleted.isEmpty())
+        val wire = Sealing.seal(alice.identity!!, bob.identity!!.public, "old key", time.wall,
+            time.wall / HOUR_MILLIS + 72, ByteArray(16) { 1 }, receiveKey = original)
+        assertEquals(1, bob.node.import(file(listOf(wire.raw))).stored)
+        assertEquals(listOf("old key"), bob.texts(toAlice))
+    }
+
+    @Test fun replayMemoryAlsoNeedsTwoConfirmedObservationsAfterRestart() {
+        alice.node.send(toBob, "once", 1)
+        meet(alice, bob)
+        assertTrue(bob.node.delete(only(bob, toAlice).id))
+        val until = (bob.db.raw("SELECT until FROM delivered").single().single() as Number).toLong()
+        time.advance(until - time.wall - HOUR_MILLIS)
+        bob.shift = HOUR_MILLIS
+        bob.node.maintain()
+        bob.shift = 0
+        bob.restart()
+        bob.node.maintain()
+        time.advance(2 * HOUR_MILLIS)
+        bob.node.maintain()
+        assertEquals(1, bob.count("delivered"))
+        time.advance(HOUR_MILLIS)
+        bob.node.maintain()
+        assertEquals(0, bob.count("delivered"))
+    }
+
+    @Test fun aReceiptClosingARememberedIdFreesItsSlotBeforeRememberingTheVictim() {
+        val peer = stranger("full")
+        val many = fresh(Limits.RECEIPTS, 91)
+        val all = ByteArrayOutputStream().apply {
+            write(FILE_MAGIC)
+            for ((_, receipt) in many) write(DropFile.item(receipt.raw))
+        }
+        assertEquals(Limits.RECEIPTS, peer.node.import(all.toByteArray().inputStream()).stored)
+        val incoming = fresh(1, 92).single().second
+        val victim = peer.db.query(Sql.RECEIPT_LEAST) { hex(it.bytes(0)) }.single()
+        peer.db.raw("INSERT INTO envelope SELECT CAST(printf('%016d', rowid) AS BLOB), NULL, expires, 0, '', 0, 1, 0 " +
+            "FROM receipt LIMIT ${Limits.OTHER_IDS - 1}")
+        peer.db.insert(Sql.ENVELOPE_REMEMBER, incoming.id.bytes, incoming.expires, time.wall, Opening.NOT_FOR_US)
+        assertEquals(1, peer.node.import(file(listOf(incoming.raw))).stored)
+        peer.restart()
+        assertEquals(Limits.OTHER_IDS, peer.count("envelope", "held = 0"))
+        assertEquals(1, peer.count("envelope", "id = x'$victim' AND held = 0"))
+        assertEquals(1, peer.count("receipt", "id = x'${hex(incoming.id.bytes)}'"))
+        assertEquals(0, peer.count("envelope", "id = x'${hex(incoming.id.bytes)}'"))
+        val reader = stranger("reader")
+        assertEquals(Limits.RECEIPTS, reader.node.import(exported(peer).inputStream()).stored)
+        // Knowing this id from a receipt alone gives it no priority, even after a restart.
+        val forgotten = many.single { hex(it.second.id.bytes) == victim }.second
+        assertEquals(REFUSED, peer.node.hold.learn(forgotten))
+        peer.db.exec(Sql.RECEIPT_DELETE, incoming.id.bytes)
+        assertEquals(STORED, peer.node.hold.learn(forgotten))
+        assertEquals(1, peer.count("receipt", "id = x'$victim' AND had = 0"))
+        peer.assertConsistent()
+    }
+
+    @Test fun sendingAndVerifyingDoNotRevalidateEveryOtherContact() {
+        alice.knows(carol)
+        val log = ArrayList<String>().also { alice.db.seen = it }
+        assertTrue(alice.node.verify(toBob, bob.node.me!!))
+        assertEquals(SendResult.SAVED, alice.node.send(toBob, "hello", 3))
+        assertFalse(Sql.CONTACTS in log)
+    }
+
+    @Test fun aDamagedDelayedReceiptCannotCloseAnotherEnvelope() {
+        alice.node.send(toBob, "hello", 3)
+        meet(alice, bob)
+        val other = fresh(1, 21).single()
+        bob.node.import(file(listOf(other.first.raw)))
+        bob.db.raw("UPDATE due SET raw=x'${hex(other.second.raw)}'")
+        time.advance(61 * minute)
+        bob.node.maintain()
+        assertEquals(0, bob.count("due"))
+        assertEquals(0, bob.count("receipt"))
+        assertEquals(2, bob.count("envelope"))
+    }
+
+    @Test fun cancellingWhileTheClockIsBehindStillStopsTheEnvelope() {
+        alice.node.send(toBob, "stop", 3)
+        meet(alice, carol)
+        alice.shift = -200 * HOUR_MILLIS
+        assertTrue(alice.node.cancel(only(alice, toBob).id))
+        assertEquals(0, alice.count("envelope"))
+        assertEquals(0, alice.count("message", "secret IS NOT NULL"))
+        assertArrayEquals(FILE_MAGIC, exported(alice))
+        alice.shift = 0
+        meet(alice, carol)
+        assertEquals(0, carol.count("envelope"))
+        meet(alice, bob)
+        assertTrue(bob.texts(toAlice).isEmpty())
+    }
+
+    @Test fun deletingHistoryBeforeTheExpirySweepCannotLeaveAnOwnEnvelope() {
+        alice.node.send(toBob, "delete", 1)
+        val id = only(alice, toBob).id
+        alice.shift = 200 * HOUR_MILLIS
+        assertTrue(alice.node.delete(id))
+        alice.shift = 0
+        meet(alice, bob)
+        assertTrue(bob.texts(toAlice).isEmpty())
+    }
+
+    @Test fun removingAContactBeforeTheExpirySweepStopsAllOutgoingMessages() {
+        alice.node.send(toBob, "remove", 1)
+        alice.shift = 200 * HOUR_MILLIS
+        alice.node.removeContact(toBob)
+        assertEquals(0, alice.count("envelope"))
+    }
+
+    @Test fun aDamagedCancellationTokenCannotCloseAnUnrelatedEnvelope() {
+        alice.node.send(toBob, "stop", 3)
+        alice.db.raw("UPDATE message SET secret=zeroblob(16)")
+        assertTrue(alice.node.cancel(only(alice, toBob).id))
+        assertEquals(0, alice.count("receipt"))
+        assertEquals(0, alice.count("envelope"))
+    }
+
+    @Test fun deliveredMessagesReleaseTheirLocalToken() {
+        alice.node.send(toBob, "arrived", 3)
+        meet(alice, bob)
+        time.advance(61 * minute)
+        bob.node.maintain()
+        meet(bob, alice)
+        assertEquals(MessageState.DELIVERED, only(alice, toBob).state)
+        assertEquals(0, alice.count("message", "secret IS NOT NULL"))
+    }
+
+    @Test fun aDamagedCancellationReferenceCannotEraseAnEnvelopeWeCarryForOthers() {
+        alice.node.send(toBob, "stop", 3)
+        val carried = load(alice, 1, 21).single().first
+        alice.db.raw("UPDATE message SET envelope=x'${hex(carried.id.bytes)}'")
+        alice.node.cancel(only(alice, toBob).id)
+        assertEquals(1, alice.count("envelope", "own = 0"))
+        assertEquals(0, alice.count("receipt"))
+    }
+
+    @Test fun anIgnoredMessageInsertRollsBackItsEnvelope() {
+        alice.db.raw("CREATE TRIGGER skip BEFORE INSERT ON message BEGIN SELECT RAISE(IGNORE); END")
+        assertEquals(SendResult.FULL, alice.node.send(toBob, "not saved", 3))
+        assertEquals(0, alice.count("envelope"))
+    }
+
+    @Test fun failedKeyRotationDoesNotFillTheVaultWithUntrackedKeys() {
+        val initial = bob.vault.secrets.keys.toSet()
+        time.advance(Limits.NEW_KEY_HOURS * HOUR_MILLIS)
+        bob.db.failing = { it == Sql.KEY_INSERT }
+        repeat(3) {
+            assertEquals(time.wall + minute, bob.node.maintain())
+            time.advance(minute)
+        }
+        assertEquals(initial, bob.vault.secrets.keys)
+        bob.db.failing = { false }
+        bob.node.maintain()
+        assertEquals(2, bob.count("receive_key"))
+        assertEquals(2, bob.vault.secrets.size)
+    }
+
+    @Test fun anInvalidStoredReceiveKeyCannotPreventDeliveryToTheVerifiedKey() {
+        for (invalid in listOf("x'01'", "zeroblob(32)")) {
+            alice.db.raw("UPDATE contact SET receive_key=$invalid, receive_last=${HOUR + 1}")
+            assertEquals(SendResult.SAVED, alice.node.send(toBob, "hello", 3))
+        }
+        meet(alice, bob)
+        assertEquals(listOf("hello", "hello"), bob.texts(toAlice))
+    }
+
+    @Test fun noDrawMeansNoScanOfAllHeldEnvelopes() {
+        val log = ArrayList<String>().also { alice.db.seen = it }
+        val link = alice.node.open(true, "peer", LinkKind.BLUETOOTH) as Link
+        try {
+            assertTrue(link.choose(emptyList(), 64).isEmpty())
+            assertTrue(link.choose(listOf(Id(ByteArray(16))), 0).isEmpty())
+            assertFalse(Sql.HELD_IDS in log)
+        } finally { link.end() }
+    }
+
+    @Test fun aFileReaderThatMakesNoProgressCannotBlockTheNode() {
+        val input = object : java.io.InputStream() {
+            var read = false
+            override fun read(): Int = error("unexpected")
+            override fun read(data: ByteArray, off: Int, len: Int): Int {
+                check(!read) { "retried without progress" }
+                read = true
+                return 0
+            }
+        }
+        assertTrue(alice.node.import(input).damaged)
+    }
+
     @Test fun aMessageArrivesAndItsReceiptComesBackAfterTheDelay() {
         assertEquals(SendResult.SAVED, alice.node.send(toBob, " hello ", 3))
         assertEquals(MessageState.WAITING, only(alice, toBob).state)
@@ -127,13 +682,14 @@ class NodeTest {
         assertEquals(listOf("quiet"), bob.texts(toAlice))
         assertEquals(0, bob.count("due"))
 
-        // Turned off while a receipt waits: it is dropped at its time, also after a restart.
+        // Turning confirmations off discards them immediately, including across restart.
         bob.node.receipts = true
         alice.node.send(toBob, "loud", 3)
         alice.node.send(toBob, "short", 1)
         meet(alice, bob)
         assertEquals(2, bob.count("due"))
         bob.node.receipts = false
+        assertEquals(0, bob.count("due"))
         bob.restart()
         assertFalse(bob.node.receipts)
         time.advance(61 * minute)
@@ -306,7 +862,7 @@ class NodeTest {
         try {
             start()
             start()
-            JdbcDb(file.path).use { it.raw("UPDATE meta SET value = 2 WHERE name = 'schema'") }
+            JdbcDb(file.path).use { it.raw("UPDATE meta SET value = ${Schema.VERSION + 1} WHERE name = 'schema'") }
             val newer = file.readBytes()
             assertTrue("later version" in failure<IllegalStateException> { start() }.message!!)
             assertArrayEquals(newer, file.readBytes())
@@ -569,6 +1125,12 @@ class NodeTest {
         assertEquals(listOf(Limits.CARRIED - 3, 3, 10), listOf(alice.node.overview().carried, alice.count("envelope", "own = 1"),
             alice.count("envelope", "held = 0")))
         assertTrue(given.all { alice.node.hold.envelope(it.first.id) != null })
+        // A failed send must not count an eviction that rolled back.
+        alice.db.failing = { it == Sql.MESSAGE_INSERT }
+        assertEquals(SendResult.FULL, alice.node.send(toBob, "rollback", 3))
+        alice.db.failing = { false }
+        assertEquals(10, alice.count("envelope", "held = 0"))
+        assertEquals(10L, alice.node.counters()["envelopes_evicted"])
         // An own message always finds a place.
         assertEquals(SendResult.SAVED, alice.node.send(toBob, "one more", 3))
         assertEquals(listOf(Limits.CARRIED - 4, 4), listOf(alice.node.overview().carried, alice.count("envelope", "own = 1 AND held = 1")))
@@ -782,6 +1344,16 @@ class NodeTest {
         assertEquals(0, carol.count("envelope"))
     }
 
+    @Test fun onlyLocalCompositionTrimsUnusualWhitespace() {
+        val raw = "\u00A0\u2003hello\u2009 "
+        alice.node.send(toBob, raw, 3)
+        meet(alice, bob)
+        val wire = Sealing.seal(alice.identity!!, bob.identity!!.public, raw, time.wall,
+            time.wall / HOUR_MILLIS + 72, ByteArray(16) { 1 })
+        assertEquals(1, bob.node.import(file(listOf(wire.raw))).stored)
+        assertEquals(listOf("hello", raw), bob.texts(toAlice))
+    }
+
     @Test fun sendingFollowsItsRules() {
         val node = alice.node
         assertEquals(SendResult.EMPTY, node.send(toBob, "  \n", 3))
@@ -966,6 +1538,17 @@ class NodeTest {
         val seen = bob.node.import((FILE_MAGIC + other + DropFile.item(last) + DropFile.item(beyond)).inputStream())
         assertEquals(listOf(1, 0, 0, false), listOf(seen.stored, seen.known, seen.refused, seen.damaged))
         assertEquals(1, bob.count("envelope", "id = x'${hex(Envelope(last).id.bytes)}'"))
+    }
+
+    @Test fun skippedKnownAndRefusedFileItemsAllCountTowardsInspection() {
+        val known = load(bob, 1, 50).single().first
+        val expired = items(Random(51), 1) { time.wall / HOUR_MILLIS }.single().first
+        val (last, beyond) = fresh(2, 52).map { DropFile.item(it.first.raw) }
+        val skipped = ByteArray(3 * (Limits.FILE_SEEN - 3)) { if (it % 3 == 1) 1 else 0 }
+        val input = (FILE_MAGIC + skipped + DropFile.item(known.raw) + DropFile.item(expired.raw) + last + beyond).inputStream()
+        val result = bob.node.import(input)
+        assertEquals(listOf(1, 1, 1, false), listOf(result.stored, result.known, result.refused, result.damaged))
+        assertEquals(beyond.size, input.available())
     }
 
     @Test fun aFileIsWrittenWithTheEnvelopesFirstInRandomOrderThenTheReceipts() {

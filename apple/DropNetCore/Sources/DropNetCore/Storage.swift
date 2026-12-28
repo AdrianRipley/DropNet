@@ -39,22 +39,18 @@ extension Core {
     func store(_ item: Item, via: String?, time: Int64) throws -> Bool {
         if try db.count("SELECT count(*) n FROM inventory WHERE tag=212 AND raw IS NOT NULL") >= capacity {
             let relay = "own=0 AND tag=212 AND raw IS NOT NULL"
-            let row: Row?
-            if let via {
-                let counts = "SELECT via,count(*) n FROM inventory WHERE \(relay) GROUP BY via"
-                let totals = try db.rows("""
-                    SELECT coalesce(max(n),0) largest,coalesce(max(CASE WHEN via=? THEN n END),0) mine
-                    FROM (\(counts))
-                    """, [via]).first
-                let rule = try eviction(mine: totals?.int("mine") ?? 0,largest: totals?.int("largest") ?? 0,now: time)
-                row = try db.rows("""
-                    SELECT id FROM inventory WHERE \(relay) AND arrival<=?
-                    AND via IN (SELECT via FROM (\(counts)) WHERE n>=?) ORDER BY arrival,rowid LIMIT 1
-                    """, [rule.latest,rule.minimum]).first
-            } else {
-                row = try db.rows("SELECT id FROM inventory WHERE \(relay) ORDER BY arrival,rowid LIMIT 1").first
-            }
-            guard let row else { return false }
+            let counts = "SELECT via,count(*) n FROM inventory WHERE \(relay) GROUP BY via"
+            let totals = try db.rows("""
+                SELECT coalesce(max(n),0) largest,coalesce(max(CASE WHEN via=? THEN n END),0) mine
+                FROM (\(counts))
+                """, [via ?? ""]).first
+            // A local message has no share of the relay groups.
+            let mine: Int64 = via == nil ? 0 : (try totals?.int("mine") ?? 0)
+            let rule = try eviction(mine: mine,largest: totals?.int("largest") ?? 0,now: time)
+            guard let row = try db.rows("""
+                SELECT id FROM inventory WHERE \(relay) AND arrival<=?
+                AND via IN (SELECT via FROM (\(counts)) WHERE n>=?) ORDER BY arrival,rowid LIMIT 1
+                """, [rule.latest,rule.minimum]).first else { return false }
             try remember(row.bytes("id"))
             try increment("envelopes_evicted")
         }
@@ -69,13 +65,16 @@ extension Core {
         let old = try db.rows("SELECT tag,preferred FROM inventory WHERE id=?", [item.id]).first
         if try old?.int("tag") == 164 { return false }
         let preferred = try old?.int("preferred") ?? 0
+        var victim: Data?
         if try db.count("SELECT count(*) n FROM inventory WHERE tag=164") >= receiptCapacity {
-            guard let row = try db.rows("""
-                SELECT id FROM inventory WHERE tag=164 AND preferred<=? ORDER BY preferred,arrival,rowid LIMIT 1
-                """, [preferred]).first else { return false }
-            try remember(row.bytes("id"))
+            guard preferred != 0, let row = try db.rows("""
+                SELECT id FROM inventory WHERE tag=164 ORDER BY preferred,expires,rowid LIMIT 1
+                """).first else { return false }
+            victim = try row.bytes("id")
         }
+        // Promoting a remembered id frees its slot for the displaced receipt.
         try db.run("DELETE FROM inventory WHERE id=?", [item.id])
+        if let victim { try remember(victim) }
         try db.run("INSERT INTO inventory(id,tag,expires,raw,arrival,preferred) VALUES(?,164,?,?,?,?)",
                    [item.id,item.expires,item.raw,time,preferred])
         try db.run("DELETE FROM due WHERE id=?", [item.id])
@@ -152,36 +151,31 @@ extension Core {
         } catch { return false }
     }
 
-    func accept(_ item: Item, via: String, file: Bool, pending: inout [Arrival]) -> UInt8 {
-        let stamp = elapsed()
-        var attempt = false
-        defer { if !file { budget.consume(stamp,via: via,attempt: attempt) } }
-        let time = now()
-        guard live(item.expires,time/hourMS) else { return 0 }
-        var status: UInt8 = 0
-        do {
-            if let old = try db.rows("SELECT tag FROM inventory WHERE id=?", [item.id]).first,
-               try !item.isReceipt || old.int("tag") == 164 {
-                if !item.isReceipt { statistics.count("envelopes_known") }
-                return 2
+    // Only database changes here. A file step may roll back and replay these decisions.
+    private func admit(_ item: Item, via: String, time: Int64, room: Bool, linkTime: Int64? = nil) throws -> UInt8 {
+        if let old = try db.rows("SELECT tag FROM inventory WHERE id=?", [item.id]).first,
+           try !item.isReceipt || old.int("tag") == 164 { return 2 }
+        guard room && live(item.expires,time/hourMS) else { return 0 }
+        if let linkTime, !item.isReceipt, !budget.canStore(linkTime,via:via) { return 0 }
+        func insert() throws -> UInt8 {
+            if item.isReceipt {
+                guard try replace(item,time) else { return 0 }
+                try increment("receipts_learned")
+            } else {
+                guard try store(item,via: via,time: time) else { return 0 }
+                try increment("envelopes_stored")
             }
-            attempt = !item.isReceipt
-            status = try change {
-                if item.isReceipt {
-                    guard try replace(item,time) else { return 0 }
-                    try increment("receipts_learned")
-                } else {
-                    guard file || budget.canStore(stamp,via: via), try store(item,via: via,time: time) else { return 0 }
-                    try increment("envelopes_stored")
-                }
-                return 1
-            }
-        } catch { status = 0 }
-        if status == 1 {
-            if !file { budget.stored(stamp,via: via) }
-            onChange?(.offer)
-        } else if attempt { statistics.count("envelopes_refused") }
-        if attempt && identity != nil {
+            return 1
+        }
+        return try db.inTransaction ? insert() : change(insert)
+    }
+
+    private func record(_ item: Item, status: UInt8, time: Int64, pending: inout [Arrival]) {
+        guard !item.isReceipt else { return }
+        if status == 2 { statistics.count("envelopes_known"); return }
+        if status == 0 { statistics.count("envelopes_refused") }
+        // A live refusal still gets one private opening attempt, even at the file storage limit.
+        if identity != nil && live(item.expires,time/hourMS) {
             if status == 1 { pending.append(Arrival(item:item,time:time)) }
             else if !refused.contains(item.id) {
                 if refused.count == 512 { refused.removeFirst() }
@@ -189,7 +183,43 @@ extension Core {
                 pending.append(Arrival(item:item,time:time))
             }
         }
+    }
+
+    func accept(_ item: Item, via: String, file: Bool, pending: inout [Arrival], room: Bool = true) -> UInt8 {
+        let stamp = elapsed(), time = now()
+        let status = (try? admit(item,via:via,time:time,room:room,linkTime:file ? nil : stamp)) ?? 0
+        if status == 1 {
+            if !file { budget.stored(stamp,via:via) }
+            onChange?(.offer)
+        }
+        record(item,status:status,time:time,pending:&pending)
         return status
+    }
+
+    private func importBatch(_ items: [Item], via: String, room: Int, pending: inout [Arrival]) -> [UInt8] {
+        guard !items.isEmpty else { return [] }
+        let time = now()
+        do {
+            let statuses = try change {
+                var left = room
+                return try items.map { item in
+                    let status = try admit(item,via:via,time:time,room:left > 0)
+                    if status == 1 { left -= 1 }
+                    return status
+                }
+            }
+            for (item,status) in zip(items,statuses) { record(item,status:status,time:time,pending:&pending) }
+            if statuses.contains(1) { onChange?(.offer) }
+            return statuses
+        } catch {
+            // Even SQLITE_FULL can roll back the entire transaction. Retry only this step, one item at a time.
+            var left = room
+            return items.map { item in
+                let status = accept(item,via:via,file:true,pending:&pending,room:left > 0)
+                if status == 1 { left -= 1 }
+                return status
+            }
+        }
     }
 
     func export() throws -> (Data,Int) {
@@ -210,24 +240,26 @@ extension Core {
 
     func importSteps(_ data: Data) throws -> () throws -> Imported? {
         let via = UUID().uuidString
-        var file = FileReader(data), inspected = 0, fresh = 0, done = false
+        var file = FileReader(data), inspected = 0, done = false
         var result = Imported(stored: 0, known: 0, refused: 0, damaged: false)
         return { [self] in
             guard !done else { return nil }
-            var pending: [Arrival] = []
-            for _ in 0..<16 where !file.finished {
+            var items: [Item] = [], pending: [Arrival] = []
+            for _ in 0..<16 {
+                guard !file.finished, inspected < 100000 else { break }
                 inspected += 1
                 guard let raw = file.next() else { continue }
-                // Beyond either bound only count the framed items left out.
-                guard inspected <= 100000, fresh < 4096 else { result.refused += 1; continue }
-                let item = try Item(raw)
-                switch accept(item,via: via,file: true,pending: &pending) {
-                case 1: result.stored += 1; fresh += 1
+                items.append(try Item(raw))
+            }
+            for status in importBatch(items,via:via,room:4096-result.stored,pending:&pending) {
+                switch status {
+                case 1: result.stored += 1
                 case 2: result.known += 1
-                default: result.refused += 1; fresh += 1
+                default: result.refused += 1
                 }
             }
-            done = file.finished
+            result.truncated = !file.finished && inspected == 100000
+            done = file.finished || result.truncated
             result.damaged = file.damaged
             if !pending.isEmpty {
                 do { try consider(pending,time: now()) }

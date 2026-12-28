@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """What the page reads and what it may ask for, as JSON values."""
 import dataclasses
+import importlib.util
 import io
 
 from .. import CARRIER_FILE
-from ..api import MessageState, same_name
+from ..api import MessageState, SendResult, same_name
 from ..envelope import MAX_TEXT_BYTES, PublicIdentity
 
 MAX_MESSAGES = 1000
@@ -32,11 +33,15 @@ def _key(key):
     return {'code': key.code(), 'number': key.safety_number()}
 
 
+def _unread(m):
+    return m.unread if m.unread is not None else m.state is MessageState.RECEIVED
+
+
 def _message(m):
     mine = m.state is not MessageState.RECEIVED
     return {'id': m.id, 'text': m.text, 'mine': mine, 'state': m.state.value, 'takenBy': m.taken_by,
             'time': m.created if mine else min(m.created, m.received), 'expires': m.expires,
-            'unsupported': m.unsupported}
+            'unsupported': m.unsupported, 'unread': _unread(m)}
 
 
 def state(host):
@@ -48,9 +53,10 @@ def state(host):
         'running': host.running,
         'links': [{'kind': s.kind.value, 'state': s.state} for s in host.links()],
         'identity': _key(me) if me else None,
-        'qr': qr_svg('') is not None if me else False,
+        'qr': me is not None and importlib.util.find_spec('segno') is not None,
         'receipts': node.receipts,
         'maxText': MAX_TEXT_BYTES,
+        'maxMessages': MAX_MESSAGES,
         'maxImport': MAX_IMPORT_BYTES,
         'notices': OWN_NOTICES + list(host.notices),
         'overview': dataclasses.asdict(node.overview()),
@@ -82,7 +88,12 @@ def _send(node, body):
     days = _field(body, 'days', int)
     if days not in (1, 3, 7):
         raise Invalid('days')
-    return {'result': node.send(_field(body, 'contact', int), _field(body, 'text', str), days).value}
+    contact, text = _field(body, 'contact', int), _field(body, 'text', str)
+    if 'key' in body:
+        key = _field(body, 'key', str)
+        if not any(c.id == contact and c.key.code() == key for c in node.contacts()):
+            return {'result': SendResult.NOT_VERIFIED.value}
+    return {'result': node.send(contact, text, days).value}
 
 
 def _add(node, body):
@@ -113,14 +124,17 @@ def _verify(node, body):
 def _read(node, body):
     """Only what was shown counts as read: `shown` newest messages, of which the last one is `last`.
     The answer is no if something arrived meanwhile, or if unread messages are further back than that.
-    Without the two fields the caller says that it showed every unread message."""
+    A late opening gets a new id even when it sorts before the last message.
+    Without the fields the caller says that it showed every unread message."""
     contact = _field(body, 'contact', int)
-    if 'shown' in body or 'last' in body:
+    if 'shown' in body or 'last' in body or 'highest' in body:
         shown, last = _field(body, 'shown', int), _field(body, 'last', int)
-        messages = node.messages(contact, min(shown, MAX_MESSAGES))
+        shown = min(shown, MAX_MESSAGES)
+        messages = node.messages(contact, shown)
         unread = sum(chat.unread for chat in node.chats() if chat.contact.id == contact)
-        received = sum(m.state is MessageState.RECEIVED for m in messages)
-        if not messages or messages[-1].id != last or (received < unread and len(messages) >= shown):
+        if not messages or messages[-1].id != last or (sum(map(_unread, messages)) < unread and len(messages) >= shown):
+            return {'ok': False}
+        if 'highest' in body and max(m.id for m in messages) != _field(body, 'highest', int):
             return {'ok': False}
     node.mark_read(contact)
     return {'ok': True}
@@ -159,6 +173,8 @@ async def command(host, name, body):
             raise Invalid('confirm')
         await host.erase()
     else:
+        if not host.node.me:
+            raise Invalid('no identity')
         return COMMANDS[name](host.node, body)
     return {'ok': True}
 

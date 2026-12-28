@@ -176,11 +176,18 @@ class ScreenDriver(val test: SelfTestInstrumentation) {
         }
     }
 
+    /** A navigation check expects a specific destination. Retrying on a stale tree can skip it. */
+    fun backOnce() {
+        check(phone.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)) { "Back was refused" }
+        settle()
+    }
+
     /**
-     * One step back. A slow phone may lose it, or use it to close the keyboard: if nothing has changed after a while it is sent again.
+     * A slow phone may lose Back, or use it to close the keyboard: if nothing has changed after a while it is sent again.
      * The app may do it a little later: look for what comes next before opening something else.
      */
     fun back() {
+        settle()
         fun shown() = all().mapNotNull { label(it) }
         val before = shown()
         repeat(3) {
@@ -188,6 +195,17 @@ class ScreenDriver(val test: SelfTestInstrumentation) {
             settle()
             repeat(30) { if (shown() != before) return; SystemClock.sleep(100) }
         }
+    }
+
+    /** Leaves the screen that shows these words. Back is sent again only while they are still there. */
+    fun backFrom(id: Int) {
+        val here = words(id)
+        repeat(3) {
+            phone.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            settle()
+            repeat(30) { if (all().isNotEmpty() && find(here) == null) return; SystemClock.sleep(100) }
+        }
+        error("Back does not leave \"$here\"")
     }
 
     fun away() = phone.rootInActiveWindow.let { it != null && it.packageName != context.packageName }

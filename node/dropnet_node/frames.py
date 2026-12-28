@@ -14,6 +14,7 @@ RECEIPTS_PER_FRAME = 19
 GO_ON, END, CUT = 0, 1, 2
 REFUSED, STORED, KNOWN = 0, 1, 2
 FILE_MAGIC = b'DropNet4'
+MAX_FILE_ITEMS = 100_000
 
 
 @dataclass(frozen=True)
@@ -169,6 +170,8 @@ class Splitter:
         self._counter = 0
 
     def split(self, frame, value_size):
+        if not 1 <= len(frame) <= MAX_FRAME_BYTES or not 2 <= value_size <= MAX_VALUE_BYTES:
+            raise ValueError('frame or value size')
         room = value_size - 1
         values = []
         for at in range(0, len(frame), room):
@@ -192,6 +195,8 @@ class Joiner:
         self._counter = (self._counter + 1) % 128
         self._frame += value[1:]
         if not value[0] & 0x80:
+            if len(self._frame) == MAX_FRAME_BYTES:
+                raise ValueError('no room for another value')
             return None
         frame, self._frame = bytes(self._frame), bytearray()
         return frame
@@ -209,7 +214,9 @@ def read_file(data):
     if data[:8] != FILE_MAGIC:
         raise ValueError('not a DropNet file')
     at = 8
-    while at < len(data):
+    for _ in range(MAX_FILE_ITEMS):
+        if at == len(data):
+            return
         size = int.from_bytes(data[at:at + 2], 'big')
         item = data[at + 2:at + 2 + size]
         if not 1 <= size <= MAX_FRAME_BYTES or len(item) != size:

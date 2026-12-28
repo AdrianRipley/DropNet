@@ -155,6 +155,74 @@ class NetworkDesignTest(unittest.TestCase):
         for ids in ([], [0], [3, 64, 700], list(range(0, 900, 7))):
             self.assertEqual(bits(sum(1 << i for i in ids)), ids)
 
+    def test_expiry_at_completion_and_end_of_observation(self):
+        late = [[(72 * HOUR - 7, 72 * HOUR + 100, 0)]] * 2
+        self.assertFalse(run(late, [(0, 0, 1, 262)])[1]['delivered'])
+        early = [[(0, 100, 0)]] * 2
+        self.assertFalse(run(early, [(0, 0, 1, 262)], horizon=7)[1]['delivered'])
+
+    def test_torn_handshake_only_charges_transmitted_bytes(self):
+        # Five seconds to detect, three to connect, then exactly 50 bytes left.
+        metrics, trace = run([[(0, 8.5, 0)]] * 2, [(0, 0, 1, 262)], horizon=10, rate=100)
+        self.assertFalse(trace['delivered'])
+        self.assertAlmostEqual(metrics['total_kb'] * 1000 * 20 / DAY, 50)
+
+    def test_expiry_frees_space_before_creation_even_when_alone(self):
+        _, trace = run([[], []], [(0, 0, 1, 262), (72 * HOUR + 1, 0, 1, 262)],
+                       horizon=72 * HOUR + 2, queue=1)
+        self.assertEqual(trace['held'][0], [1])
+
+    def test_expired_ids_do_not_consume_dedup_space(self):
+        node = Node(1, 1)
+        node.remember([0], 0)
+        node.remember([1], 1)
+        self.assertEqual(bits(node.known), [1])
+
+    def test_invalid_generator_and_scan_parameters(self):
+        for kwargs in (dict(rate=0), dict(rate=float('nan')), dict(days=0)):
+            with self.assertRaises(ValueError):
+                build(4, 1, **kwargs)
+        for kwargs in (dict(fail=1.1), dict(rate=0), dict(scan_active=(0, 0)), dict(memory=0),
+                       dict(receipts=()), dict(scan_idle=None)):
+            with self.assertRaises(ValueError):
+                Design(**kwargs)
+
+    def test_receipt_waits_for_delivery_plus_configured_delay(self):
+        stays = [[(0, 15, 0), (601, 615, 1)]] * 2
+        _, trace = run(stays, [(0, 0, 1, 262)], horizon=700, hidden=True, receipts=(600, 600))
+        # The second contact starts at 606. The earliest publication is after 608.
+        self.assertFalse(trace['informed'])
+
+    def test_stays_cannot_overlap_or_go_backwards(self):
+        for bad in ([(0, 100, 0), (50, 200, 1)], [(5, 0, 0)], [(float('nan'), 5, 0)]):
+            with self.assertRaises(ValueError):
+                run([bad, []], [], horizon=300)
+
+    def test_town_rejects_unrepresentable_load_or_helper_count(self):
+        for options in (dict(rate=1e-323), dict(fixed=100)):
+            with self.assertRaises(ValueError):
+                build(2, 1, **options)
+
+    def test_receipt_in_flight_at_expiry_does_not_inform(self):
+        first = 72 * HOUR - 7
+        stays = [[(0, 15, 0), (first, first + 100, 1)]] * 2
+        _, trace = run(stays, [(0, 0, 1, 262)], horizon=4 * DAY, hidden=True, receipts=(600, 600))
+        self.assertIn(0, trace['delivered'])
+        self.assertFalse(trace['receipt_arrivals'])
+
+    def test_pending_mask_cannot_forward_on_an_overlapping_link(self):
+        node = Node(1, 1)
+        node.inflight = [(4.5, 1), (6.0, 2)]
+        self.assertEqual(node.available(7, 4), 4)
+        self.assertEqual(node.available(7, 4.5), 5)
+        self.assertEqual(node.available(7, 6), 7)
+
+    def test_replay_preserves_published_timing_only_on_request(self):
+        stays = [[(72 * HOUR - 7, 72 * HOUR + 100, 0)]] * 2
+        town = Scenario(4 * DAY, stays, [(0, 0, 1, 262)], 2)
+        self.assertEqual(simulate(town, Design(**EXACT), replay=True)['delivered'], 1)
+        self.assertEqual(simulate(town, Design(**EXACT))['delivered'], 0)
+
     def test_same_seed_same_result_and_paired_movements(self):
         a, b, busy = build(60, 5), build(60, 5, fixed=3), build(60, 5, rate=8.0)
         self.assertEqual((a.stays, a.messages), (b.stays[:60], b.messages))

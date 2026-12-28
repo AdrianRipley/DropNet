@@ -78,7 +78,8 @@ def _file_item(source):
 class Node:
     """wall and elapsed return milliseconds. rng controls public choices only."""
 
-    def __init__(self, folder, *, carrier=False, limits=PHONE, wall=_wall, elapsed=_elapsed, rng=None):
+    def __init__(self, folder, *, carrier=False, limits=PHONE, wall=_wall, elapsed=_elapsed, rng=None,
+                 _locked=False):
         if not carrier:
             from . import _crypto  # noqa: F401 - fail before taking the folder
         self._wall, self._elapsed = wall, elapsed
@@ -86,14 +87,17 @@ class Node:
         self._limits, self._budget = limits, Budget(limits)
         self._links = set()
         self._refused = {}
-        self._pending = deque()
+        # A full disk can last for many admission windows. Stored copies can be
+        # read back from SQLite, refused ones get a bounded chance to retry.
+        self._pending = deque(maxlen=limits.tries + _BATCH)
         self._last_send = -1
         self._next_flush = 0
         self._scheduled = None
         self.on_change = None
         folder = Path(folder)
         with ExitStack() as stack:
-            stack.enter_context(locked(folder))
+            if not _locked:  # Program already holds the lock for its whole lifetime.
+                stack.enter_context(locked(folder))
             path, keys = folder / 'node.db', folder / 'keys.bin'
             marker = folder / 'creating'
             if marker.exists():
@@ -110,15 +114,25 @@ class Node:
                 sync_folder(folder)
             self._keys = None if carrier else Keys(keys, create)
             self.me = self._keys.identity.public if self._keys else None
-            self._store = store.Store(path, limits, self.me.fingerprint if self.me else None, create)
+            self._store = store.Store(path, limits, self.me.fingerprint if self.me else None, create,
+                                      self._legacy_sender)
+            self._store.on_displaced = self._displaced if self.me else None
             self._db = self._store.db
             stack.callback(self._db.close)
             if create:
                 marker.unlink()
                 sync_folder(folder)
             self._receipts = bool(self._store.scalar('SELECT receipts FROM meta'))
+            self._disable_pending = False
             self.maintain()
             self._stack = stack.pop_all()
+
+    def _legacy_sender(self, env, key):
+        if self.me:
+            try:
+                return open_envelope(env, self.me, self._keys.private(), lambda _: key).sender
+            except Rejected:
+                return None
 
     def close(self):
         for session in list(self._links):
@@ -130,7 +144,10 @@ class Node:
             try:
                 with self._store.transaction(flush=True):
                     self._now()
+                    if self._disable_pending:
+                        self._save_receipts(False)
             finally:
+                self._store.on_displaced = None
                 self._stack.close()
                 self._stack = None
 
@@ -153,22 +170,34 @@ class Node:
 
     @receipts.setter
     def receipts(self, enabled):
-        with self._store.transaction():
-            self._db.execute('UPDATE meta SET receipts=?', (bool(enabled),))
-            if not enabled:
-                self._db.execute('DELETE FROM due')
-        self._receipts = bool(enabled)
-        self._changed()
+        # If saving fails, stop publication now and retry before maintenance.
+        if not enabled:
+            self._receipts = False
+            self._disable_pending = True
+        try:
+            with self._store.transaction():
+                self._save_receipts(bool(enabled))
+            self._receipts = bool(enabled)
+            self._disable_pending = False
+        finally:
+            self._changed()
+
+    def _save_receipts(self, enabled):
+        self._db.execute('UPDATE meta SET receipts=?', (enabled,))
+        if not enabled or self._disable_pending:
+            self._db.execute('DELETE FROM due')
 
     def counters(self):
         return self._store.counters()
 
     def overview(self):
         now = self._now()
+        live = (now // HOUR + 1, now // HOUR + 192)
         carried, own, size, held = self._db.execute(
             "SELECT count(via),count(*)-count(via),total(length(raw)),count(*) FILTER(WHERE opening='unknown') "
-            "FROM envelope NOT INDEXED WHERE expires>?", (now // HOUR,)).fetchone()
-        size += self._store.scalar('SELECT total(length(raw)) FROM receipt NOT INDEXED WHERE expires>?', (now // HOUR,))
+            "FROM envelope NOT INDEXED WHERE expires BETWEEN ? AND ?", live).fetchone()
+        size += self._store.scalar('SELECT total(length(raw)) FROM receipt NOT INDEXED WHERE expires BETWEEN ? AND ?',
+                                   live)
         recent, suspect = self._store.neighbours(now)
         unread = self._store.scalar('SELECT count(*) FROM message WHERE unread=1')
         return Overview(carried, own, self._limits.envelopes, int(size), recent,
@@ -249,6 +278,7 @@ class Node:
             return False
         with self._store.transaction():
             if old.pending_key:
+                self._discard_confirmations(contact)
                 self._db.execute('UPDATE contact SET last=NULL,weekly=NULL WHERE id=?', (contact,))
             self._db.execute("UPDATE contact SET key=?,sender=?,state='verified',pending=NULL WHERE id=?",
                              (shown.ed + shown.x, shown.contact_id, contact))
@@ -273,6 +303,11 @@ class Node:
         self._changed()
         return AddResult.REPLACED
 
+    def _discard_confirmations(self, contact):
+        # A text may already have been deleted. Its private delivery record outlives it.
+        self._db.execute('DELETE FROM due WHERE id IN (SELECT id FROM delivered WHERE sender='
+                         '(SELECT sender FROM contact WHERE id=?))', (contact,))
+
     def remove_contact(self, contact):
         now = self._now()
         with self._store.transaction():
@@ -281,6 +316,7 @@ class Node:
                                         (contact,)))
             for (mid,) in ids:
                 self._store.cancel(mid, now // HOUR)
+            self._discard_confirmations(contact)
             self._db.execute('DELETE FROM contact WHERE id=?', (contact,))
         self._store.checkpoint()
         self._changed(Change.OFFER if ids else Change.OTHER)
@@ -302,6 +338,9 @@ class Node:
             now += 1
         hour = now // HOUR
         self._keys.rotate(now, self._wall())
+        announcement = self._keys.extension(hour)
+        if not announcement:
+            raise OSError('no room for a current receive key')
         with self._store.transaction():
             self._store.highest = now
             self._store.expire(hour)
@@ -310,7 +349,7 @@ class Node:
             key = row['weekly'] if row['last'] is not None and hour <= row['last'] else None
             secret = new_secret()
             env = seal(self._keys.identity, store.public(row['key']), text, now, expiry(now, days, self._rng),
-                       secret, ext=self._keys.extension(hour), receive_key=key)
+                       secret, ext=announcement, receive_key=key)
             if not self._store.carry(env, None, now, 'own'):
                 return SendResult.FULL
             self._db.execute('INSERT INTO message(contact,text,created,received,expires,state,eid,secret) '
@@ -343,6 +382,13 @@ class Node:
             except RuntimeError:  # Synchronous callers drive maintain themselves.
                 return
             self._scheduled = loop.call_soon(self._background)
+
+    def _displaced(self, items):
+        # A link already keeps its arrivals until the ACK has left. Never try those early.
+        queued = {env.id for link in self._links for env, _ in link.queue}
+        self._pending.extend((env, at) for env, at in items if env.id not in queued)
+        if self._pending:
+            self._schedule()
 
     def _background(self):
         self._scheduled = None
@@ -441,6 +487,8 @@ class Node:
             return wall + 60_000
 
     def _maintain(self, wall):
+        if self._disable_pending:
+            self.receipts = False
         now = self._store.time(wall)
         hour = now // HOUR
         if self.me:
@@ -526,12 +574,12 @@ class Node:
             yield Imported(0, 0, 0, True)
             return
         seen = 0
-        while seen < 100_000:
+        while seen < frames.MAX_FILE_ITEMS:
             before = seen
             items = []
             done = damaged = False
             try:
-                for _ in range(_BATCH):
+                for _ in range(min(_BATCH, frames.MAX_FILE_ITEMS - seen)):
                     item = _file_item(source)
                     seen += 1
                     if item is not None:
@@ -542,7 +590,7 @@ class Node:
                 done = damaged = True
             if items:
                 self._import_batch(items, label, self._now(), counts)
-            if done or seen == 100_000 or len(self._pending) >= _BATCH:
+            if done or seen == frames.MAX_FILE_ITEMS or len(self._pending) >= _BATCH:
                 if self._open_batch() is None and len(self._pending) > self._limits.tries:
                     raise OSError('cannot process imported envelopes')
             elif items:
@@ -606,13 +654,13 @@ class Session:
         self.outcome = None
         self.queue = []
         self.remaining = 0
-        self.sent = set()
         self.hour = node._now() // HOUR
         limits = encounter.Limits()
         if link == LinkKind.NETWORK:
             limits = encounter.Limits(listed=encounter.MAX_LISTED, total_seconds=300)
         try:
-            self.engine = encounter.Encounter(self, initiator, self.hour, neighbour, node._rng.randbytes(8), limits)
+            self.engine = encounter.Encounter(self, initiator, self.hour, neighbour, node._rng.randbytes(8), limits,
+                                              live_snapshot=self.inventory())
         except Exception:
             node._budget.release(self.label, self.remaining)
             raise
@@ -625,19 +673,13 @@ class Session:
         return self.node._elapsed() / 1000
 
     def start(self):
-        self.engine.start(self._time())
+        if self.outcome is None:
+            self.engine.start(self._time())
 
     def received(self, frame):
         if self.outcome is not None or self.closed:
             return
         try:
-            if frame and frame[0] == 7:
-                key = bytes(frame[1:17])
-                if key not in self.sent:
-                    self.engine.closed = 'error: ACK'
-                    self.engine.outbox.clear()
-                    return
-                self.sent.discard(key)
             if frame and frame[0] == 8:
                 self._receive_receipts(frame)
             else:
@@ -648,9 +690,12 @@ class Session:
             self.engine.outbox.clear()
 
     def tick(self):
-        self.engine.tick(self._time())
+        if self.outcome is None:
+            self.engine.tick(self._time())
 
     def poll(self):
+        if self.outcome is not None:
+            return None
         try:
             return self._poll()
         except _STORAGE_ERRORS as exc:
@@ -667,7 +712,6 @@ class Session:
                 if self.envelope(key) is None:
                     self.engine.withdraw(key, self._time())
                     continue
-                self.sent.add(key)
             elif frame[0] == 8:
                 live = tuple(r for r in frames.decode(frame).receipts if self.receipt(r.id) is not None)
                 if not live:
@@ -680,6 +724,7 @@ class Session:
         if self.outcome is not None:
             return self.outcome
         complete = self.engine.complete
+        self.engine.release_comparison()
         self.outcome = Outcome.MOVED if self.moved else Outcome.IDLE if complete else Outcome.FAILED
         self.node._links.remove(self)
         self.node._budget.release(self.label, self.remaining)
@@ -722,8 +767,10 @@ class Session:
             _check_write_error(exc)
             status = REFUSED
             self.store.count('envelopes_refused')
-        if status != KNOWN:
-            self.remaining -= 1
+        self.remaining -= 1
+        if status == KNOWN:
+            budget.release(via, 1)
+        else:
             budget.consume(elapsed, via)
         if status == STORED:
             budget.record(elapsed, via)
@@ -761,7 +808,7 @@ class Session:
         try:
             with self.store.transaction():
                 self.db.execute("UPDATE message SET state='travelling',taken=taken+1 "
-                                "WHERE eid=? AND secret IS NOT NULL", (key,))
+                                "WHERE eid=? AND secret IS NOT NULL AND expires>?", (key, self.node._now() // HOUR))
                 self.store.count('envelopes_taken')
         except _STORAGE_ERRORS as exc:
             _check_write_error(exc)

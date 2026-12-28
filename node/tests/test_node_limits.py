@@ -122,6 +122,74 @@ class LimitsTest(unittest.TestCase):
         a.end()
         self.assertEqual(8, n.open(False, 'a', LinkKind.NETWORK).remaining)
 
+    def test_known_data_returns_room_immediately_even_at_expiry(self):
+        n = self.node(limits=replace(PHONE, peer_tries=4, tries=4))
+        env = self.fake(START + 1)
+        load(n, [env])
+        first = self.link(n)
+        self.wall += HOUR
+        for _ in range(4):
+            first.received(f.Data(env).encode())
+        self.assertEqual(4, n.counters()['envelopes_known'])
+        self.assertFalse(n._budget.attempts)
+        second = self.link(n)
+        self.assertEqual(4, second.remaining)
+        second.received(f.Data(self.fake(START + 1)).encode())
+        self.assertEqual(1, len(n._budget.attempts))
+        first.end()
+        second.end()
+        self.assertEqual(0, n._budget.reserved)
+
+    def test_persistent_write_failure_bounds_retry_memory_across_windows(self):
+        n = self.node(limits=replace(PHONE, tries=4))
+        n._db.execute('PRAGMA query_only=ON')
+        try:
+            for _ in range(10):
+                s = self.link(n)
+                for _ in range(4):
+                    s.received(f.Data(self.fake()).encode())
+                s.end()
+                self.elapsed += WINDOW
+            self.assertEqual(40, n.counters()['envelopes_refused'])
+            self.assertLessEqual(len(n._pending), 4 + 16)  # one window and one batch
+            with self.assertRaises(OSError):
+                load(n, [self.fake()])
+        finally:
+            n._db.execute('PRAGMA query_only=OFF')
+        n.maintain()
+        n.maintain()
+        self.assertFalse(n._pending)
+        self.assertEqual(1, load(n, [self.fake()]).stored)
+
+    def test_expiry_between_ack_and_opening(self):
+        n = self.node()
+        s = self.link(n)
+        s.received(f.Data(self.fake(START + 1)).encode())
+        self.assertEqual(1, n.counters()['envelopes_stored'])
+        self.wall += HOUR
+        with patch('dropnet_node.node.open_envelope', side_effect=AssertionError):
+            s.end()
+
+    def test_unrelated_receipts_do_not_churn_a_full_store(self):
+        limits = replace(PHONE, receipts=2)
+        n = self.node(carrier=True, limits=limits)
+        late, soon, extra, carried = [self.fake(START + h) for h in (30, 2, 4, 10)]
+        self.assertEqual(3, load(n, [late.receipt(bytes(16)), soon.receipt(bytes(16)), carried]).stored)
+        self.assertEqual(1, load(n, [extra.receipt(bytes(16))]).refused)
+        self.assertEqual(1, load(n, [carried.receipt(bytes(16))]).stored)
+        n.close()
+        n = self.node(carrier=True, limits=limits)
+        self.assertEqual({late.id, carried.id}, {r.id for r in contents(n)})
+        self.assertEqual(1, load(n, [soon]).known)
+
+    def test_secret_generation_retries_zero_and_sender_trims_unicode_spaces(self):
+        with patch('dropnet_node.envelope.os.urandom', side_effect=[bytes(16), b'x' * 16]):
+            self.assertEqual(b'x' * 16, e.new_secret())
+        n = self.node()
+        contact = n.add_contact('one', e.LocalIdentity.generate().public.code(), True)[1]
+        n.send(contact.id, '\u2002\u00a0text\u3000')
+        self.assertEqual('text', n.messages(contact.id, 1)[0].text)
+
     def test_receipt_window_is_shared_and_one_frame_is_atomic(self):
         n = self.node(limits=replace(PHONE, new_receipts=2))
         old, one, two, three = [self.fake(h).receipt(bytes(16)) for h in (START, START + 1, START + 2, START + 3)]
@@ -210,7 +278,7 @@ class LimitsTest(unittest.TestCase):
         to_c = b.add_contact('Else', c.me.code(), True)[1].id
         for name in ('An\u200bna', 'An\u200dna', '\u2066anna\u2069', 'ANNA\u200e'):
             self.assertEqual(AddResult.NAME_TAKEN, b.rename(to_c, name), ascii(name))
-        for name in ('\u200b', '\u202e\u2066 \ufeff', 'x' * 41):
+        for name in ('\u200b', '\u200d', 'a\nb', 'a\x00b', '\u202e\u2066 \ufeff', 'x' * 41):
             self.assertEqual(AddResult.INVALID_NAME, b.rename(to_c, name), ascii(name))
         # Joiners belong to the spelling of some languages.
         self.assertEqual(AddResult.REPLACED, b.rename(to_c, 'نامه\u200cها'))
@@ -250,17 +318,52 @@ class LimitsTest(unittest.TestCase):
         self.assertEqual({x.id for x in items}, {x.id for x in first[:-1]})
         self.assertNotEqual([x.id for x in first], [x.id for x in second])
 
+    def test_both_file_readers_cap_skipped_known_and_refused_items(self):
+        n = self.node(carrier=True, limits=replace(PHONE, file_items=1))
+        known, stale, allowed, extra = self.fake(), self.fake(START), self.fake(), self.fake()
+        load(n, [known])
+        prefix = f.FILE_MAGIC + b'\x00\x01z' * 99_997
+        data = prefix + f.write_file([known, stale, allowed, extra])[8:]
+        stream = io.BytesIO(data)
+        result = n.import_(stream)
+        self.assertEqual((1, 1, 1), (result.stored, result.known, result.refused))
+        self.assertEqual(len(data) - 503, stream.tell())
+        self.assertEqual([known.id, stale.id, allowed.id], [x.id for x in f.read_file(data)])
+
     def test_inventory_shared_until_store_or_clock_changes(self):
         n = self.node()
         env = self.fake(START + 1)
         load(n, [env])
         old = n._store.inventory(START)
         self.assertIs(old, n._store.inventory(START))
+        a = n.open(True, 'a', LinkKind.NETWORK)
+        b = n.open(True, 'b', LinkKind.NETWORK)
+        self.assertIs(a.engine._inventory, old)
+        self.assertIs(b.engine._inventory, old)
+        with self.assertRaises(TypeError):
+            old[env.id] = (e.RECEIPT, START + 1)
         self.assertEqual({}, n._store.inventory(START + 1))
         self.assertEqual(e.ENVELOPE, n._store.inventory(START)[env.id][0])
         load(n, [env.receipt(bytes(16))])
         self.assertEqual(e.RECEIPT, n._store.inventory(START)[env.id][0])
         self.assertEqual(e.ENVELOPE, old[env.id][0])
+        self.assertEqual(e.ENVELOPE, a.engine._inventory[env.id][0])
+        a.end()
+        b.end()
+        self.assertFalse(a.engine._inventory)
+
+    def test_receipt_reuses_the_incoming_remembered_slot(self):
+        limits = replace(PHONE, envelopes=2, receipts=1, remembered=1)
+        n = self.node(carrier=True, limits=limits)
+        a, b, c, d = (self.fake() for _ in range(4))
+        load(n, [a, b, d.receipt(bytes(16))])
+        load(n, [c])
+        self.assertEqual(a.id, n._store.scalar('SELECT id FROM remembered'))
+        self.assertEqual(1, load(n, [a.receipt(bytes(16))]).stored)
+        n.close()
+        n = self.node(carrier=True, limits=limits)
+        self.assertEqual(d.id, n._store.scalar('SELECT id FROM remembered'))
+        self.assertEqual({a.id, b.id, c.id}, {item.id for item in contents(n)})
 
     def test_delivery_memory_is_per_sender_and_survives_contact_removal(self):
         n = self.node()
@@ -273,7 +376,9 @@ class LimitsTest(unittest.TestCase):
             return e.seal(sender, n.me, 'text', self.wall, START + 10, secret,
                           ext={1: sender.public.x + (START + 12).to_bytes(4, 'big')})
 
-        load(n, [sealed(first), sealed(second)])
+        a, b = sealed(first), sealed(second)
+        load(n, [a, b])
+        self.assertEqual({a.id, b.id}, {key for key, in n._db.execute('SELECT id FROM due')})
         self.assertEqual(2, n.overview().unread)
         self.assertEqual(1, len(n.messages(other.id, 9)))
         n.remove_contact(old.id)
@@ -283,7 +388,7 @@ class LimitsTest(unittest.TestCase):
         self.assertEqual(1, load(n, [sealed(first)]).stored)
         self.assertFalse(n.messages(new.id, 9))
         self.assertIsNone(n._store.scalar('SELECT weekly FROM contact WHERE id=?', (new.id,)))
-        self.assertEqual(2, n._store.scalar('SELECT count(*) FROM due'))
+        self.assertEqual([b.id], [key for key, in n._db.execute('SELECT id FROM due')])
 
     def test_damaged_receipts_do_not_block_the_rest(self):
         n = self.node()

@@ -7,6 +7,7 @@ dropnet/energy.py PARAMETER_TABLE), not phone measurements.
 """
 import argparse
 import csv
+from datetime import datetime, timezone
 from pathlib import Path
 import statistics
 import sys
@@ -53,12 +54,18 @@ def main():
     parser.add_argument('--seeds', type=int, default=5)
     parser.add_argument('--contacts', type=int, default=240)
     parser.add_argument('--duty', type=float, nargs='+', default=[0.01, 0.05, 0.1, 0.25, 1.0])
-    parser.add_argument('--output', type=Path,
-                        default=Path(__file__).resolve().parent / 'outputs' / 'energy')
+    parser.add_argument('--output', type=Path, help='new output directory')
     args = parser.parse_args()
+    if args.seeds < 1 or args.contacts < 0 or len(set(args.duty)) != len(args.duty):
+        parser.error('expected positive seeds, nonnegative contacts and distinct duty cycles')
+    for duty in args.duty:
+        EnergyConfig(duty_cycle=duty)
+    if args.output is None:
+        stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
+        args.output = Path(__file__).resolve().parent / 'outputs' / 'energy' / stamp
+    args.output.mkdir(parents=True, exist_ok=False)
     rows = [run(seed, duty, policy, args.contacts)
             for duty in args.duty for policy in POLICIES for seed in range(args.seeds)]
-    args.output.mkdir(parents=True, exist_ok=True)
     with open(args.output / 'energy_sweep.csv', 'w', newline='') as f:
         writer = csv.DictWriter(f, fieldnames=list(rows[0]))
         writer.writeheader()
