@@ -75,6 +75,49 @@ class NodeTest(unittest.TestCase):
     def send(self, text='test', days=3):
         self.assertEqual(SendResult.SAVED, self.a.send(self.to_b, text, days))
 
+    def test_damaged_secret_stops_local_copy_without_publishing_a_wrong_receipt(self):
+        self.send()
+        mid = self.a.messages(self.to_b, 1)[0].id
+        with self.a._db:
+            self.a._db.execute('UPDATE message SET secret=zeroblob(16)')
+        self.assertTrue(self.a.cancel(mid))
+        self.assertEqual(MessageState.CANCELLED, self.a.messages(self.to_b, 1)[0].state)
+        self.assertEqual([], contents(self.a))
+        self.assertEqual(1, self.a._store.scalar('SELECT damaged FROM meta'))
+
+    def test_legacy_disabled_queue_cannot_be_released_after_restart(self):
+        self.send()
+        exchange(self.a, self.b)
+        self.b.close()
+        db = sqlite3.connect(self.root / 'b' / 'node.db')
+        with db:
+            db.execute('UPDATE meta SET receipts=0')
+        db.close()
+        self.b = self.node('b')
+        self.b.receipts = True
+        self.wall += HOUR
+        self.b.maintain()
+        self.assertEqual(0, self.b.counters()['receipts_released'])
+
+    def test_late_ack_does_not_change_expired_message(self):
+        self.send()
+        expires = contents(self.a)[0].expires * HOUR
+
+        def expire(source, target, raw):
+            if raw[0] == 7:
+                self.wall = expires
+
+        exchange(self.a, self.b, observe=expire)
+        self.a.maintain()
+        msg = self.a.messages(self.to_b, 1)[0]
+        self.assertEqual((MessageState.EXPIRED, 0), (msg.state, msg.taken_by))
+
+    def test_ended_session_cannot_emit_a_queued_hello(self):
+        link = self.a.open(True, 'peer', LinkKind.NETWORK)
+        link.start()
+        link.end()
+        self.assertIsNone(link.poll())
+
     def test_delivery_events_and_receipt_after_restart(self):
         changes = []
         self.b.on_change = changes.append

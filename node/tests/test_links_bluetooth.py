@@ -2,6 +2,8 @@
 """Scripted peers and full encounter over an in-memory Bleak client."""
 import asyncio
 import inspect
+import io
+import logging
 import random
 import sys
 import time
@@ -130,6 +132,89 @@ class Client:
 
 
 class BluetoothTest(unittest.IsolatedAsyncioTestCase):
+    async def test_library_paths_cannot_reach_root_or_backend_handlers(self):
+        private = '/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF'
+        output = io.StringIO()
+        handler = logging.StreamHandler(output)
+        backend = logging.getLogger('bleak.backends.bluezdbus.client')
+        manager = logging.getLogger('bleak.backends.bluezdbus.manager')
+        bus = logging.getLogger('dbus_fast.aio.message_bus')
+        other = logging.getLogger('outside')
+
+        class Noisy(Scanner):
+            async def start(self):
+                backend.warning('Failed to cancel connection (%s)', private)
+
+            async def stop(self):
+                try:
+                    raise ValueError(private)
+                except ValueError:
+                    bus.warning('D-Bus failure', exc_info=True)
+
+        a, b = BluetoothLink(Node()), BluetoothLink(Node())
+        with (patch.dict(sys.modules, bleak=SimpleNamespace(BleakScanner=Noisy)),
+              patch.object(sys, 'platform', 'win32'), patch.object(logging.root, 'handlers', [handler]),
+              patch.object(backend, 'handlers', [handler])):
+            try:
+                await a.start()
+                await b.start()
+                await a.stop()
+                manager.warning('StopDiscovery failed at %s', private)
+                other.warning('visible')
+            finally:
+                await b.stop()
+                await a.stop()
+            self.assertEqual(output.getvalue(), 'visible\n')
+            backend.warning('restored')
+            self.assertIn('restored', output.getvalue())
+
+    async def test_only_final_writes_need_responses_with_command_support(self):
+        for system, mtu in (('linux', 23), ('linux', 185), ('linux', 517), ('win32', 185), ('darwin', 185)):
+            with self.subTest(system=system, mtu=mtu):
+                memory = MemoryNode()
+                memory.add(fake_envelope(random.Random(11), bytes(16), size=1013))
+                session = RealSession(memory)
+                client = Client(MemoryNode())
+                client.rx.max_write_without_response_size = mtu - 3
+                client.rx.properties.append('write-without-response')
+                responses = []
+
+                async def write(char, value, response):
+                    responses.append(response)
+                    await Client.write_gatt_char(client, char, value, True)
+
+                client.write_gatt_char = write
+                link = BluetoothLink(Node(lambda: session))
+                fake = SimpleNamespace(BleakClient=lambda *a, **k: client)
+                with patch.object(sys, 'platform', system):
+                    await asyncio.wait_for(link._central(fake, SimpleNamespace(address=ADDRESS)), 1)
+                self.assertTrue(client.peer.complete and session.engine.complete)
+                if system == 'darwin':
+                    self.assertTrue(all(responses))
+                else:
+                    self.assertEqual(responses, [bool(v[0] & 128) for v in client.values])
+                    self.assertTrue(responses[-1])
+                    self.assertGreater(len(responses), sum(responses))
+                self.assertEqual(max(map(len, client.values)), min(mtu - 3, 512))
+
+    async def test_late_central_mtu_takes_effect_on_the_next_frame(self):
+        memory = MemoryNode()
+        memory.add(fake_envelope(random.Random(11), bytes(16)))
+        session = RealSession(memory)
+        client = Client(MemoryNode())
+
+        async def write(char, value, response):
+            client.rx.max_write_without_response_size = 514
+            await Client.write_gatt_char(client, char, value, response)
+
+        client.write_gatt_char = write
+        fake = SimpleNamespace(BleakClient=lambda *a, **k: client)
+        link = BluetoothLink(Node(lambda: session))
+        await asyncio.wait_for(link._central(fake, SimpleNamespace(address=ADDRESS)), 1)
+        self.assertTrue(client.peer.complete and session.engine.complete)
+        self.assertEqual([len(v) for v in client.values[:2]], [20, 8])
+        self.assertIn(503, map(len, client.values))
+
     async def test_encounter(self):
         a, b = MemoryNode(), MemoryNode()
         a.add(fake_envelope(random.Random(11), bytes(16)))
@@ -374,30 +459,56 @@ class BluetoothTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(confirmed, [b'\x80first'])
 
     async def test_connect_cleanup_has_a_deadline(self):
+        with patch('dropnet_node.links.bluetooth.SETUP_SECONDS', .02), \
+                patch('dropnet_node.links.bluetooth.CLEANUP_SECONDS', .02):
+            await self._check_connect_cleanup()
+
+    async def test_connect_cleanup_after_late_wakeup(self):
+        # Check both absolute deadlines, including a loop asleep through one or both.
+        for wakeups in ((0, 14.9, 15.1, 19.9, 20.1), (0, 19, 20.1), (0, 21)):
+            with self.subTest(wakeups=wakeups):
+                await self._check_connect_cleanup(wakeups)
+
+    async def _check_connect_cleanup(self, wakeups=None):
+        cleaning = asyncio.Event()
+
         class Stuck(Client):
             async def connect(self):
                 try:
                     await asyncio.Future()
                 finally:
+                    cleaning.set()
                     await asyncio.Future()  # cancelling Connect itself needs a D-Bus reply
 
-        with patch('dropnet_node.links.bluetooth.SETUP_SECONDS', .02, create=True), \
-                patch('dropnet_node.links.bluetooth.CLEANUP_SECONDS', .02, create=True):
-            client = Stuck(MemoryNode())
-            link = BluetoothLink(Node())
-            fake = SimpleNamespace(BleakClient=lambda *args, **kwargs: client)
-            task = asyncio.create_task(link._central(fake, SimpleNamespace(address=ADDRESS)))
-            try:
+        client = Stuck(MemoryNode())
+        link = BluetoothLink(Node())
+        fake = SimpleNamespace(BleakClient=lambda *args, **kwargs: client)
+        task = asyncio.create_task(link._central(fake, SimpleNamespace(address=ADDRESS)))
+        try:
+            if wakeups is None:
                 await asyncio.wait([task], timeout=.3)
-                self.assertTrue(task.done())
-                task.result()
-                self.assertFalse(link._active)
-            finally:
-                if not task.done():
-                    task.cancel()
-                    await asyncio.sleep(0)
-                    task.cancel()
-                    await asyncio.gather(task, return_exceptions=True)
+            else:
+                loop = asyncio.get_running_loop()
+                start = now = loop.time()
+                with patch.object(loop, 'time', lambda: now), \
+                        patch.object(loop, 'slow_callback_duration', float('inf')):
+                    for elapsed in wakeups:
+                        now = start + elapsed
+                        for _ in range(6):  # drain callbacks without advancing time
+                            await asyncio.sleep(0)
+                        self.assertEqual(cleaning.is_set(), elapsed >= 15)
+                        self.assertEqual(task.done(), elapsed >= 20)
+            self.assertTrue(cleaning.is_set())
+            self.assertTrue(task.done())
+            task.result()
+            self.assertEqual(task.cancelling(), 0)
+            self.assertFalse(link._active)
+        finally:
+            if not task.done():
+                task.cancel()
+                await asyncio.sleep(0)
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
 
     async def test_rejected_frame_interrupts_blocked_send(self):
         session = RealSession(MemoryNode())

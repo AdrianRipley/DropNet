@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Exercise the actual D-Bus messages and descriptor passing, with a fake daemon."""
 import asyncio
+import importlib.util
+import os
 import shutil
 import socket
 import sys
@@ -21,7 +23,7 @@ if sys.platform == 'linux':
         raise unittest.SkipTest('needs dbus-fast') from missing
     from dbus_fast.aio import MessageBus
     from bluez_fake import FakeBlueZ, options
-    from dropnet_node.links.bluez import ADAPTER, BLUEZ, CHAR, NOTIFY, SERVICE_PATH, WRITE, BlueZ
+    from dropnet_node.links.bluez import ADAPTER, BLUEZ, CHAR, DEVICE, NOTIFY, OBJECTS, PROPS, SERVICE_PATH, WRITE, BlueZ
 
 
 async def wait_for(predicate):
@@ -32,6 +34,9 @@ async def wait_for(predicate):
 
 async def read(sock):
     return await asyncio.wait_for(asyncio.get_running_loop().sock_recv(sock, 513), 1)
+
+
+needs_bleak = unittest.skipUnless(importlib.util.find_spec('bleak'), 'needs Bleak')
 
 
 @unittest.skipUnless(sys.platform == 'linux' and shutil.which('dbus-daemon'), 'needs Linux and dbus-daemon')
@@ -111,6 +116,100 @@ class BlueZTest(unittest.IsolatedAsyncioTestCase):
         await self.radio.forget(ADDRESS)
         self.assertNotIn('RemoveDevice', self.fake.calls)
 
+    async def test_setup_defers_scan_and_other_call_until_subscription_or_loss(self):
+        await self.radio.start()
+        self.radio._setup_pause = 60  # only settlement should unblock this test
+        self.link._started = asyncio.Event()
+        self.fake.device(255)
+        starts = []
+
+        class Watch(Scanner):
+            async def start(self):
+                starts.append('scan')
+
+        fake = SimpleNamespace(BleakScanner=Watch, BleakClient=lambda *a, **k: starts.append('call'))
+        for i in (1, 2):
+            self.fake.device(i, Connected=True)
+            await self.fake.advert()  # flush preceding signals
+            work = (self.link._window(fake, self.radio, .001) if i == 1 else
+                    self.link._central(fake, SimpleNamespace(address=ADDRESS), self.radio))
+            task = asyncio.create_task(work)
+            try:
+                settled = self.radio._settled
+                with patch.object(settled, 'wait', wraps=settled.wait) as waiting:
+                    await wait_for(lambda: waiting.await_count or task.done())
+                    waiting.assert_awaited_once()
+                self.assertEqual(starts, [] if i == 1 else ['scan'])
+                if i == 1:
+                    await self.subscribe(i)
+                else:
+                    self.fake.device(i, Connected=False)
+                await asyncio.wait_for(task, .5)
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+        self.assertEqual(starts, ['scan', 'call'])
+
+    async def _connect_at(self, now, peers):
+        # Timestamp only the synchronous handler. Keep real time for bus I/O.
+        loop = asyncio.get_running_loop()
+        connecting = self.radio._connecting
+
+        def receive(path):
+            with patch.object(loop, 'time', lambda: now):
+                connecting(path)
+
+        with patch.object(self.radio, '_connecting', receive):
+            for i in peers:
+                self.fake.device(i, Connected=True)
+            await self.fake.advert()
+
+    async def test_settled_waiter_does_not_forget_a_new_caller(self):
+        await self.radio.start()
+        first, second = (options(i, 23)['device'].value for i in (1, 2))
+        self.radio._connecting(first)
+        waiting = asyncio.create_task(self.radio._yield_to_caller())
+        await asyncio.sleep(0)
+        self.radio._settle(first)
+        self.radio._connecting(second)
+        await asyncio.wait_for(waiting, .5)
+        self.assertEqual(self.radio._pending, {second})
+
+    async def test_callers_share_one_bounded_setup_deadline(self):
+        await self.radio.start()
+        loop = asyncio.get_running_loop()
+        now = loop.time()
+        await self._connect_at(now, [1])
+        deadline = self.radio._defer_until
+        self.assertEqual(deadline, now + 1)  # missing Roles
+        await self._connect_at(now + .75, range(2, 40))
+        self.assertEqual(self.radio._defer_until, deadline)
+        self.assertEqual(len(self.radio._pending), 16)
+        await asyncio.wait_for(self.radio.before_scan(), 1.5)
+        self.assertGreaterEqual(loop.time(), deadline - .01)
+
+    async def test_simultaneous_roles_have_a_shorter_setup_pause(self):
+        call = self.radio._call
+
+        async def dual(*args):
+            result = await call(*args)
+            if args[2] == 'GetManagedObjects':
+                next(iter(result[0].values()))[ADAPTER]['Roles'] = Variant('as', ['central', 'central-peripheral'])
+            return result
+
+        with patch.object(self.radio, '_call', dual):
+            await self.radio.start()
+        self.link._claim(ADDRESS, True)
+        self.fake.device(255, Connected=True)
+        await self.fake.advert()
+        self.assertFalse(self.radio._pending)
+        now = asyncio.get_running_loop().time()
+        await self._connect_at(now, [2])
+        self.assertEqual(self.radio._defer_until, now + .25)
+        self.fake.remove(self.fake.device(2))
+        await self.fake.advert()
+        self.assertFalse(self.radio._pending)
+
     async def test_private_channels(self):
         await self.radio.start()
         a, b = await self.subscribe(1), await self.subscribe(2, 517)
@@ -142,6 +241,27 @@ class BlueZTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(reply.body, [0, 185])
             self.assertTrue(await self.fake.write(1, b'\x80' + bytes(180)))
             self.assertEqual(await read(sock), b'\x80' + bytes(180))
+
+    async def test_legacy_write_mtu_also_updates_notifications(self):
+        await self.radio.start()
+        sock = await self.subscribe(1, 23)
+        opts = options(1, 185)
+        opts['MTU'] = opts.pop('mtu')
+        reply = await self.fake.call(WRITE, CHAR, 'WriteValue', 'aya{sv}', [b'\x80' + bytes(180), opts])
+        self.assertIsNone(reply.error_name)
+        self.assertEqual(await read(sock), b'\x80' + bytes(180))
+
+    async def test_late_mtu_reduces_notifications_without_resetting_counters(self):
+        await self.radio.start()
+        sock = await self.subscribe(1, 23)
+        self.assertTrue(await self.fake.write(1, b'\x80a'))
+        self.assertEqual(await read(sock), b'\x80a')
+        # A newer daemon MTU applies to future notifications, independently of RX fragments.
+        self.assertTrue(await self.fake.write(1, b'\x01' + bytes(19), 517, type=Variant('s', 'command')))
+        self.assertTrue(await self.fake.write(1, b'\x82' + bytes(483), 517))
+        self.assertEqual(await read(sock), b'\x81' + bytes(502))
+        self.assertTrue(await self.fake.write(1, b'\x83' + bytes(511), 517))
+        self.assertEqual(await read(sock), b'\x82' + bytes(511))
 
     async def test_failed_subscription_releases_the_slot(self):
         await self.radio.start()
@@ -557,3 +677,239 @@ class BlueZTest(unittest.IsolatedAsyncioTestCase):
         finally:
             scan.cancel()
             await asyncio.gather(scan, return_exceptions=True)
+
+    @needs_bleak
+    async def test_persistent_refusal_releases_only_the_scanner(self):
+        import bleak
+        starts, stops = [], []
+
+        def discovery(msg):
+            if msg.member == 'StartDiscovery':
+                starts.append(msg.sender)
+                if len(starts) <= 4 or msg.sender == starts[0]:
+                    return Message.new_error(msg, BLUEZ + '.Error.InProgress', 'private path')
+            elif msg.member == 'StopDiscovery':
+                stops.append(msg.sender)
+            return self.fake._handle(msg)
+
+        self.fake.bus.remove_message_handler(self.fake._handle)
+        self.fake.bus.add_message_handler(discovery)
+        await self.radio.start()
+        self.link._started = asyncio.Event()
+        with (patch.dict(os.environ, DBUS_SYSTEM_BUS_ADDRESS=self.fake.address),
+              patch('dropnet_node.links.bluetooth.SCAN_RETRY', (.02,))):
+            scan = asyncio.create_task(self.link._scan(bleak, self.radio))
+            try:
+                await wait_for(lambda: len(starts) >= 5 or scan.done())
+                self.assertNotEqual(starts[0], starts[4])
+                self.assertNotIn(self.fake.client, starts)
+                await wait_for(lambda: self.link.state == 'on')
+                self.assertEqual(sum('scan refused' in line for line in self.events), 1)
+                self.assertNotIn('private path', str(self.events))
+                await self.subscribe(1)
+            finally:
+                scan.cancel()
+                await asyncio.gather(scan, return_exceptions=True)
+        self.assertEqual(stops, [starts[-1]])
+        self.assertFalse(set(self.fake.calls) & {'Set', 'Disconnect', 'RemoveDevice', 'UnregisterApplication',
+                                                'UnregisterAdvertisement'})
+
+    async def test_scan_permission_denied_preserves_incoming_service(self):
+        class Denied(Scanner):
+            async def start(self):
+                raise PermissionError
+
+        await self.radio.start()
+        self.link._started = asyncio.Event()
+        scan = asyncio.create_task(self.link._scan(SimpleNamespace(BleakScanner=Denied), self.radio))
+        try:
+            await wait_for(lambda: scan.done() or self.link.state == 'denied')
+            self.assertFalse(scan.done())
+            self.assertEqual(self.link.state, 'denied')
+            await self.subscribe(1)
+            self.assertTrue(self.link.node.opened)
+        finally:
+            scan.cancel()
+            await asyncio.gather(scan, return_exceptions=True)
+
+    async def test_peripheral_only_start_skips_client_library(self):
+        def private(link, power):
+            return BlueZ(link, power, bus_address=self.fake.address)
+
+        call = BlueZ._call
+
+        async def peripheral(radio, *args):
+            result = await call(radio, *args)
+            if args[2] == 'GetManagedObjects':
+                next(iter(result[0].values()))[ADAPTER]['Roles'] = Variant('as', ['peripheral'])
+            return result
+
+        with (patch.dict(sys.modules, bleak=None), patch.object(BlueZ, '_call', peripheral),
+              patch('dropnet_node.links.bluez.BlueZ', private)):
+            try:
+                await asyncio.wait_for(self.link.start(), 2)
+                self.assertEqual(self.link.state, 'on')
+                await self.subscribe(1)
+                self.assertTrue(self.link.node.opened)
+            finally:
+                await self.link.stop()
+
+    @needs_bleak
+    async def test_legacy_rejected_stop_retries_once_on_the_same_sender(self):
+        import bleak
+        requests = []
+
+        def discovery(msg):
+            if msg.member in ('SetDiscoveryFilter', 'StartDiscovery', 'StopDiscovery'):
+                requests.append((msg.sender, msg.member))
+                if msg.member == 'StopDiscovery':
+                    return Message.new_error(msg, BLUEZ + '.Error.InProgress', 'busy')
+            return self.fake._handle(msg)
+
+        self.fake.bus.remove_message_handler(self.fake._handle)
+        self.fake.bus.add_message_handler(discovery)
+        await self.radio.start()
+        self.link._started = asyncio.Event()
+        with patch.dict(os.environ, DBUS_SYSTEM_BUS_ADDRESS=self.fake.address):
+            await self.link._window(bleak, self.radio, .01)
+        self.assertEqual(len(set(sender for sender, _ in requests)), 1)
+        self.assertEqual([m for _, m in requests],
+                         ['SetDiscoveryFilter', 'StartDiscovery', 'StopDiscovery', 'StartDiscovery', 'StopDiscovery'])
+        self.assertTrue(any('scan stop refused' in line for line in self.events))
+        self.assertIsNone(self.radio.scanner)
+
+    @needs_bleak
+    async def test_cancelled_scan_loses_its_sender_even_without_a_start_reply(self):
+        import bleak
+        requested = asyncio.Event()
+
+        def discovery(msg):
+            if msg.member == 'StartDiscovery':
+                requested.set()
+                return True
+            return self.fake._handle(msg)
+
+        self.fake.bus.remove_message_handler(self.fake._handle)
+        self.fake.bus.add_message_handler(discovery)
+        await self.radio.start()
+        with patch.dict(os.environ, DBUS_SYSTEM_BUS_ADDRESS=self.fake.address):
+            task = asyncio.create_task(self.link._window(bleak, self.radio, .1))
+            try:
+                await asyncio.wait_for(requested.wait(), 1)
+                sender = self.radio.scanner.bus
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+        await asyncio.wait_for(sender.wait_for_disconnect(), 1)
+        self.assertIsNone(self.radio.scanner)
+        await self.subscribe(1)
+        self.assertTrue(self.link.node.opened)
+        self.assertNotIn('StopDiscovery', self.fake.calls)
+
+    async def test_peripheral_only_adapter_does_not_spend_time_on_scans(self):
+        call = self.radio._call
+
+        async def peripheral(*args):
+            result = await call(*args)
+            if args[2] == 'GetManagedObjects':
+                next(iter(result[0].values()))[ADAPTER]['Roles'] = Variant('as', ['peripheral'])
+            return result
+
+        with patch.object(self.radio, '_call', peripheral):
+            await self.radio.start()
+        self.link._started = asyncio.Event()
+        task = asyncio.create_task(self.link._scan(SimpleNamespace(BleakScanner=Scanner), self.radio))
+        try:
+            await asyncio.wait_for(self.link._started.wait(), 1)
+            await self.subscribe(1)
+            self.assertEqual(self.fake.calls.count('GetManagedObjects'), 1)
+            self.assertTrue(any('incoming only' in line for line in self.events))
+            self.assertTrue(self.link.node.opened)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    @needs_bleak
+    async def test_old_central_backend_keeps_the_peripheral(self):
+        from bleak.exc import BleakError
+        from bleak.backends.bluezdbus.version import BlueZFeatures
+
+        class Old(Client):
+            async def connect(self):
+                raise BleakError('Bleak requires BlueZ >= 5.55.')
+
+        await self.radio.start()
+        self.fake.device(255)
+        fake = SimpleNamespace(BleakClient=lambda *a, **k: Old(EmptyNode()), BleakScanner=Scanner, BleakError=BleakError)
+        with patch.object(BlueZFeatures, 'supported_version', False):
+            await self.link._central(fake, SimpleNamespace(address=ADDRESS), self.radio)
+        self.link._started = asyncio.Event()
+        task = asyncio.create_task(self.link._scan(fake, self.radio))
+        try:
+            await asyncio.wait_for(self.link._started.wait(), 1)
+            self.assertTrue(any('5.55' in line and 'incoming only' in line for line in self.events))
+            self.assertNotIn('RemoveDevice', self.fake.calls)
+            await self.subscribe(1)
+            self.assertTrue(self.link.node.opened)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    async def _scan_with_reports(self, report):
+        import bleak
+        from dropnet_node.links.bluez import Discovery
+        start = Discovery.start
+
+        async def started(scanner):
+            await start(scanner)
+            report()
+            await self.fake.advert()  # flush signals before the scan window can expire
+
+        self.link._started = asyncio.Event()
+        with patch.dict(os.environ, DBUS_SYSTEM_BUS_ADDRESS=self.fake.address), \
+                patch.object(Discovery, 'start', started):
+            return await self.link._window(bleak, self.radio, .6)
+
+    @needs_bleak
+    async def test_scan_matches_fresh_signals_without_another_object_cache(self):
+        await self.radio.start()
+        old = self.fake.device(1)
+        service = Variant('as', [SERVICE])
+        adapter = Variant('o', self.radio.path)
+        self.fake.devices[old].update(UUIDs=service, RSSI=Variant('n', -40), Adapter=adapter)
+
+        def new_devices():
+            self.fake.device(1, Trusted=True)  # cached RSSI is not a sighting
+            for i, uuids, rssi in [(2, [], -60), (3, [SERVICE], -127), (4, [SERVICE], -60)]:
+                path = self.fake.device(i)
+                props = dict(self.fake.devices[path], Adapter=adapter, RSSI=Variant('n', rssi),
+                             UUIDs=Variant('as', uuids))
+                self.fake.bus.send(Message.new_signal('/', OBJECTS, 'InterfacesAdded', 'oa{sa{sv}}',
+                                                      [path, {DEVICE: props}]))
+
+        def fresh_rssi():
+            self.fake.bus.send(Message.new_signal(old, PROPS, 'PropertiesChanged', 'sa{sv}as',
+                                                  [DEVICE, {'RSSI': Variant('n', -50)}, []]))
+
+        device = await self._scan_with_reports(new_devices)
+        self.assertEqual(device.details['path'], self.fake.device(4))
+        self.assertEqual(self.fake.calls.count('GetManagedObjects'), 2)
+        self.assertEqual(self.fake.calls.count('StopDiscovery'), 1)
+        self.assertEqual((await self._scan_with_reports(fresh_rssi)).details['path'], old)
+        self.assertEqual(self.fake.calls.count('StartDiscovery'), 2)
+
+    @needs_bleak
+    async def test_split_advertising_reports_use_bounded_temporary_storage(self):
+        await self.radio.start()
+
+        def split():
+            scanner = self.radio.scanner
+            for i in range(512):
+                scanner.update(str(i), {'RSSI': Variant('n', -60)})
+            self.assertLessEqual(len(scanner.rssi), 256)
+            path = self.fake.device(7)
+            scanner.update(path, {'RSSI': Variant('n', -50)})
+            scanner.update(path, {'UUIDs': Variant('as', [SERVICE])})
+
+        self.assertEqual((await self._scan_with_reports(split)).details['path'], self.fake.device(7))
+        self.assertFalse(self.radio.services)

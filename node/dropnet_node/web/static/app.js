@@ -9,7 +9,7 @@ const languages = { it: 'Italiano', en: 'English', fr: 'Français', es: 'Españo
 
 let strings = null;
 let lang = 'en';
-let base = localStorage.getItem('base');
+let base = null;
 let data = null;      // the last state read from the program
 let screen = '';      // gate, stopped, intro or main
 let view = null;      // {key, node, update}
@@ -18,6 +18,7 @@ let loading = false;
 let again = false;
 let offline = false;
 let retry = null;
+let announcement = null;
 let flash = null;     // message for the next view
 const drafts = new Map();
 
@@ -82,7 +83,9 @@ function sync(box, items, keyOf, signatureOf, build) {
   if (focused && document.activeElement !== focused) {
     const row = nodes.find(node => node.dataset.key === focusKey);
     if (focused.isConnected) focused.focus();
-    else if (row && focusName) row.querySelector(`[data-focus="${focusName}"]`)?.focus();
+    else if (row && focusName) {
+      (row.querySelector(`[data-focus="${focusName}"]`) || row.querySelector('[data-focus="more"]'))?.focus();
+    }
   }
 }
 
@@ -93,6 +96,7 @@ function text(node, value) {
 // Words
 
 function t(key, values) {
+  if (values?.n === 1 && strings[lang][key + '.one']) key += '.one';
   let out = strings?.[lang]?.[key] ?? strings?.en?.[key] ?? key;
   for (const [name, value] of Object.entries(values || {})) out = out.split(`{${name}}`).join(String(value));
   return out;
@@ -120,9 +124,11 @@ function chooseLanguage() {
 
 function time(ms) {
   const date = new Date(ms);
-  const today = new Date().toDateString() === date.toDateString();
+  const now = new Date();
+  const today = now.toDateString() === date.toDateString();
   const format = today ? { hour: '2-digit', minute: '2-digit' }
     : { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' };
+  if (date.getFullYear() !== now.getFullYear()) format.year = 'numeric';
   return new Intl.DateTimeFormat(document.documentElement.lang, format).format(date);
 }
 
@@ -138,8 +144,9 @@ function stateText(message) {
 }
 
 function say(message, show = true) {
+  clearTimeout(announcement);
   live.textContent = '';
-  setTimeout(() => { live.textContent = message; }, 30);
+  announcement = setTimeout(() => { live.textContent = message; }, 30);
   if (!show) return;
   document.querySelector('.toast')?.remove();
   const toast = h('p', { class: 'toast', 'aria-hidden': 'true' }, message);
@@ -173,12 +180,21 @@ async function act(name, body) {
     await refresh();
     return answer;
   } catch (error) {
-    if (!(error instanceof Gone)) say(t('app.failed'));
+    if (!(error instanceof Gone)) {
+      say(t('app.failed'));
+      await refresh();
+    }
     return null;
   }
 }
 
+function retryLater() {
+  clearTimeout(retry);
+  retry = setTimeout(refresh, 3000);
+}
+
 async function refresh() {
+  if (screen === 'gate' || screen === 'stopped') return;
   if (loading) { again = true; return; }
   loading = true;
   try {
@@ -189,18 +205,19 @@ async function refresh() {
       for (const id of drafts.keys()) {
         if (!data || contact(id)?.code !== contact(id, next)?.code) drafts.delete(id);
       }
+      const initial = !data;
       announce(data, next);
       data = next;
       offline = false;
       render();
+      if (initial) listen();
     } while (again);
   } catch (error) {
-    if (!(error instanceof Gone) && screen !== 'stopped') {
+    if (!(error instanceof Gone) && screen !== 'stopped' && screen !== 'gate') {
       offline = true;
       if (data) render();
-      else app.replaceChildren(h('p', { class: 'center' }, t('app.offline')));
-      clearTimeout(retry);
-      retry = setTimeout(refresh, 3000);
+      else app.replaceChildren(h('p', { class: 'center', role: 'alert' }, t('app.offline')));
+      retryLater();
     }
   } finally {
     loading = false;
@@ -216,14 +233,17 @@ function announce(before, after) {
 }
 
 function listen() {
-  events?.close();
+  if (!data || events) return;
   events = new EventSource(`${base}events`);
   events.addEventListener('change', refresh);
   events.addEventListener('open', refresh);
   events.addEventListener('error', () => {
     refresh();
     // A refused stream is not retried by the browser.
-    if (events.readyState === EventSource.CLOSED && screen === 'main') setTimeout(listen, 5000);
+    if (events?.readyState === EventSource.CLOSED) {
+      events = null;
+      setTimeout(listen, 5000);
+    }
   });
 }
 
@@ -233,7 +253,7 @@ async function login(ticket) {
       { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticket }) });
     if (!response.ok) throw new Error();
     base = (await response.json()).base;
-    localStorage.setItem('base', base);
+    try { localStorage.setItem('base', base); } catch { /* This tab can still use the page. */ }
     return true;
   } catch {
     return false;
@@ -243,17 +263,19 @@ async function login(ticket) {
 async function start() {
   let refused = false;
   const hash = location.hash.slice(1);
-  if (hash && !hash.startsWith('/')) {
-    // The ticket leaves the address bar before anything else happens.
-    history.replaceState(null, '', '#/chats');
-    refused = !await login(hash);
+  const ticket = hash && !hash.startsWith('/');
+  if (ticket) history.replaceState(null, '', '#/chats');
+  if (!strings) {
+    strings = await (await fetch('/strings.json')).json();
+    chooseLanguage();
+    try { base = localStorage.getItem('base'); } catch { /* A fresh ticket is needed. */ }
   }
+  if (ticket) refused = !await login(hash);
   if (!base) { gate(refused); return; }
   data = null;
   screen = '';
   await refresh();
   if (data) {
-    listen();
     if (refused) say(t('gate.stillOpen'));
   } else if (refused && screen === 'gate') gate(true);
 }
@@ -268,19 +290,21 @@ function show(name, node) {
 
 function notice(name, title, ...lines) {
   events?.close();
+  events = data = null;
+  clearTimeout(retry);
+  clearTimeout(announcement);
+  document.querySelectorAll('dialog, .toast').forEach(node => node.remove());
+  live.textContent = '';
   document.title = 'DropNet';
   show(name, h('main', { class: 'center' }, h('div', { class: 'card' },
-    h('h1', null, t(title)), lines.map(line => h('p', null, t(line))))));
+    heading(t(title)), lines.map(line => h('p', null, t(line))))));
+  app.querySelector('h1').focus();
 }
 
 // `used`: the address did not work, so somebody else may have used it first.
 function gate(used) {
-  data = null;
   drafts.clear();
   flash = null;
-  clearTimeout(retry);
-  document.querySelectorAll('dialog, .toast').forEach(node => node.remove());
-  live.textContent = '';
   if (used) notice('gate', 'gate.title', 'gate.used', 'gate.usedWho');
   else notice('gate', 'gate.title', 'gate.text', 'gate.how');
 }
@@ -291,7 +315,11 @@ function intro() {
     h('p', null, t('intro.what')),
     h('p', null, t('intro.not')),
     h('p', null, t(data.identity ? 'intro.part' : 'intro.partCarrier')),
-    h('button', { class: 'primary', onclick: () => { remember('dropnet_intro', '1'); screen = ''; render(); } }, t('intro.ok')))));
+    h('button', { class: 'primary', onclick: () => {
+      remember('dropnet_intro', '1');
+      render();
+      app.querySelector('#main h1')?.focus();
+    } }, t('intro.ok')))));
 }
 
 function frame() {
@@ -301,7 +329,7 @@ function frame() {
   show('main', h('div', { class: 'shell' },
     skip,
     h('nav', { 'aria-label': t('app.sections') }, (data.identity ? ['chats', 'contacts', 'network'] : ['network']).map(link)),
-    h('div', { class: 'body' }, h('div', { id: 'banners' }), h('main', { id: 'main', tabindex: '-1' }))));
+    h('div', { class: 'body' }, h('div', { id: 'banners', role: 'status' }), h('main', { id: 'main', tabindex: '-1' }))));
   app.firstChild.dataset.identity = data.identity ? '1' : '';
 }
 
@@ -389,11 +417,12 @@ function chatsView() {
       class: 'row', href: `#/chat/${chat.contact}`, 'data-focus': 'open',
       'aria-current': open?.id === chat.contact ? 'true' : null,
     },
-    avatar(c), h('span', { class: 'name' }, c.name),
+    avatar(c), h('span', { class: 'name', dir: 'auto' }, c.name),
     c.state === 'key_changed' ? h('strong', { class: 'preview warning' }, t('contact.key_changed'))
-      : h('span', { class: 'preview' }, chat.last.mine ? t('chats.you', { text: body }) : body),
+      : h('span', { class: 'preview', dir: 'auto' }, chat.last.mine ? t('chats.you', { text: body }) : body),
     h('span', { class: 'when' }, time(chat.last.time)),
-    chat.unread > 0 && h('span', { class: 'badge' }, String(chat.unread), h('span', { class: 'sr' }, ` ${t('nav.unread', { n: chat.unread })}`))));
+    chat.unread > 0 && h('span', { class: 'badge' }, h('span', { 'aria-hidden': 'true' }, String(chat.unread)),
+      h('span', { class: 'sr' }, t('nav.unread', { n: chat.unread })))));
   }
 
   function update(where) {
@@ -403,10 +432,11 @@ function chatsView() {
     if ((open?.id ?? null) !== id || !panel.firstChild) {
       open = id === null ? null : conversation(id);
       panel.replaceChildren(...(open ? open.nodes : [h('p', { class: 'center muted' }, t('chats.pick'))]));
-      if (open) requestAnimationFrame(() => open.focus());
+      if (open) requestAnimationFrame(open.focus);
     }
     const chats = data.chats.filter(chat => contact(chat.contact));
-    sync(rows, chats, chat => chat.contact, chat => [chat, contact(chat.contact), id === chat.contact], row);
+    const today = new Date().toDateString();
+    sync(rows, chats, chat => chat.contact, chat => [chat, contact(chat.contact), id === chat.contact, today], row);
     empty.hidden = chats.length > 0;
     const verified = data.contacts.filter(c => c.state === 'verified');
     sync(empty, chats.length ? [] : [verified.length], () => 'empty', () => verified.map(c => [c.id, c.name]), () =>
@@ -431,7 +461,7 @@ function conversation(id) {
   let stale = false;
   let first = true;
   let refused = '';     // what the program did not take as read: not asked again as it is
-  const name = heading('', {});
+  const name = heading('', { dir: 'auto' });
   const status = h('span', { class: 'tag' });
   const head = h('header', { class: 'chathead' },
     h('a', { class: 'button quiet back', href: '#/chats', 'aria-label': t('app.back') }, '←'),
@@ -444,19 +474,21 @@ function conversation(id) {
   const none = h('p', { class: 'muted', hidden: true }, t('chat.none'));
   const unreadOlder = h('p', { class: 'note', hidden: true }, t('chat.unreadOlder'));
   const list = h('ol', { class: 'messages', 'aria-label': t('chat.messages') });
-  const scroll = h('div', { class: 'scroll', tabindex: '0' }, unreadOlder, older, none, list,
+  const failed = h('p', { role: 'alert', hidden: true }, t('app.failed'));
+  const scroll = h('div', { class: 'scroll', tabindex: '0', role: 'region', 'aria-label': t('chat.messages') },
+    failed, unreadOlder, older, none, list,
     h('details', { class: 'legend' }, h('summary', null, t('chat.legendTitle')), h('p', null, t('chat.legend'))));
   const composer = h('div', { class: 'composer' });
 
   const input = h('textarea', {
-    id: 'text', rows: '2', value: drafts.get(id) || '', placeholder: t('chat.placeholder'),
+    id: 'text', rows: '2', dir: 'auto', value: drafts.get(id) || '', placeholder: t('chat.placeholder'),
     oninput: () => { drafts.set(id, input.value); count(); },
     onkeydown: event => {
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); form.requestSubmit(); }
     },
   });
   const days = h('select', { id: 'days' }, [1, 3, 7].map(n => h('option', { value: String(n), selected: n === 3 }, t(`chat.days.${n}`))));
-  const left = h('p', { class: 'small muted note', hidden: true });
+  const left = h('p', { class: 'small muted note', id: 'space', role: 'status', hidden: true });
   const sendButton = h('button', { class: 'primary', type: 'submit' }, t('chat.send'));
   const inputLabel = h('label', { for: 'text', class: 'sr' });
   const form = h('form', {
@@ -465,7 +497,7 @@ function conversation(id) {
       const sent = input.value;
       if (sendButton.disabled) return;
       sendButton.disabled = true;
-      const answer = await act('send', { contact: id, key: shownCode, text: sent, days: Number(days.value) });
+      const answer = await act('send', { contact: id, key: shownCode, text: trimmed(), days: Number(days.value) });
       sendButton.disabled = false;
       if (answer) {
         say(t(`send.${answer.result}`), answer.result !== 'saved');
@@ -479,12 +511,22 @@ function conversation(id) {
   }, inputLabel, input, left,
   h('div', { class: 'actions' }, h('label', { for: 'days' }, t('chat.days'), days), sendButton),
   h('p', { class: 'small muted sr', id: 'hint' }, t('chat.hint')));
-  input.setAttribute('aria-describedby', 'hint');
+  input.setAttribute('aria-describedby', 'hint space');
+
+  // Match str.strip() in the node, including line separators and excluding the byte order mark.
+  function trimmed() {
+    const value = input.value;
+    const space = /[\p{White_Space}\u001c-\u001f]/u;
+    let start = 0, end = value.length;
+    while (start < end && space.test(value[start])) start++;
+    while (start < end && space.test(value[end - 1])) end--;
+    return value.slice(start, end);
+  }
 
   function count() {
-    const over = new TextEncoder().encode(input.value).length - data.maxText;
+    const over = new TextEncoder().encode(trimmed()).length - data.maxText;
     left.hidden = over < -100;
-    if (!left.hidden) text(left, over > 0 ? t('chat.over', { n: over }) : t('chat.left', { n: -over }));
+    text(left, left.hidden ? '' : over > 0 ? t('chat.over', { n: over }) : t('chat.left', { n: -over }));
   }
 
   function item(message) {
@@ -516,13 +558,15 @@ function conversation(id) {
 
   function draw() {
     const atEnd = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 40;
-    sync(list, shown, message => message.id, message => [message, actionsFor === message.id], item);
+    const today = new Date().toDateString();
+    sync(list, shown, message => message.id, message => [message, actionsFor === message.id, today], item);
     older.hidden = shown.length < limit || limit >= data.maxMessages;
     none.hidden = shown.length > 0;
     if (first || atEnd) scroll.scrollTop = scroll.scrollHeight;
   }
 
   async function load() {
+    if (!list.isConnected) return;
     if (reading) { stale = true; return; }
     reading = true;
     try {
@@ -531,11 +575,18 @@ function conversation(id) {
         const answer = await api(`chat/${id}/${limit}`);
         if (!data || !contact(id) || !list.isConnected) return;
         shown = answer.messages;
+        failed.hidden = true;
         draw();
         first = false;
       } while (stale);
     } catch {
-      // The next change reads again; a lost connection already shows a banner.
+      if (!list.isConnected) return;
+      shown = [];
+      list.replaceChildren();
+      older.hidden = unreadOlder.hidden = none.hidden = true;
+      failed.hidden = false;
+      retryLater();
+      return;
     } finally {
       reading = false;
     }
@@ -550,9 +601,11 @@ function conversation(id) {
     unreadOlder.hidden = !further;
     if (!unread || further || !shown.length || document.visibilityState !== 'visible' || location.hash !== `#/chat/${id}`) return;
     const asked = { contact: id, shown: limit, last: shown[shown.length - 1].id };
+    asked.highest = Math.max(...shown.map(message => message.id));
     if (JSON.stringify(asked) === refused) return;
+    refused = JSON.stringify(asked);
     const answer = await act('read', asked);
-    refused = answer && !answer.ok ? JSON.stringify(asked) : '';
+    if (answer?.ok) refused = '';
   }
 
   let mode = null;
@@ -603,9 +656,9 @@ async function copy(value) {
 // `no`: other words for leaving it, when the question is not about something that cannot be undone.
 function confirm(title, body, yes, run, values, no) {
   const close = () => dialog.close();
-  const dialog = h('dialog', { 'aria-labelledby': 'ask', onclose: () => dialog.remove() },
+  const dialog = h('dialog', { 'aria-labelledby': 'ask', 'aria-describedby': 'ask-text', onclose: () => dialog.remove() },
     h('h2', { id: 'ask' }, t(title, values)),
-    h('p', null, t(body, values)),
+    h('p', { id: 'ask-text' }, t(body, values)),
     h('div', { class: 'actions' },
       h('button', { autofocus: true, onclick: close }, t(no || 'app.cancel')),
       h('button', { class: no ? 'primary' : 'danger', 'data-confirm': true, onclick: () => { close(); run(); } }, t(yes))));
@@ -910,8 +963,4 @@ window.addEventListener('hashchange', () => {
 });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && screen === 'main') refresh(); });
 
-fetch('/strings.json').then(response => response.json()).then(loaded => {
-  strings = loaded;
-  chooseLanguage();
-  start();
-});
+start();

@@ -170,6 +170,8 @@ class Splitter:
         self._counter = 0
 
     def split(self, frame, value_size):
+        if not 1 <= len(frame) <= MAX_FRAME_BYTES or not 2 <= value_size <= MAX_VALUE_BYTES:
+            raise ValueError('frame or value size')
         room = value_size - 1
         values = []
         for at in range(0, len(frame), room):
@@ -193,6 +195,8 @@ class Joiner:
         self._counter = (self._counter + 1) % 128
         self._frame += value[1:]
         if not value[0] & 0x80:
+            if len(self._frame) == MAX_FRAME_BYTES:
+                raise ValueError('no room for another value')
             return None
         frame, self._frame = bytes(self._frame), bytearray()
         return frame

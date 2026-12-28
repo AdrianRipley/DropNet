@@ -413,6 +413,8 @@ class ReportTest(Case):
 class WithoutLibrariesTest(unittest.IsolatedAsyncioTestCase):
     async def test_the_rest_works_and_the_state_says_it(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.dict(sys.modules, NOT_THERE):
+            # Discovery may have loaded the Bluetooth backend before its libraries were hidden.
+            sys.modules.pop('dropnet_node.links.bluez', None)
             program = app.Program(Path(folder), app.Options(loopback=True))
             task = asyncio.create_task(program.run())
             try:

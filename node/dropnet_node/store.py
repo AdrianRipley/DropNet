@@ -105,7 +105,7 @@ def message(row):
 
 
 class Store:
-    def __init__(self, path, limits, identity, create):
+    def __init__(self, path, limits, identity, create, legacy_sender):
         self.limits = limits
         self.on_displaced = None
         self._inventory = None
@@ -147,11 +147,11 @@ class Store:
             elif version == 1:
                 with db:
                     db.executescript(_UPGRADE + _INDEXES)
-                    self._upgrade_delivered()
+                    self._upgrade_delivered(legacy_sender)
             if not create:
-                # Older databases may still have unpublished receipts for removed contacts.
+                # Older databases may still have unpublished receipts after disabling or removing a contact.
                 with db:
-                    db.execute('DELETE FROM due WHERE NOT EXISTS (SELECT 1 FROM delivered d '
+                    db.execute('DELETE FROM due WHERE (SELECT receipts FROM meta)=0 OR NOT EXISTS (SELECT 1 FROM delivered d '
                                'JOIN contact c ON c.sender=d.sender WHERE d.id=due.id)')
             db.execute('CREATE INDEX IF NOT EXISTS receipt_choice ON receipt(had,expires)')
             if not create:
@@ -161,18 +161,34 @@ class Store:
             db.close()
             raise
 
-    def _upgrade_delivered(self):
+    def _upgrade_delivered(self, legacy_sender):
         # If either the conversation or the carried copy has gone, retain the
         # old id until expiry. There was no private copy of the commitment.
         rows = self.db.execute(
-            'SELECT d.id,c.sender,e.raw,r.raw,q.raw FROM delivered d JOIN message m ON m.eid=d.id '
+            'SELECT d.id,c.sender,c.key,e.raw,r.raw,q.raw FROM delivered d JOIN message m ON m.eid=d.id '
             'JOIN contact c ON c.id=m.contact LEFT JOIN envelope e ON e.id=d.id '
             'LEFT JOIN receipt r ON r.id=d.id LEFT JOIN due q ON q.id=d.id')
-        for key, sender, raw, receipt, due in rows:
-            if raw or receipt or due:
-                commit = Envelope(raw).commit if raw else commit_of((receipt or due)[37:])
+        for key, sender, contact_key, raw, receipt, due in rows:
+            for kind, data in ((Envelope, raw), (Receipt, receipt), (Receipt, due)):
+                if data is None:
+                    continue
+                try:
+                    item = kind(data)
+                except ValueError:
+                    continue
+                if item.id != key:
+                    continue
+                # The contact number can survive a key change. Only the signed envelope
+                # can confirm the sender. A receipt alone may help with replay, never publication.
+                if kind is Envelope:
+                    if legacy_sender(item, public(contact_key)) != sender:
+                        break
+                elif due is not None:
+                    self.db.execute('DELETE FROM due WHERE id=?', (key,))
+                commit = item.commit if kind is Envelope else commit_of(data[37:])
                 self.db.execute('UPDATE OR IGNORE delivered SET sender=?,commitment=? WHERE id=?',
                                 (sender, commit, key))
+                break
 
     def checkpoint(self):
         self.db.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone()
@@ -385,6 +401,13 @@ class Store:
         if envelope is None:
             return False
         self.db.execute("UPDATE message SET state='cancelled',secret=NULL WHERE id=?", (mid,))
-        if self.learn(envelope.receipt(row['secret']), released=True) != STORED:
+        secret = row['secret']
+        receipt = envelope.receipt(secret) if isinstance(secret, bytes) and len(secret) == 16 else None
+        if receipt is None or receipt.id != envelope.id:
+            # Stop the local copy. A damaged secret cannot withdraw remote copies.
+            self.db.execute('DELETE FROM envelope WHERE id=? AND via IS NULL', (envelope.id,))
+            self.db.execute('UPDATE meta SET damaged=damaged+1')
+            self._inventory = None
+        elif self.learn(receipt, released=True) != STORED:
             raise ValueError('cannot store cancellation')
         return True

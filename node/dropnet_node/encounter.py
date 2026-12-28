@@ -83,6 +83,7 @@ class Encounter:
         self._waiting = Hello  # the only kind of frame that may arrive; None from the transfer on
         self._started = self._active = self._completed = None
         self._receipts_in = self._refusals = 0
+        self._queued = deque()
         self._unanswered = set()
         self._receipts, self._offers = deque(), deque()
         self._done_sent = self._done_received = False
@@ -119,7 +120,11 @@ class Encounter:
         if not self.outbox:
             self._list(now)
         self._active = now
-        return self.outbox.popleft()
+        frame = self.outbox.popleft()
+        if frame[0] == 6:
+            # Queued DATA occupies the window, but cannot be acknowledged until handed to the link.
+            self._unanswered.add(self._queued.popleft())
+        return frame
 
     @property
     def ready(self):
@@ -147,6 +152,7 @@ class Encounter:
         self.release_comparison()
         self.closed = reason
         self.outbox.clear()
+        self._queued.clear()
 
     # Comparing inventories
 
@@ -286,12 +292,12 @@ class Encounter:
             self._receipts.clear()
             for at in range(0, len(held), RECEIPTS_PER_FRAME):
                 self._send(Receipts(tuple(held[at:at + RECEIPTS_PER_FRAME])))
-        while self._offers and len(self._unanswered) < WINDOW:
+        while self._offers and len(self._queued) + len(self._unanswered) < WINDOW:
             envelope = self.node.envelope(self._offers.popleft())
             if envelope is not None:
-                self._unanswered.add(envelope.id)
+                self._queued.append(envelope.id)
                 self._send(Data(envelope))
-        if not self._done_sent and not self._offers and not self._unanswered:
+        if not self._done_sent and not self._offers and not self._queued and not self._unanswered:
             self._send(Done())
             self._done_sent = True
         if self._done_sent and self._done_received and self._completed is None:

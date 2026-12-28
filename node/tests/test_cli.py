@@ -115,7 +115,7 @@ class Case(unittest.IsolatedAsyncioTestCase):
         self.assertRegex(out, r'(\w{4} ){12}\w{4}')
         self.assertIn(f'Bob · {cli.text("contact.verified")}\n', await ok('status'))
         await ok('send', 'bob', 'hello', 'there', '--days', '1')
-        self.assertIn('Your messages on their way: 1', await ok('status'))
+        self.assertIn('Your messages on their way: 1 (including those waiting)', await ok('status'))
         self.assertIn('hello there', await ok('messages', 'Bob'))
         self.assertIn('Bob', await ok('messages'))
         self.assertIn('no contact', await no(1, 'messages', 'Eve'))
@@ -124,7 +124,7 @@ class Case(unittest.IsolatedAsyncioTestCase):
         self.assertIn('test report', await ok('status', '--report'))
 
         file = self.root / 'stick.dropnet'
-        self.assertIn('1 items', await ok('export', file))
+        self.assertIn('1 item written to', await ok('export', file))
         self.assertTrue(file.read_bytes().startswith(FILE_MAGIC))
         before = file.read_bytes()
         self.assertIn('exists', await no(1, 'export', file))
@@ -149,6 +149,59 @@ class Case(unittest.IsolatedAsyncioTestCase):
 
 
 class CommandsTest(Case):
+    async def test_no_truncated_or_oversized_sends(self):
+        self.ok('add', 'Peer', self.code(self.friend), typed=['yes'])
+
+        def check():
+            for value in ('x' * 9000, 'x' + ' ' * 65535 + 'y'):
+                self.assertIn('too long', self.no(1, 'send', 'Peer', piped=value))
+            self.assertFalse(self.database('SELECT id FROM message'))
+
+        await self.off_and_on(check)
+
+    @unittest.skipUnless(os.name == 'posix', 'Unix permissions')
+    async def test_private_export_even_with_a_shared_default_mode(self):
+        path = self.root / 'é 💬.dropnet'
+
+        def check():
+            mode = os.umask(0o022)
+            try:
+                self.ok('export', path)
+                self.assertEqual(0o600, path.stat().st_mode & 0o777)
+            finally:
+                os.umask(mode)
+                path.unlink(missing_ok=True)
+
+        await self.off_and_on(check)
+
+    async def test_invalid_export_is_not_reported_or_left_as_complete(self):
+        for content in (b'', FILE_MAGIC + b'\0', FILE_MAGIC + b'\0\3ab'):
+            path = self.root / f'part-{len(content)}.dropnet'
+            with self.subTest(content=content), mock.patch.object(cli.Off, 'export', lambda _, out: out.write(content)):
+                self.assertIn('cannot be read', self.no(1, 'export', path))
+                self.assertFalse(path.exists())
+
+    async def test_bad_reply_has_a_clear_error(self):
+        async with self.on() as program:
+            path = self.root / 'file.dropnet'
+            path.write_bytes(FILE_MAGIC)
+
+            async def junk(writer, *args):
+                await program.page._answer(writer, 200, b'?', 'application/json')
+
+            async def bad_import(session, headers, reader, writer):
+                await reader.readexactly(int(headers['content-length']))
+                await junk(writer)
+
+            with mock.patch.object(program.page, '_import', bad_import):
+                self.assertIn('did not answer', await asyncio.to_thread(self.no, 1, 'import', path))
+            for length in (None, 'bad', '-1'):
+                with self.subTest(length=length), mock.patch.object(cli.http.client.HTTPResponse, 'getheader',
+                                                                   return_value=length):
+                    self.assertIn('did not answer', await asyncio.to_thread(self.no, 1, 'status'))
+            with mock.patch.object(program.page, '_json', junk):
+                self.assertIn('did not answer', await asyncio.to_thread(self.no, 1, 'status'))
+
     async def off_and_on(self, check):
         """`check` with the program off and then with the program on, in a thread as another process would be."""
         with self.subTest('off'):
@@ -273,6 +326,20 @@ class CommandsTest(Case):
         self.assertEqual(unread(), 2)  # the new one has not been shown
         self.assertEqual(shown()[-2:], [61, 62])
 
+        receive([64], 1)
+        node = cli.reach(self.mine)
+        real = node.messages
+
+        def late(*words):
+            found = real(*words)
+            receive([63], 1)
+            return found
+
+        node.messages = late
+        with mock.patch.object(cli, 'reach', return_value=node):
+            self.assertNotIn(63, shown())
+        self.assertEqual(unread(), 2)  # a late opening kept the same last message
+
     async def test_a_file_in_several_times(self):
         file = self.root / 'large.dropnet'
         numbers = random.Random(5)
@@ -290,7 +357,7 @@ class CommandsTest(Case):
             self.assertNotIn('left out', out)
             file.write_bytes(write_file([fake_envelope(numbers, numbers.randbytes(16), now - 50)]))
             out = self.ok('import', file)
-            self.assertIn('1 items were left out: they have expired', out)
+            self.assertIn('1 item was left out because it has expired', out)
             self.assertNotIn('again to go on', out)
         with mock.patch.object(app, 'PHONE', limits):
             await self.off_and_on(check)
@@ -534,6 +601,38 @@ class CommandsTest(Case):
 
 
 class SmallThingsTest(Case):
+    def test_bad_text_encoding_does_not_send_or_echo_a_message(self):
+        self.ok('add', 'Peer', self.code(self.friend), typed=['yes'])
+        for error in ('private\udcff', 'private\ud800'):
+            reason = self.no(1, 'send', 'Peer', piped=error)
+            self.assertIn('UTF-8', reason)
+            self.assertNotIn('private', reason)
+
+    def test_usage_does_not_repeat_user_input(self):
+        for args in (['send', 'Peer', '--private', 'private words'], ['send', 'Peer', '--days', 'private words'],
+                     ['add', '--private\n\x1b', 'private code'], ['private']):
+            status, out, err = dropnet(*args)
+            self.assertEqual((2, ''), (status, out))
+            self.assertNotIn('private', err)
+            self.assertNotIn('\x1b', err)
+            self.assertEqual(1, err.count('\n'))
+        self.assertIn('--days', dropnet('send', 'Peer', '--days', 'private')[2])
+        self.assertIn('unknown argument', dropnet('status', '--private')[2])
+        self.assertIn('1024', dropnet('run', '--port', '1')[2])
+
+    def test_paths_do_not_control_the_terminal(self):
+        err = self.no(1, 'import', self.root / 'line\n\x1b[2J\u202e')
+        self.assertNotRegex(err.rstrip('\n'), r'[\x00-\x1f\u202e]')
+
+    def test_run_returns_signal_handlers_to_the_caller(self):
+        old = {getattr(signal, name): signal.getsignal(getattr(signal, name))
+               for name in ('SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK') if hasattr(signal, name)}
+        for number, handler in old.items():
+            self.addCleanup(signal.signal, number, handler)
+        with mock.patch.object(app.Program, '_run', return_value=True):
+            self.ok('run', '--no-bluetooth', '--no-network')
+        self.assertEqual(old, {number: signal.getsignal(number) for number in old})
+
     def test_library_warnings_do_not_reach_an_existing_log_handler(self):
         capture = io.StringIO()
         logger = logging.getLogger('bleak')
@@ -603,6 +702,22 @@ class SmallThingsTest(Case):
 
 
 class TextsTest(unittest.TestCase):
+    def test_one_and_several(self):
+        cli.load_texts('en')
+        for key, one, several in (
+                ('messages.missing', '1 older message is', '2 older messages are'),
+                ('export.done', '1 item written', '2 items written'),
+                ('import.done', '1 new item,', '2 new items,'),
+                ('import.more', '1 item was', '2 items were'),
+                ('import.stuck', '1 item was', '2 items were')):
+            with self.subTest(key=key):
+                for count, phrase in ((1, one), (2, several)):
+                    self.assertIn(phrase, cli.text(key, n=count, stored=count, refused=count, known=0, file='f'))
+        cli.load_texts('it')
+        self.assertIn('1 elemento ', cli.text('export.done', n=1, file='f'))
+        for count in (1, 2):
+            self.assertNotIn('1 già presenti', cli.text('import.done', stored=count, known=1))
+
     def test_all_languages_say_the_same_things(self):
         texts = json.loads((cli.HERE / 'cli_strings.json').read_text('utf-8'))
         page = json.loads((cli.HERE / 'web/static/strings.json').read_text('utf-8'))
@@ -643,6 +758,30 @@ class TextsTest(unittest.TestCase):
 
 
 class FolderTest(unittest.TestCase):
+    @unittest.skipUnless(os.name == 'posix', 'Unix permissions')
+    def test_existing_folder_is_private_for_every_command(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root) / 'data'
+            app.Program(folder, BARE).close()
+            folder.chmod(0o755)
+            for command in ('status', 'open', 'erase'):
+                with self.subTest(command=command), mock.patch.object(cli.os, 'getuid', return_value=os.getuid() + 1):
+                    status, _, _ = dropnet(command, '--folder', folder)
+                    self.assertEqual(3, status)
+            self.assertEqual(0, dropnet('status', '--folder', folder)[0])
+            self.assertEqual(0o700, folder.stat().st_mode & 0o777)
+
+    @unittest.skipUnless(os.name == 'posix', 'Unix symlinks')
+    def test_never_chmod_a_folder_alias(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder, alias = Path(root) / 'data', Path(root) / 'alias'
+            folder.mkdir()
+            folder.chmod(0o755)
+            alias.symlink_to(folder)
+            with self.assertRaises(cli.Stop):
+                cli.prepare(alias)
+            self.assertEqual(folder.stat().st_mode & 0o777, 0o755)
+
     def test_place_for_each_system(self):
         home = Path.home()
         data = str(Path(home.anchor) / 'data')  # absolute on the system that runs the test

@@ -79,6 +79,7 @@ class Markup(unittest.TestCase):
         self.assertIn('answer.limited', SCRIPT)
         self.assertEqual(1, SCRIPT.count("act('read'"))
         self.assertIn('const asked = { contact: id, shown: limit, last: shown[shown.length - 1].id };', SCRIPT)
+        self.assertIn('asked.highest = Math.max(...shown.map(message => message.id))', SCRIPT)
         self.assertIn('if (!unread || further ||', SCRIPT)
         self.assertIn('unreadOlder.hidden = !further', SCRIPT)
 
@@ -99,6 +100,15 @@ class Markup(unittest.TestCase):
 
 
 class Words(unittest.TestCase):
+    def test_all_outgoing_states_are_explained(self):
+        for lang, words in STRINGS.items():
+            with self.subTest(lang=lang):
+                for state in ('waiting', 'travelling', 'delivered', 'expired', 'cancelled'):
+                    self.assertIn(words['state.' + state].split(' · ')[0], words['chat.legend'])
+                self.assertIn('dropnet open', words['app.offline'])
+        self.assertNotIn('never', STRINGS['en']['net.receiptsText'])
+        self.assertNotIn('messages stay on hold', STRINGS['en']['detail.changedText'])
+
     def test_all_languages_say_the_same_things(self):
         self.assertEqual(set(STRINGS), {'en', 'it', 'fr', 'es', 'de', 'pt'})
         for lang, words in STRINGS.items():

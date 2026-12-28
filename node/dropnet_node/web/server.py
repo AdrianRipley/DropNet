@@ -112,7 +112,7 @@ class Session:
         self.terminal = terminal
         self.used = now
         self.streams = {}
-        """Its event streams, which end with it: writer and what wakes it."""
+        """Event streams and file transfers to close when the session ends."""
 
 
 class Page:
@@ -137,6 +137,7 @@ class Page:
         self._clock = time.monotonic
         self._busy = False
         self._erasing = False
+        self._switching = False
 
     async def start(self, port):
         self._server = await asyncio.start_server(self._accept, ADDRESS, port, limit=MAX_HEAD_BYTES)
@@ -336,6 +337,8 @@ class Page:
             raise Refused(405)
         origin, site = headers.get('origin'), headers.get('sec-fetch-site')
         if method == 'GET':
+            if headers.get('content-length', '0') != '0':
+                raise Refused(400)
             if target in self._files:
                 body, kind = self._files[target]
                 await self._answer(writer, 200, body, kind)
@@ -355,6 +358,8 @@ class Page:
                 return
         name, session = self._authorised(target, headers)
         self._quiet.pop(writer, None)
+        if self._erasing:  # the old sessions must never read the replacement node
+            raise Refused(429)
         if method == 'GET':
             await self._get(name, session, reader, writer)
         elif (name == 'import') != (kind in _BYTES):
@@ -407,25 +412,31 @@ class Page:
 
     async def _get(self, name, session, reader, writer):
         self._watch()
-        chat = _CHAT.fullmatch(name)
-        if name == 'state':
-            await self._json(writer, views.state(self.host))
-        elif chat:
-            await self._json(writer, views.messages(self.host, int(chat[1]), int(chat[2])))
-        elif name == 'events':
-            await self._events(session, reader, writer)
-        elif name == 'report':
-            await self._answer(writer, 200, self.host.report().encode('utf-8'), 'text/plain; charset=utf-8')
-        elif name == 'code.svg' and self.host.node.me and (svg := views.qr_svg(self.host.node.me.code())):
-            await self._answer(writer, 200, svg, 'image/svg+xml')
-        elif name == 'export.dropnet':
+        if name == 'events':
+            return await self._events(session, reader, writer)
+        if name == 'export.dropnet':
             session.streams[writer] = asyncio.Event()
             try:
-                await self._export(writer)
+                return await self._export(writer)
             finally:
                 session.streams.pop(writer, None)
-        else:
-            raise Refused(404)
+        try:
+            if name == 'state':
+                reply = self._json(writer, views.state(self.host))
+            elif chat := _CHAT.fullmatch(name):
+                reply = self._json(writer, views.messages(self.host, int(chat[1]), int(chat[2])))
+            elif name == 'report':
+                reply = self._answer(writer, 200, self.host.report().encode('utf-8'), 'text/plain; charset=utf-8')
+            elif name == 'code.svg' and self.host.node.me and (svg := views.qr_svg(self.host.node.me.code())):
+                reply = self._answer(writer, 200, svg, 'image/svg+xml')
+            else:
+                raise Refused(404)
+        except Refused:
+            raise
+        except Exception as exc:
+            log.error('read failed: %s', type(exc).__name__)
+            raise Refused(500) from None
+        await reply
 
     def _file(self):
         """A file without a name that only this program can read, in the folder of the data: files of
@@ -444,11 +455,11 @@ class Page:
             try:
                 try:
                     self.host.node.export(file)
+                    size = file.tell()
+                    file.seek(0)
                 except Exception as exc:
                     log.error('command failed: %s', type(exc).__name__)
                     raise Refused(500) from None
-                size = file.tell()
-                file.seek(0)
                 self._begin_answer(writer, 200, 'application/octet-stream', size,
                                    [('Content-Disposition', 'attachment; filename="messages.dropnet"')])
                 while chunk := file.read(CHUNK_BYTES):
@@ -467,15 +478,19 @@ class Page:
         result = Imported(0, 0, 0, False)
         with self._file() as file:
             try:
-                async with asyncio.timeout(FILE_SECONDS):
-                    while left:
-                        data = await reader.read(min(left, CHUNK_BYTES))
-                        self._check(session)
-                        if not data:
-                            raise ConnectionError
-                        file.write(data)
-                        left -= len(data)
-                file.seek(0)
+                session.streams[writer] = asyncio.Event()
+                try:
+                    async with asyncio.timeout(FILE_SECONDS):
+                        while left:
+                            data = await reader.read(min(left, CHUNK_BYTES))
+                            if not data:
+                                raise ConnectionError
+                            self._check(session)
+                            file.write(data)
+                            left -= len(data)
+                    file.seek(0)
+                finally:
+                    session.streams.pop(writer, None)
                 self._check(session)
                 self._watch()
                 try:
@@ -501,13 +516,20 @@ class Page:
         if name not in views.NAMES:
             raise Refused(404)
         if name == 'import':
-            await self._import(session, headers, reader, writer)
+            try:
+                await self._import(session, headers, reader, writer)
+            except (ConnectionError, TimeoutError):
+                raise
+            except OSError:  # the temporary file can fail even on close
+                raise Refused(500) from None
             return
         node = self.host.node
         body = await self._body(headers, reader, MAX_BODY_BYTES, BODY_SECONDS)
         # A lock or erase can run while the bytes are arriving.
         self._check(session)
         if self._erasing or node is not self.host.node or (name == 'erase' and self._busy):
+            raise Refused(429)
+        if self._switching and name in ('running', 'erase'):
             raise Refused(429)
         self._watch()
         if name == 'quit':
@@ -531,14 +553,19 @@ class Page:
             return
         if name == 'erase':
             self._erasing = True
+        if name == 'running':
+            self._switching = True
         try:
             answer = await views.command(self.host, name, body)
         except views.Invalid:
             raise Refused(400) from None
         except Exception as exc:
             log.error('command failed: %s', type(exc).__name__)
+            self.changed()  # a failed save can still change the running program
             raise Refused(500) from None
         finally:
+            if name == 'running':
+                self._switching = False
             if name == 'erase':
                 self._erasing = False
                 if node is not self.host.node:

@@ -28,8 +28,8 @@ from urllib.parse import urlsplit
 
 from . import CARRIER_FILE, app
 from .api import same_name
-from .envelope import PublicIdentity
-from .frames import FILE_MAGIC
+from .envelope import MAX_TEXT_BYTES, PublicIdentity
+from .frames import FILE_MAGIC, MAX_FRAME_BYTES
 from .keys import locked
 from .links.network import parse_peer
 from .web import views
@@ -72,6 +72,12 @@ def load_texts(lang):
 
 
 def text(key, **fields):
+    count = 'stored' if key == 'import.done' else 'refused' if key.startswith('import.') else 'n'
+    if fields.get(count) == 1 and key + '.one' in _texts:
+        key += '.one'
+    for field in ('file', 'folder'):
+        if field in fields:
+            fields[field] = safe(str(fields[field]))
     return _texts[key].format(**fields)
 
 
@@ -123,16 +129,21 @@ def started(folder):
     return (folder / 'node.db').exists()
 
 
-def prepare(folder):
+def prepare(folder, *, create=True):
     """Creates the folder, or makes sure that it is of this user and holds nothing else."""
     try:
-        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if create:
+            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if os.name == 'posix' and folder.is_symlink():
+            raise Stop('bad.folder_make', EXIT_FOLDER, folder=folder)
         if not (folder / 'node.lock').exists() and any(folder.iterdir()):
             raise Stop('bad.folder', EXIT_FOLDER, folder=folder)
         if os.name == 'posix':
-            if folder.stat().st_uid != os.getuid():
+            info = folder.stat()
+            if info.st_uid != os.getuid():
                 raise Stop('bad.folder_other', EXIT_FOLDER, folder=folder)
-            folder.chmod(0o700)
+            if info.st_mode & 0o777 != 0o700:
+                folder.chmod(0o700)
     except (PermissionError, FileExistsError, NotADirectoryError):
         raise Stop('bad.folder_make', EXIT_FOLDER, folder=folder) from None
     except OSError:
@@ -227,13 +238,26 @@ class On:
 
     def _login(self):
         self._base, self._cookie = '/api/', ''
-        self._base = json.loads(self._ask('POST', 'login', {'secret': self._secret}))['base']
+        self._base = self._ask('POST', 'login', {'secret': self._secret}).get('base')
+        if not isinstance(self._base, str) or not re.fullmatch(r'/s/[A-Za-z0-9_-]{22}/', self._base):
+            raise Stop('bad.answer')
 
     def close(self):
         pass
 
-    def _ask(self, method, name, body=None):
-        return b''.join(self._answer(method, name, None if body is None else json.dumps(body)))
+    def _ask(self, method, name, body=None, **options):
+        if body is not None and name != 'import':
+            body = json.dumps(body)
+        raw = b''.join(self._answer(method, name, body, **options))
+        try:
+            if name == 'report':
+                return raw.decode()
+            answer = json.loads(raw)
+            if isinstance(answer, dict):
+                return answer
+        except (ValueError, RecursionError):
+            pass
+        raise Stop('bad.answer')
 
     def _answer(self, method, name, body=None, kind='application/json', timeout=120, length=None):
         """The answer in pieces, to the last one or not at all."""
@@ -269,7 +293,10 @@ class On:
             if answer.status != 200:
                 raise Stop('bad.answer')
             self._cookie = (answer.getheader('Set-Cookie') or self._cookie).partition(';')[0]
-            left = int(answer.getheader('Content-Length'))
+            size = answer.getheader('Content-Length')
+            if not re.fullmatch(r'[0-9]{1,10}', size or ''):
+                raise Stop('bad.answer')
+            left = int(size)
             while left:
                 data = answer.read(min(left, 65536))
                 if not data:
@@ -286,16 +313,16 @@ class On:
         return self.command('ticket', seconds=seconds)['url']
 
     def state(self):
-        return json.loads(self._ask('GET', 'state'))
+        return self._ask('GET', 'state')
 
     def messages(self, contact, limit):
-        return json.loads(self._ask('GET', f'chat/{contact}/{limit}'))['messages']
+        return self._ask('GET', f'chat/{contact}/{limit}')['messages']
 
     def command(self, name, /, **body):
-        return json.loads(self._ask('POST', name, body))
+        return self._ask('POST', name, body)
 
     def report(self):
-        return self._ask('GET', 'report').decode()
+        return self._ask('GET', 'report')
 
     def export(self, out):
         for data in self._answer('GET', 'export.dropnet'):
@@ -326,8 +353,7 @@ class On:
                 yield chunk
 
         # A small computer can need minutes to read a large file.
-        return json.loads(b''.join(self._answer('POST', 'import', pieces(length), 'application/octet-stream',
-                                               1800, length=length)))
+        return self._ask('POST', 'import', pieces(length), kind='application/octet-stream', timeout=1800, length=length)
 
 
 def reach_running(folder):
@@ -349,6 +375,7 @@ def reach_running(folder):
 def reach(folder):
     if not started(folder):
         raise Stop('bad.not_started')
+    prepare(folder, create=False)
     try:
         return Off(folder)
     except app.FolderInUse:
@@ -562,7 +589,12 @@ def add(args):
 def send(args):
     words = ' '.join(args.text)
     if not words:
-        words = ask('send.ask') if sys.stdin.isatty() else sys.stdin.read(65536)
+        words = ask('send.ask') if sys.stdin.isatty() else sys.stdin.read(65537)
+        if len(words) > 65536:  # never send a prefix when the pipe still has data
+            raise Stop('send.too_long')
+    words = words.strip()
+    if len(words.encode()) > MAX_TEXT_BYTES:
+        raise Stop('send.too_long')
     node = reach(chosen_folder(args))
     try:
         contact = contact_named(with_identity(node), args.name)
@@ -623,18 +655,22 @@ def messages(args):
         elif unread:
             sys.stdout.flush()  # an error here means that nobody has read them
             # The node refuses if something has arrived in the meantime.
-            node.command('read', contact=contact['id'], shown=shown, last=found[-1]['id'])
+            node.command('read', contact=contact['id'], shown=shown, last=found[-1]['id'],
+                         highest=max(m['id'] for m in found))
     finally:
         node.close()
 
 
-def count_items(path):
+def count_items(file):
     n = 0
-    with path.open('rb') as file:
-        file.seek(len(FILE_MAGIC))
-        while len(head := file.read(2)) == 2:
-            file.seek(int.from_bytes(head, 'big'), os.SEEK_CUR)
-            n += 1
+    file.seek(0)
+    if file.read(len(FILE_MAGIC)) != FILE_MAGIC:
+        raise OSError('incomplete export')
+    while head := file.read(2):
+        size = int.from_bytes(head, 'big')
+        if len(head) != 2 or not 1 <= size <= MAX_FRAME_BYTES or len(file.read(size)) != size:
+            raise OSError('incomplete export')
+        n += 1
     return n
 
 
@@ -642,14 +678,14 @@ def export(args):
     path = Path(args.file).expanduser()
     node = reach(chosen_folder(args))
     try:
-        with path.open('xb') as out:
-            try:
+        out = open(path, 'x+b', opener=lambda name, flags: os.open(name, flags, 0o600))
+        try:
+            with out:
                 node.export(out)
-            except BaseException:
-                out.close()
-                path.unlink()
-                raise
-        n = count_items(path)
+                n = count_items(out)
+        except BaseException:
+            path.unlink(missing_ok=True)
+            raise
     except FileExistsError:
         raise Stop('bad.file_exists', file=path) from None
     except OSError:
@@ -824,6 +860,7 @@ def erase(args):
     folder = chosen_folder(args)
     if not (folder / 'node.lock').exists():
         raise Stop('bad.not_started')
+    prepare(folder, create=False)
     say('erase.warn', folder=folder)
     confirmed(args, lambda: ask('erase.ask') == text('erase.word'))
     try:
@@ -849,14 +886,19 @@ class _Parser(argparse.ArgumentParser):
         self.add_argument('-h', '--help', action='help', help=text('help.help'))
 
     def error(self, message):
-        # The sentences of argparse are only in English.
-        for pattern, key in ((r'the following arguments are required: (.*)', 'missing'),
-                             (r'unrecognized arguments: (.*)', 'unknown'),
-                             (r'argument \S+: (?:invalid choice|invalid \w+ value): (\'.*?\'|\S+).*', 'value')):
-            if match := re.fullmatch(pattern, message, re.DOTALL):
-                message = f'{text("usage." + key)}: {match[1]}'
-                break
-        raise Stop('bad.usage', 2, detail=message.removeprefix('argument '))
+        # argparse can quote message text, names and codes. Only repeat known option names.
+        if message.startswith('the following arguments are required: '):
+            detail = f'{text("usage.missing")}: {message.partition(": ")[2]}'
+        elif message.startswith('unrecognized arguments:'):
+            detail = text('usage.unknown')
+        else:
+            detail = text('usage.value')
+            option = message.removeprefix('argument ').partition(':')[0]
+            if option in self._option_string_actions:
+                if option in ('--peer', '--port') and message.endswith(text('bad.' + option[2:])):
+                    detail = text('bad.' + option[2:])
+                detail = f'{option}: {detail}'
+        raise Stop('bad.usage', 2, detail=detail)
 
 
 def _peer(value):
@@ -929,10 +971,10 @@ def _closing_on_signals():
 
     def end(number, frame):
         raise _Ended(number)
-    names = [name for name in ('SIGTERM', 'SIGHUP') if hasattr(signal, name)]
+    names = [name for name in ('SIGTERM', 'SIGHUP', 'SIGINT', 'SIGBREAK') if hasattr(signal, name)]
     before = {number: signal.getsignal(number) for number in (getattr(signal, name) for name in names)}
     for number, handler in before.items():
-        if handler is signal.SIG_DFL:  # not when started with nohup
+        if number in (signal.SIGTERM, getattr(signal, 'SIGHUP', None)) and handler is signal.SIG_DFL:
             signal.signal(number, end)
     try:
         yield
@@ -981,6 +1023,9 @@ def main(argv=None):
     except Stop as stop:
         print(text(stop.key, **stop.fields), file=sys.stderr)
         return stop.status
+    except UnicodeError:
+        print(text('bad.encoding'), file=sys.stderr)
+        return 1
     except KeyboardInterrupt:
         print(file=sys.stderr)
         return 130

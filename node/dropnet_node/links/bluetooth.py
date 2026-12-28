@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """One asyncio loop, one outgoing BLE connection, up to 16 connections in all."""
 import asyncio
+import logging
 import secrets
 import sys
 import time
 from collections import OrderedDict
-from contextlib import suppress
+from contextlib import asynccontextmanager, suppress
 
 from ..api import LinkKind, Outcome
 from .framing import CLOSE, RX, SERVICE, TX, Framing
@@ -36,6 +37,34 @@ class _ScanRefused(Exception):
     """The system would not start a scan. Leave any registered service and advert alone."""
 
 
+@asynccontextmanager
+async def _setup_timeout():
+    # A late loop can run both timers together. Two cancellations before
+    # Connect resumes interrupt only one await. Queue the second cancellation
+    # for the next turn so it can interrupt Bleak's pending Disconnect.
+    async with asyncio.timeout(None) as cleanup, asyncio.timeout(SETUP_SECONDS) as setup:
+        end = setup.when() + CLEANUP_SECONDS
+        timer = asyncio.get_running_loop().call_at(end, cleanup.reschedule, end)
+        try:
+            yield
+        finally:
+            timer.cancel()
+
+
+# Filters on a parent logger do not see propagated records. Cover the sources in
+# the pinned backends, even if a backend installs its own handler on import.
+_LIBRARY_LOGS = (
+    'bleak', 'bleak.backends', 'bleak.backends.service', 'bleak.backends._utils',
+    'bleak.backends.bluezdbus.client', 'bleak.backends.bluezdbus.manager', 'bleak.backends.bluezdbus.scanner',
+    'bleak.backends.bluezdbus.version', 'bleak.backends.bluezdbus.advertisement_monitor',
+    'bleak.backends.winrt.client', 'bleak.backends.winrt.scanner',
+    'bleak.backends.corebluetooth.client', 'bleak.backends.corebluetooth.scanner',
+    'bleak.backends.corebluetooth.CentralManagerDelegate', 'bleak.backends.corebluetooth.PeripheralDelegate',
+    'dbus_fast', 'dbus_fast.message_bus', 'dbus_fast.aio.message_bus', 'dbus_fast.aio.message_reader',
+    'dbus_fast.send_reply', 'dbus_fast.proxy_object',
+)
+
+
 class _Meeting:
     def __init__(self, link, address, initiator):
         self.link, self.address, self.initiator = link, address, initiator
@@ -57,6 +86,11 @@ class _Meeting:
             return False
         self.session.start()
         return True
+
+    def negotiated(self, mtu):
+        if self.mtu < mtu <= 517:
+            self.codec.set_mtu(mtu)
+            self.mtu = mtu
 
     def receive(self, value):
         if self.session is None:
@@ -231,17 +265,29 @@ class BluetoothLink:
             self._recent.clear()
 
     async def _supervise(self):
+        # A separate filter per running link also handles overlapping start/stop.
+        def private(record):
+            return False
+
+        for name in _LIBRARY_LOGS:
+            logging.getLogger(name).addFilter(private)
+        try:
+            await self._run()
+        finally:
+            for name in _LIBRARY_LOGS:
+                logging.getLogger(name).removeFilter(private)
+
+    async def _run(self):
         power = self.power_on
         while True:
             try:
-                import bleak
                 if sys.platform == 'linux':
                     from .bluez import BlueZ
                     radio = BlueZ(self, power)
                     try:
                         await radio.start()
                         if radio.state in ('on', 'scan_only'):
-                            await self._monitor(bleak, radio)
+                            await self._monitor(radio)
                         else:
                             self._state(radio.state)
                     finally:
@@ -249,7 +295,7 @@ class BluetoothLink:
                             power = False
                         await radio.stop()
                 elif sys.platform in ('darwin', 'win32'):
-                    await self._scan(bleak, None)
+                    await self._scan(None, None)
                 else:
                     self._state('unsupported')
                     return
@@ -257,8 +303,8 @@ class BluetoothLink:
                 self._state(_status(error))
             await asyncio.sleep(2)
 
-    async def _monitor(self, bleak, radio):
-        scanner = asyncio.create_task(self._scan(bleak, radio))
+    async def _monitor(self, radio):
+        scanner = asyncio.create_task(self._scan(None, radio))
         change = asyncio.create_task(radio.changed.wait())
         try:
             done, _ = await asyncio.wait([scanner, change], return_when=asyncio.FIRST_COMPLETED)
@@ -300,7 +346,10 @@ class BluetoothLink:
                 # interval inside this window for a neighbour we have tried less recently.
                 timer = loop.call_later(.5, found.set_result, None)
 
-        options = {'bluez': {'adapter': radio.adapter}} if radio else {}
+        options = {}
+        if radio:
+            from .bluez import Discovery
+            options.update(backend=Discovery, radio=radio)
         scanner = bleak.BleakScanner(seen, service_uuids=[SERVICE], **options)
         try:
             if radio:
@@ -309,9 +358,7 @@ class BluetoothLink:
                 async with asyncio.timeout(10):
                     await scanner.start()
             except Exception as error:
-                refused = isinstance(error, TimeoutError) or (
-                    getattr(error, 'dbus_error', '') and _status(error) == 'unavailable')
-                if refused and radio:
+                if radio and (isinstance(error, (TimeoutError, PermissionError)) or getattr(error, 'dbus_error', '')):
                     raise _ScanRefused from error
                 raise
             self._state(radio.state if radio else 'scan_only')
@@ -327,19 +374,35 @@ class BluetoothLink:
             if timer:
                 timer.cancel()
             found.cancel()
-            with suppress(Exception):
+            try:
                 async with asyncio.timeout(5):
                     await scanner.stop()
+            except Exception:
+                if radio:
+                    self._emit('scan stop refused, released discovery session')
 
     async def _scan(self, bleak, radio):
         boosted = refused = 0
         while True:
+            if radio and radio.no_calls:
+                if radio.state == 'on':
+                    self._state('on')
+                    self._emit(f'incoming only, {radio.no_calls}')
+                    await radio.changed.wait()
+                else:
+                    self._state('unsupported')
+                    self._emit(radio.no_calls)
+                    await asyncio.sleep(30)
+                return
+            if bleak is None:
+                import bleak
             try:
                 device = await self._window(bleak, radio, 4 if time.monotonic() < boosted else 1)
-            except _ScanRefused:
-                # Seen with BlueZ: an adapter that answers InProgress to every scan until it is switched off and
-                # on again. Taking everything down each time would also stop us answering the calls of others.
-                self._state('unavailable')
+            except _ScanRefused as refusal:
+                self._state(_status(refusal.__cause__))
+                if refused == 3:
+                    status = 'still answering' if radio.state == 'on' else 'no advertising'
+                    self._emit(f'scan refused 4 times, {status}, retrying with a new discovery session')
                 if radio.retry_due() and not self._active:
                     return
                 await asyncio.sleep(SCAN_RETRY[min(refused, len(SCAN_RETRY) - 1)])
@@ -352,6 +415,8 @@ class BluetoothLink:
                     # Give simultaneous advertisers different chances to become the central.
                     await asyncio.sleep(secrets.randbelow(1000) / 1000)
                 await self._central(bleak, device, radio)
+                if radio and radio.no_calls:
+                    continue
             if radio and radio.retry_due() and not self._active:
                 return
             await asyncio.sleep(4 if time.monotonic() < boosted else 9)
@@ -375,8 +440,7 @@ class BluetoothLink:
 
         try:
             client = bleak.BleakClient(device, gone, services=[SERVICE], timeout=SETUP_SECONDS, pair=False)
-            # Cancelling Connect can itself wait for a D-Bus Disconnect reply in Bleak.
-            async with asyncio.timeout(SETUP_SECONDS + CLEANUP_SECONDS), asyncio.timeout(SETUP_SECONDS):
+            async with _setup_timeout():
                 try:
                     await client.connect()
                 except TimeoutError:
@@ -395,19 +459,31 @@ class BluetoothLink:
                 if rx is None or tx is None or 'write' not in rx.properties or 'notify' not in tx.properties:
                     return
                 await client.start_notify(tx, lambda _, value: meeting.receive(bytes(value)))
+
+            def mtu():
                 # The OS negotiates MTU. Bleak's BlueZ mtu_size otherwise defaults to 23.
-                mtu = rx.max_write_without_response_size + 3
-                if sys.platform != 'linux':
-                    mtu = min(mtu, client.mtu_size)
+                size = rx.max_write_without_response_size + 3
+                return size if sys.platform == 'linux' else min(size, client.mtu_size)
+
+            # Bleak's CoreBluetooth backend queues commands without checking readiness.
+            commands = sys.platform != 'darwin' and 'write-without-response' in rx.properties
 
             async def write(value):
-                await client.write_gatt_char(rx, value, response=True)
+                final = bool(value[0] & 0x80)
+                await client.write_gatt_char(rx, value, response=final or not commands)
+                if final and meeting.mtu < 515:
+                    meeting.negotiated(mtu())
 
-            if meeting.open(mtu):
+            if meeting.open(mtu()):
                 await meeting.run(write)
         except Exception as error:
             if _status(error) == 'denied':
                 self._state('denied')
+            elif radio and isinstance(error, getattr(bleak, 'BleakError', ())):
+                # Reuse the version check Bleak already made on connect.
+                from bleak.backends.bluezdbus.version import BlueZFeatures
+                if not BlueZFeatures.supported_version:
+                    radio.no_calls = 'outgoing connections need BlueZ 5.55 or later'
         finally:
             try:
                 if client is not None and client.is_connected:

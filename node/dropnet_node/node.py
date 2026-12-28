@@ -114,7 +114,8 @@ class Node:
                 sync_folder(folder)
             self._keys = None if carrier else Keys(keys, create)
             self.me = self._keys.identity.public if self._keys else None
-            self._store = store.Store(path, limits, self.me.fingerprint if self.me else None, create)
+            self._store = store.Store(path, limits, self.me.fingerprint if self.me else None, create,
+                                      self._legacy_sender)
             self._store.on_displaced = self._displaced if self.me else None
             self._db = self._store.db
             stack.callback(self._db.close)
@@ -125,6 +126,13 @@ class Node:
             self._disable_pending = False
             self.maintain()
             self._stack = stack.pop_all()
+
+    def _legacy_sender(self, env, key):
+        if self.me:
+            try:
+                return open_envelope(env, self.me, self._keys.private(), lambda _: key).sender
+            except Rejected:
+                return None
 
     def close(self):
         for session in list(self._links):
@@ -646,7 +654,6 @@ class Session:
         self.outcome = None
         self.queue = []
         self.remaining = 0
-        self.sent = set()
         self.hour = node._now() // HOUR
         limits = encounter.Limits()
         if link == LinkKind.NETWORK:
@@ -666,19 +673,13 @@ class Session:
         return self.node._elapsed() / 1000
 
     def start(self):
-        self.engine.start(self._time())
+        if self.outcome is None:
+            self.engine.start(self._time())
 
     def received(self, frame):
         if self.outcome is not None or self.closed:
             return
         try:
-            if frame and frame[0] == 7:
-                key = bytes(frame[1:17])
-                if key not in self.sent:
-                    self.engine.closed = 'error: ACK'
-                    self.engine.outbox.clear()
-                    return
-                self.sent.discard(key)
             if frame and frame[0] == 8:
                 self._receive_receipts(frame)
             else:
@@ -689,9 +690,12 @@ class Session:
             self.engine.outbox.clear()
 
     def tick(self):
-        self.engine.tick(self._time())
+        if self.outcome is None:
+            self.engine.tick(self._time())
 
     def poll(self):
+        if self.outcome is not None:
+            return None
         try:
             return self._poll()
         except _STORAGE_ERRORS as exc:
@@ -708,7 +712,6 @@ class Session:
                 if self.envelope(key) is None:
                     self.engine.withdraw(key, self._time())
                     continue
-                self.sent.add(key)
             elif frame[0] == 8:
                 live = tuple(r for r in frames.decode(frame).receipts if self.receipt(r.id) is not None)
                 if not live:
@@ -805,7 +808,7 @@ class Session:
         try:
             with self.store.transaction():
                 self.db.execute("UPDATE message SET state='travelling',taken=taken+1 "
-                                "WHERE eid=? AND secret IS NOT NULL", (key,))
+                                "WHERE eid=? AND secret IS NOT NULL AND expires>?", (key, self.node._now() // HOUR))
                 self.store.count('envelopes_taken')
         except _STORAGE_ERRORS as exc:
             _check_write_error(exc)

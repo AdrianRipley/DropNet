@@ -124,14 +124,17 @@ def _verify(node, body):
 def _read(node, body):
     """Only what was shown counts as read: `shown` newest messages, of which the last one is `last`.
     The answer is no if something arrived meanwhile, or if unread messages are further back than that.
-    Without the two fields the caller says that it showed every unread message."""
+    A late opening gets a new id even when it sorts before the last message.
+    Without the fields the caller says that it showed every unread message."""
     contact = _field(body, 'contact', int)
-    if 'shown' in body or 'last' in body:
+    if 'shown' in body or 'last' in body or 'highest' in body:
         shown, last = _field(body, 'shown', int), _field(body, 'last', int)
         shown = min(shown, MAX_MESSAGES)
         messages = node.messages(contact, shown)
         unread = sum(chat.unread for chat in node.chats() if chat.contact.id == contact)
         if not messages or messages[-1].id != last or (sum(map(_unread, messages)) < unread and len(messages) >= shown):
+            return {'ok': False}
+        if 'highest' in body and max(m.id for m in messages) != _field(body, 'highest', int):
             return {'ok': False}
     node.mark_read(contact)
     return {'ok': True}

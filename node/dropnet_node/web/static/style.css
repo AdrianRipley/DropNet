@@ -93,7 +93,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .list header { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: space-between; align-items: center; padding: .75rem; border-bottom: 1px solid var(--line); }
 .list header h1 { margin: 0; }
 .list .empty { padding: 1.5rem 1rem; }
-.conversation { flex: 2; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.conversation { flex: 2; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
 .chats:not(.open) .conversation { display: none; }
 .chats.open .list { display: none; }
 .chathead { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding: .5rem .75rem; background: var(--surface); border-bottom: 1px solid var(--line); }
@@ -104,7 +104,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .messages { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .6rem; }
 .messages li { max-width: min(85%, 34rem); align-self: flex-start; }
 .messages li.mine { align-self: flex-end; text-align: right; }
-.bubble { display: inline-block; text-align: left; padding: .5rem .8rem; border-radius: 1rem; border: 1px solid var(--line); background: var(--surface); white-space: pre-wrap; margin: 0; }
+.bubble { display: inline-block; text-align: start; unicode-bidi: plaintext; padding: .5rem .8rem; border-radius: 1rem; border: 1px solid var(--line); background: var(--surface); white-space: pre-wrap; margin: 0; }
 .mine .bubble { background: var(--mine); }
 .bubble.unsupported { font-style: italic; color: var(--muted); }
 .meta { display: flex; flex-wrap: wrap; gap: 0 .4rem; align-items: center; font-size: .8rem; color: var(--muted); }
@@ -116,9 +116,9 @@ summary { cursor: pointer; min-height: 2rem; }
 .composer { padding: .6rem .75rem; border-top: 1px solid var(--line); background: var(--surface); }
 .composer form { margin: 0; }
 .composer textarea { resize: vertical; min-height: 2.75rem; max-height: 9rem; display: block; }
-.composer .actions { margin-top: .5rem; justify-content: space-between; flex-wrap: nowrap; }
-.composer select { width: auto; }
-.composer label { font-weight: 400; margin: 0; display: flex; gap: .4rem; align-items: center; }
+.composer .actions { margin-top: .5rem; justify-content: space-between; }
+.composer select { width: auto; max-width: 100%; }
+.composer label { font-weight: 400; margin: 0; display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
 .composer .note { margin: 0 0 .5rem; }
 
 /* Contacts */
@@ -154,6 +154,5 @@ dialog::backdrop { background: rgb(0 0 0 / .55); }
 }
 /* Short windows: let the whole conversation scroll rather than squeezing the messages away. */
 @media (max-height: 28rem) {
-  .conversation { overflow-y: auto; }
   .scroll { flex: none; overflow: visible; }
 }

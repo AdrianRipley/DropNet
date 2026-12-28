@@ -37,6 +37,26 @@ def meet(a, b, seed=0, limits=Limits(), hours=(HOUR, HOUR)):
 
 
 class EncounterTest(unittest.TestCase):
+    def test_ack_cannot_claim_queued_data_before_poll(self):
+        from dropnet_node.frames import Ack, STORED
+        a = carrying(5)
+        i = Encounter(a, True, HOUR, nonce=bytes(8))
+        r = Encounter(MemoryNode(), False, HOUR, nonce=bytes([1]) * 8)
+        i.start(0)
+        r.start(0)
+        for _ in range(20):
+            if i.outbox and i.outbox[0][0] == 6:
+                key = decode(i.outbox[0]).envelope.id
+                i.receive(Ack(key, STORED).encode(), 0)
+                self.assertEqual('error: ACK', i.closed)
+                self.assertEqual([], a.taken_ids)
+                return
+            if i.ready:
+                r.receive(i.poll(0), 0)
+            if r.ready:
+                i.receive(r.poll(0), 0)
+        self.fail('no queued DATA')
+
     def test_transfer_releases_comparison_storage(self):
         i, r, _ = meet(carrying(20), carrying(30, 1))
         for engine in (i, r):
