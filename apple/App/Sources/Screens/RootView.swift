@@ -124,14 +124,17 @@ private struct WideLayout: View {
                 Section {
                     Label("Contacts", systemImage: "person.2").tag(Spot.contacts)
                         .rainFont(.label).frame(minHeight: 44)
+                        .modifier(SidebarRow(selected: selection.wrappedValue == .contacts))
                         .accessibilityIdentifier("contacts")
                     Label("Network", systemImage: "point.3.connected.trianglepath.dotted").tag(Spot.network)
                         .rainFont(.label).frame(minHeight: 44)
+                        .modifier(SidebarRow(selected: selection.wrappedValue == .network))
                         .accessibilityIdentifier("network")
                 }
                 Section {
                     ForEach(chats) { chat in
                         ChatRow(chat: chat, sidebar: true, selected: selection.wrappedValue == .chat(chat.id))
+                            .modifier(SidebarRow(selected: selection.wrappedValue == .chat(chat.id)))
                             .tag(Spot.chat(chat.id))
                     }
                     if chats.isEmpty { Text("No conversations yet").rainFont(.detail).foregroundStyle(RainDetail()) }
@@ -186,5 +189,20 @@ private struct WideLayout: View {
             case nil: break
             }
         }
+    }
+}
+
+/// The Mac draws the chosen row by itself and changes its ink; on iPad it would be grey.
+private struct SidebarRow: ViewModifier {
+    let selected: Bool
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        content
+            .foregroundStyle(Color(selected ? "RainOnSecondary" : "RainText"))
+            .listRowBackground(RoundedRectangle(cornerRadius: 20).fill(selected ? Color("RainSecondary") : Color.clear))
+        #else
+        if selected { content } else { content.foregroundStyle(Color("RainText")) }
+        #endif
     }
 }

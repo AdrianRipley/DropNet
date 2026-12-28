@@ -12,8 +12,16 @@ struct ContactsView: View {
                 NavigationLink { MyCodeView() } label: {
                     Label("My code", image: "RainQr").rainFont(.name)
                         .foregroundStyle(Color("RainOnSecondary")).frame(minHeight: 56)
+                        #if os(macOS)
+                        .padding(.horizontal, 12)
+                        #endif
                 }
+                #if os(macOS)
+                .listRowBackground(RoundedRectangle(cornerRadius: 20).fill(Color("RainSecondary")).padding(.horizontal, 10))
+                .listRowSeparator(.hidden)
+                #else
                 .listRowBackground(Color("RainSecondary"))
+                #endif
                 .disabled(node.me == nil)
                 .accessibilityIdentifier("myCode")
             } footer: {

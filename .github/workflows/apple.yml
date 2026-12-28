@@ -114,15 +114,24 @@ jobs:
     continue-on-error: ${{ matrix.name == 'mac' }}
     needs: core
     runs-on: macos-26-intel
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: iphone
+          # In two halves: an Intel Mac needs more than an hour for all of them.
+          - name: iphone-1
             destination: platform=iOS Simulator,name=iPhone 17
-          - name: ipad
+            tests: testChangedCode testFirstStart testEnglish testDark testItalian
+          - name: iphone-2
+            destination: platform=iOS Simulator,name=iPhone 17
+            tests: testLargeText testFrench testSpanish testGerman testPortuguese
+          - name: ipad-1
             destination: platform=iOS Simulator,name=iPad (A16)
+            tests: testChangedCode testFirstStart testEnglish testDark testItalian
+          - name: ipad-2
+            destination: platform=iOS Simulator,name=iPad (A16)
+            tests: testLargeText testFrench testSpanish testGerman testPortuguese
           - name: mac
             destination: platform=macOS
     steps:
@@ -133,8 +142,12 @@ jobs:
       - name: Open every screen with invented content
         env:
           DESTINATION: ${{ matrix.destination }}
+          TESTS: ${{ matrix.tests }}
+        timeout-minutes: 75 # a limit of the step keeps the pictures, that of the job does not
         run: |
-          xcodebuild test -project DropNet.xcodeproj -scheme DropNet -destination "$DESTINATION" \
+          only=()
+          for test in $TESTS; do only+=("-only-testing:DropNetUITests/ScreensTest/$test"); done
+          xcodebuild test -project DropNet.xcodeproj -scheme DropNet -destination "$DESTINATION" ${only[@]+"${only[@]}"} \
             -derivedDataPath output/build -resultBundlePath output/screens.xcresult -quiet
       - name: Say why a test failed
         if: failure()

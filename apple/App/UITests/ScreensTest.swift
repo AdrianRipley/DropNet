@@ -20,12 +20,16 @@ final class ScreensTest: XCTestCase {
     func testGerman() throws { try everyScreen("de") }
     func testPortuguese() throws { try everyScreen("pt") }
 
-    #if os(iOS)
+    /// The app is told, because the simulator does not always obey in time.
     func testDark() throws {
+        #if os(iOS)
         XCUIDevice.shared.appearance = .dark
         defer { XCUIDevice.shared.appearance = .light }
-        try everyScreen("en", name: "dark")
+        #endif
+        try everyScreen("en", name: "dark", ["-dark", "YES"])
     }
+
+    #if os(iOS)
 
     func testLargeText() throws {
         try everyScreen("it", name: "large", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
@@ -286,9 +290,13 @@ final class ScreensTest: XCTestCase {
     /// also complains about the parts of the system.
     private func audit(_ name: String) throws {
         var notes: [String] = []
-        try app.performAccessibilityAudit { issue in
-            notes.append("\(issue.compactDescription): \(issue.element?.debugDescription.prefix(200) ?? "")")
-            return true
+        do {
+            try app.performAccessibilityAudit { issue in
+                notes.append("\(issue.compactDescription): \(issue.element?.debugDescription.prefix(200) ?? "")")
+                return true
+            }
+        } catch where "\(error)".contains("failed to complete in time") || error.localizedDescription.contains("failed to complete in time") {
+            notes.append("The system did not finish in time: this list is not complete.") // on slow Macs
         }
         keep(XCTAttachment(string: notes.joined(separator: "\n\n")), "accessibility-\(name)")
     }

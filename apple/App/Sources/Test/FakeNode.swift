@@ -5,9 +5,11 @@ import DropNetLinks
 import Foundation
 
 /// Invented contacts and messages for the tests of the screens, only in debug builds:
-/// `-invented-node` shows them, `-first-start` also shows the first screen.
+/// `-invented-node` shows them, `-first-start` also shows the first screen, `-dark` takes the dark colours.
 extension Participation {
     static var isInvented: Bool { ProcessInfo.processInfo.arguments.contains("-invented-node") }
+
+    static var isDark: Bool { isInvented && ProcessInfo.processInfo.arguments.contains("-dark") }
 
     static func invented(_ engine: Engine) -> Participation? {
         guard isInvented else { return nil }

@@ -20,6 +20,9 @@ extension View {
         rainFont(.body)
             .foregroundStyle(Color("RainText"), RainDetail())
             .background(Color("RainCanvas").ignoresSafeArea())
+            #if os(macOS)
+            .toolbarBackground(Color("RainCanvas"), for: .windowToolbar)
+            #endif
     }
 
     func rainList() -> some View {
@@ -29,9 +32,7 @@ extension View {
     func rainRow() -> some View {
         self
             .listRowBackground(Color("RainSheet"))
-            #if os(iOS)
             .listRowSeparatorTint(Color("RainDivider"))
-            #endif
     }
 
     func rainField() -> some View { modifier(RainField()) }
@@ -44,6 +45,7 @@ private struct RainField: ViewModifier {
     func body(content: Content) -> some View {
         content
             .textFieldStyle(.plain)
+            .labelsHidden() // the forms of the Mac would write the example twice
             .focused($focused)
             .rainFont(.body)
             .foregroundStyle(Color("RainText"))
@@ -91,14 +93,15 @@ struct RainAction: ButtonStyle {
 
 struct Avatar: View {
     let name: String
+    var small = false
 
     var body: some View {
         Text(verbatim: String(name.prefix(1)).localizedUppercase)
-            .rainFont(.initial)
+            .rainFont(small ? .preview : .initial)
             .lineLimit(1).minimumScaleFactor(0.3)
-            .frame(width: 36, height: 36)
+            .frame(width: small ? 22 : 36, height: small ? 22 : 36)
             .foregroundStyle(Color("RainOnAvatar"))
-            .frame(width: 44, height: 44)
+            .frame(width: small ? 28 : 44, height: small ? 28 : 44)
             .background(Color("RainAvatar"), in: Circle())
             .accessibilityHidden(true)
     }

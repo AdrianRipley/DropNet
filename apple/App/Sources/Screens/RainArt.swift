@@ -56,11 +56,11 @@ struct RainArt: View {
                             warm = power > 0.052 && index >= firstApricot
                         }
                     }
-                    let reach = max(0, 1 - near / 170)
+                    let reach = max(0, 1 - near / 90)
                     let halo = 0.19 * reach * reach
                     let side = fade(min(x, 1080 - x) / 200)
                     let diameter = pitch * (halo + power * 0.755) * edge * side
-                    guard diameter > 0.1 else { continue }
+                    guard diameter > 1 else { continue } // smaller ones become stray points on some screens
                     let dot = CGRect(x: x - diameter / 2, y: y - diameter / 2, width: diameter, height: diameter)
                     if warm { apricot.addEllipse(in: dot) } else { field.addEllipse(in: dot) }
                 }
