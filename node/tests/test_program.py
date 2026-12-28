@@ -97,6 +97,8 @@ class ProgramTest(unittest.TestCase):
             node.add_contact(name, other.me.code(), True)
         for node in nodes:
             node.close()
+        for folder in folders:
+            app.write_private(folder, app.SETTINGS, {'running': True, 'chosen': True})
 
     def ended_well(self, program, number=signal.SIGTERM):
         status, printed = program.stop(number)
@@ -159,7 +161,7 @@ class ProgramTest(unittest.TestCase):
         program = Running(self, self.root / 'only')
         second = Running(self, self.root / 'only')
         self.assertEqual(second.process.wait(20), 3)
-        self.assertIn('Local network: ', self.dropnet('status', self.root / 'only'))
+        self.assertIn('Local network: Off', self.dropnet('status', self.root / 'only'))
         self.ended_well(program)
 
 

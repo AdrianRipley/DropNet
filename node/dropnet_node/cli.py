@@ -388,7 +388,15 @@ def options_of(args, folder):
     saved = app.read_private(folder, app.SETTINGS) if started(folder) else {}
     if args.carrier and saved.get('carrier') is False:
         raise Stop('bad.carrier', EXIT_FOLDER)
-    return app.Options(carrier=args.carrier or saved.get('carrier') is True, always_on=args.always_on,
+    # Also recognise existing user services whose unit predates this version.
+    service = args.command == 'service' or (sys.platform == 'linux' and args.folder is not None
+                                             and not getattr(sys, 'frozen', False)
+                                             and os.environ.get('SYSTEMD_EXEC_PID') == str(os.getpid()))
+    carrier = args.carrier or saved.get('carrier') is True
+    if args.scan_every_4s and not carrier:
+        raise Stop('bad.scan')
+    return app.Options(carrier=carrier, always_on=args.always_on, scan_every_4s=args.scan_every_4s,
+                       start=args.carrier or service,
                        page=not args.no_page, bluetooth=not args.no_bluetooth, network=not args.no_network,
                        port=args.port, peers=tuple(args.peer), loopback=args.loopback)
 
@@ -436,6 +444,8 @@ def run(args):
             say('run.carrier')
         if not program.running:
             say('run.paused')
+        elif program.clock_waiting:
+            say('banner.clockWaiting')
         if program.page and sys.stdout.isatty():
             say('run.page', url=program.page.ticket(FOR_PERSON), minutes=FOR_PERSON // 60)
             if has_screen():
@@ -490,6 +500,8 @@ def status(args):
         say('status.' + key, **overview)
     if overview['held_back']:
         say('status.held', **overview)
+    if state.get('clockWaiting'):
+        say('banner.clockWaiting')
     if overview['clock_suspect']:
         say('status.clock')
     if state['contacts']:
@@ -566,10 +578,12 @@ def add(args):
             print(text('add.' + answer['result']))
             return 1
         contact = next(c for c in node.state()['contacts'] if c['id'] == answer['contact'])
-        if contact['state'] == 'verified' or answer['result'] == 'key_changed':
-            print(text('add.' + answer['result']))
         if contact['state'] == 'verified':
+            print(text('add.' + answer['result']))
             return 0
+        if contact['state'] == 'key_changed':
+            say('add.key_changed')
+            say('cancel.how')
         name = safe(contact['name'])
         say('add.shown', name=name)
         print(contact['number'])
@@ -586,6 +600,21 @@ def add(args):
         node.close()
 
 
+def cancel_pending(args):
+    node = reach(chosen_folder(args))
+    try:
+        contact = contact_named(with_identity(node), args.name)
+        if contact['state'] != 'key_changed':
+            raise Stop('cancel.changed')
+        say('detail.stopText')
+        answer = node.command('cancelall', contact=contact['id'], key=contact['code'])
+        if not answer['ok']:
+            raise Stop('cancel.changed')
+        say('detail.stopped', n=answer['n'])
+    finally:
+        node.close()
+
+
 def send(args):
     words = ' '.join(args.text)
     if not words:
@@ -597,11 +626,22 @@ def send(args):
         raise Stop('send.too_long')
     node = reach(chosen_folder(args))
     try:
-        contact = contact_named(with_identity(node), args.name)
-        result = node.command('send', contact=contact['id'], key=contact['code'], text=words, days=args.days)['result']
+        state = with_identity(node)
+        people = [contact_named(state, name) for name in [args.name, *args.also]]
+        targets = [{'contact': c['id'], 'key': c['code']} for c in people]
+        if args.also:
+            if len(targets) > views.MAX_RECIPIENTS or len({c['id'] for c in people}) != len(people):
+                raise Stop('send.invalid_contacts')
+            say('chat.separate', n=len(targets))
+            result = node.command('sendmany', contacts=targets, text=words, days=args.days)['result']
+        else:
+            result = node.command('send', **targets[0], text=words, days=args.days)['result']
     finally:
         node.close()
-    print(text('send.' + result))
+    if args.also and result == 'saved':
+        say('chat.saved', n=len(targets))
+    else:
+        print(text('send.' + result))
     return 0 if result == 'saved' else 1
 
 
@@ -645,6 +685,8 @@ def messages(args):
         for message in found:
             who = text('messages.me') if message['mine'] else safe(contact['name'])
             how = f' · {text("state." + message["state"], n=message["takenBy"])}' if message['mine'] else ''
+            if message['mine'] and message.get('priorCode') is not False:
+                how += ' · ' + text('msg.earlier' if message.get('priorCode') else 'msg.unknown')
             body = text('msg.unsupported') if message['unsupported'] else safe(message['text'], lines=True)
             print(f'{when(message["time"])} · {who}{how}')
             print('  ' + body.replace('\n', '\n  '))
@@ -678,6 +720,8 @@ def export(args):
     path = Path(args.file).expanduser()
     node = reach(chosen_folder(args))
     try:
+        if node.state().get('clockWaiting'):
+            raise Stop('banner.clockWaiting')
         out = open(path, 'x+b', opener=lambda name, flags: os.open(name, flags, 0o600))
         try:
             with out:
@@ -699,6 +743,8 @@ def import_(args):
     path = Path(args.file).expanduser()
     node = reach(chosen_folder(args))
     try:
+        if node.state().get('clockWaiting'):
+            raise Stop('banner.clockWaiting')
         with path.open('rb') as source:
             result = node.import_(source)
     except OSError:
@@ -751,8 +797,9 @@ def _unit(words, folder, isolated):
 def unit_text(args, folder, isolated=True):
     words = ['run', '--folder', str(folder)]
     words += [flag for flag, on in (('--carrier', args.carrier), ('--always-on', args.always_on),
-                                    ('--no-page', args.no_page), ('--no-bluetooth', args.no_bluetooth),
-                                    ('--no-network', args.no_network), ('--loopback', args.loopback)) if on]
+                                    ('--scan-every-4s', args.scan_every_4s), ('--no-page', args.no_page),
+                                    ('--no-bluetooth', args.no_bluetooth), ('--no-network', args.no_network),
+                                    ('--loopback', args.loopback)) if on]
     if args.port:
         words += ['--port', str(args.port)]
     for host, port in args.peer:
@@ -932,7 +979,8 @@ def parser():
         return sub
 
     def running(name, action, *flags):
-        sub = command(name, action, 'carrier', 'always-on', 'no-page', 'no-bluetooth', 'no-network', 'loopback', *flags)
+        sub = command(name, action, 'carrier', 'always-on', 'scan-every-4s', 'no-page', 'no-bluetooth',
+                      'no-network', 'loopback', *flags)
         sub.add_argument('--port', type=_port, default=0, metavar='N', help=text('help.port'))
         sub.add_argument('--peer', type=_peer, action='append', default=[], metavar='IP:N', help=text('help.peer'))
         return sub
@@ -944,7 +992,9 @@ def parser():
     sub = command('add', add)
     sub.add_argument('name', metavar=text('arg.name'), help=text('help.name'))
     sub.add_argument('code', metavar=text('arg.code'), help=text('help.contact_code'))
+    command('cancel-pending', cancel_pending).add_argument('name', metavar=text('arg.name'), help=text('help.name'))
     sub = command('send', send)
+    sub.add_argument('--also', action='append', default=[], metavar=text('arg.name'), help=text('help.also'))
     sub.add_argument('--days', type=int, choices=(1, 3, 7), default=3, help=text('help.days'))
     sub.add_argument('name', metavar=text('arg.name'), help=text('help.name'))
     sub.add_argument('text', nargs='*', metavar=text('arg.text'), help=text('help.text'))
@@ -1013,7 +1063,7 @@ def main(argv=None):
             stream.reconfigure(errors='replace')
     load_texts(language())
     try:
-        if CARRIER_FILE and argv and argv[0] in ('code', 'add', 'send'):
+        if CARRIER_FILE and argv and argv[0] in ('code', 'add', 'send', 'cancel-pending'):
             raise Stop('bad.no_identity')
         args = parser().parse_args(argv)
         if CARRIER_FILE:

@@ -75,6 +75,143 @@ class NodeTest(unittest.TestCase):
     def send(self, text='test', days=3):
         self.assertEqual(SendResult.SAVED, self.a.send(self.to_b, text, days))
 
+    def test_carrier_with_a_clock_far_behind_preserves_storage_and_stops_live_calls(self):
+        carrier = self.node('station', carrier=True, clock_floor=self.wall - 72 * HOUR)
+        self.send()
+        load(carrier, contents(self.a))
+        call = carrier.open(True, 'peer', LinkKind.NETWORK)
+        call.start()
+        self.wall -= 48 * HOUR
+        self.assertIsNone(call.poll())
+        self.assertTrue(call.closed)
+        self.assertIsNone(carrier.open(True, 'peer', LinkKind.BLUETOOTH))
+        with self.assertRaises(OSError):
+            load(carrier, contents(self.a))
+        with self.assertRaises(OSError):
+            contents(carrier)
+        carrier.maintain()
+        self.assertEqual(1, carrier.overview().carried)
+        self.wall += 48 * HOUR
+        self.assertEqual(1, len(contents(carrier)))
+
+    def test_carrier_recovers_from_a_clock_that_once_ran_far_ahead(self):
+        carrier = self.node('station', carrier=True, clock_floor=self.wall - 72 * HOUR)
+        good = self.wall
+        self.wall += 3 * 365 * 24 * HOUR
+        carrier.maintain()
+        self.wall = good
+        self.assertTrue(carrier.clock_waiting)
+        self.wall += 23 * HOUR
+        self.elapsed += 23 * HOUR
+        self.assertTrue(carrier.clock_waiting)
+        self.wall += HOUR
+        self.elapsed += HOUR
+        self.assertFalse(carrier.clock_waiting)
+        self.send()
+        load(carrier, contents(self.a))
+        self.assertEqual(1, carrier.overview().carried)
+        self.wall = good - 100 * HOUR  # before the floor, however long it lasts
+        self.elapsed += 48 * HOUR
+        self.assertTrue(carrier.clock_waiting)
+        self.elapsed += 48 * HOUR
+        self.assertTrue(carrier.clock_waiting)
+
+    def test_returning_to_the_old_code_requires_confirmation(self):
+        other = self.node('c')
+        self.send()
+        self.a.add_contact('contact', other.me.code(), False)
+        result, contact = self.a.add_contact('contact', self.b.me.code(), False)
+        self.assertEqual((AddResult.KEY_CHANGED, ContactState.KEY_CHANGED, self.b.me),
+                         (result, contact.state, contact.shown_key))
+        self.assertEqual(SendResult.NOT_VERIFIED, self.a.send(self.to_b, 'blocked'))
+        self.assertFalse(self.a.verify(self.to_b, other.me))
+        self.assertEqual(1, len(contents(self.a)))
+        self.assertTrue(self.a.verify(self.to_b, self.b.me))
+        self.assertIs(False, self.a.messages(self.to_b, 1)[0].prior_code)
+        self.send()
+
+    def test_one_action_stops_only_outstanding_sends_for_the_blocked_contact(self):
+        other = self.node('c')
+        self.send()
+        self.send()
+        self.assertIsNone(self.a.cancel_pending(self.to_b, self.b.me))
+        self.a.add_contact('contact', other.me.code(), False)
+        self.assertIsNone(self.a.cancel_pending(self.to_b, self.b.me))
+        self.assertEqual(2, self.a.overview().travelling)
+        self.assertEqual(2, self.a.cancel_pending(self.to_b, other.me))
+        self.assertEqual(0, self.a.cancel_pending(self.to_b, other.me))
+        self.assertEqual(0, self.a.overview().travelling)
+        self.assertEqual([MessageState.CANCELLED] * 2, [m.state for m in self.a.messages(self.to_b, 10)])
+        self.assertEqual(SendResult.NOT_VERIFIED, self.a.send(self.to_b, 'blocked'))
+
+    def test_late_receipt_is_for_the_earlier_code_even_after_restart(self):
+        other = self.node('c')
+        self.send()
+        load(self.b, contents(self.a))
+        self.a.add_contact('contact', other.me.code(), False)
+        self.assertTrue(self.a.verify(self.to_b, other.me))
+        self.send('new')
+        self.a.close()
+        again = self.node('a')
+        self.wall += HOUR
+        self.b.maintain()
+        load(again, contents(self.b))
+        old, new = again.messages(self.to_b, 2)
+        self.assertEqual((MessageState.DELIVERED, True, MessageState.WAITING, False),
+                         (old.state, old.prior_code, new.state, new.prior_code))
+
+    def test_existing_history_survives_without_assuming_the_current_code(self):
+        self.send()
+        self.a.close()
+        db = sqlite3.connect(self.root / 'a' / 'node.db')
+        with db:
+            db.execute('ALTER TABLE message DROP COLUMN prior_code')
+        db.close()
+        again = self.node('a')
+        msg, = again.messages(self.to_b, 1)
+        self.assertEqual(('test', None), (msg.text, msg.prior_code))
+        self.assertTrue(again.cancel(msg.id))
+
+    def test_many_are_independent_and_only_for_verified_contacts(self):
+        other = self.node('c')
+        to_c = self.add(self.a, other, False, 'other')
+        to_a = self.add(other, self.a)
+        ids = [self.to_b, to_c]
+        for invalid in ([], ids * 2, list(range(11))):
+            self.assertEqual(SendResult.INVALID_CONTACTS, self.a.send_many(invalid, 'test'))
+        self.assertEqual(SendResult.NOT_VERIFIED, self.a.send_many(ids, 'test'))
+        self.assertFalse(contents(self.a))
+        self.assertTrue(self.a.verify(to_c, other.me))
+        self.assertEqual(SendResult.SAVED, self.a.send_many(ids, 'test'))
+        copies = contents(self.a)
+        self.assertEqual(2, len({item.id for item in copies}))
+        self.assertEqual(2, self.a._store.scalar('SELECT count(DISTINCT secret) FROM message'))
+        for target, sender in [(self.b, self.to_a), (other, to_a)]:
+            load(target, copies)
+            self.assertEqual(['test'], [m.text for m in target.messages(sender, 2)])
+        self.assertTrue(self.a.cancel(self.a.messages(to_c, 1)[0].id))
+        self.assertEqual(MessageState.WAITING, self.a.messages(self.to_b, 1)[0].state)
+
+    def test_ten_separate_messages_use_ten_places(self):
+        ids = [self.to_b] + [self.add(self.a, self.node(str(i)), name=str(i)) for i in range(9)]
+        with patch.object(self.a, '_limits', replace(PHONE, travelling=10)):
+            self.assertEqual(SendResult.SAVED, self.a.send_many(ids, 'ten'))
+            self.assertEqual(SendResult.FULL, self.a.send(self.to_b, 'extra'))
+        self.assertEqual(10, len(contents(self.a)))
+        self.assertEqual(10, self.a.overview().travelling)
+
+    def test_many_rolls_back_even_when_second_copy_does_not_fit(self):
+        ids = [self.to_b, self.add(self.a, self.node('c'), name='other')]
+        self.a.on_change = changes = unittest.mock.Mock()
+        with patch.object(self.a, '_limits', replace(PHONE, travelling=1)):
+            self.assertEqual(SendResult.FULL, self.a.send_many(ids, 'test'))
+        carry = self.a._store.carry
+        with patch.object(self.a._store, 'carry', lambda *args: not contents(self.a) and carry(*args)):
+            self.assertEqual(SendResult.FULL, self.a.send_many(ids, 'test'))
+        changes.assert_not_called()
+        self.assertEqual([], contents(self.a))
+        self.assertEqual([], self.a.chats())
+
     def test_damaged_secret_stops_local_copy_without_publishing_a_wrong_receipt(self):
         self.send()
         mid = self.a.messages(self.to_b, 1)[0].id

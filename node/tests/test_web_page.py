@@ -17,7 +17,7 @@ from dropnet_node.api import AddResult, ContactState, LinkKind, MessageState, Se
 STATIC = Path(dropnet_node.web.__file__).parent / 'static'
 HTML, SCRIPT, STYLE = ((STATIC / name).read_text('utf-8') for name in ('index.html', 'app.js', 'style.css'))
 STRINGS = json.loads((STATIC / 'strings.json').read_text('utf-8'))
-LINK_STATES = ('off', 'on', 'scan_only', 'no_adapter', 'denied', 'unsupported', 'unavailable', 'failed')
+LINK_STATES = ('off', 'on', 'scan_only', 'incoming_only', 'no_roles', 'no_adapter', 'denied', 'unsupported', 'unavailable', 'failed')
 
 
 class Markup(unittest.TestCase):
