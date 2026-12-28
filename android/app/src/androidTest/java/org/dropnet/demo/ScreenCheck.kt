@@ -304,7 +304,9 @@ object ScreenCheck {
             on.type(name)
             on.tap(R.string.save)
             on.see(R.string.name_taken)
-            check(on.written() == name && node.people.any { it.name == "Marta" }) { "renamed to \"$name\"" }
+            // The warning may still be there from the name before.
+            on.until("\"$name\" is still written") { on.written() == name }
+            check(node.people.any { it.name == "Marta" }) { "renamed to \"$name\"" }
             on.type("Marta")
         }
         on.type("  ")
