@@ -74,6 +74,9 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         foot.setPadding(ui.dp(20), 0, ui.dp(20), 0)
         foot.put(status, 8)
         hint = foot.point(R.drawable.ic_info, "", R.style.Words_Soft)
+        // Without words their signs would show alone until the messages are read.
+        status.visibility = View.GONE
+        hint.visibility = View.GONE
         list.addFooterView(foot, null, false)
         // The last message stays in view when the keyboard opens or the field grows.
         list.transcriptMode = AbsListView.TRANSCRIPT_MODE_NORMAL
