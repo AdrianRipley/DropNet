@@ -325,7 +325,8 @@ class BluetoothTest(unittest.IsolatedAsyncioTestCase):
         link = BluetoothLink(Node())
         link._started = asyncio.Event()
         fake = SimpleNamespace(BleakScanner=SameOrder)
-        chosen = [(await link._window(fake, None, .01)).address for _ in range(6)]
+        # Longer than one step of the Windows clock, about 16 ms. Real windows last at least a second.
+        chosen = [(await link._window(fake, None, .05)).address for _ in range(6)]
         self.assertEqual(chosen, list('ABCABC'))
 
     async def test_scan_filter_and_stop(self):
