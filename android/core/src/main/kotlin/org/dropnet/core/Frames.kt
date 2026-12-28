@@ -143,6 +143,7 @@ internal object DropFile {
             while (at < size) {
                 val n = input.read(out, at, size - at)
                 if (n < 0) return if (at == 0) null else ByteArray(0)
+                if (n == 0) return ByteArray(0)
                 at += n
             }
             return out

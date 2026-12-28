@@ -106,6 +106,29 @@ class GattFramesTest {
         assertNull(subscription.disconnected())
     }
 
+    @Test fun anAbortedSessionSendsNoMoreFragmentsAfterThePendingConfirmation() {
+        val session = object : Session {
+            override var closed: String? = null
+            override fun start() = Unit
+            override fun tick() = Unit
+            override fun received(frame: ByteArray) = Unit
+            override fun poll() = ByteArray(1024)
+            override fun end() = Session.Outcome.FAILED
+        }
+        val sender = GattSender(GattFrames())
+        var sent = 0
+        var stopped = false
+        fun drain() = sender.drain(session, 23, { sent++ }, { stopped = true })
+        drain()
+        session.closed = "time over"
+        drain()
+        assertFalse(stopped)
+        sender.confirm()
+        drain()
+        assertEquals(1, sent)
+        assertTrue(stopped)
+    }
+
     @Test fun closeOnceAndOnlyCancelAStillConnectedPeerAfterFiveSeconds() {
         for (disconnect in listOf(true, false)) {
             val subscription = GattSubscription<Any>()

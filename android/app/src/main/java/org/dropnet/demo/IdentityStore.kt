@@ -23,6 +23,7 @@ import javax.crypto.spec.GCMParameterSpec
 object IdentityStore {
     private const val ALIAS = "dropnet_identity_wrap_v1"
     private const val FILE = "identity_v1.bin"
+    private const val FILE_BYTES = 4 + 12 + 64 + 16
     private val MAGIC = byteArrayOf('D'.code.toByte(), 'N'.code.toByte(), 'I'.code.toByte(), 1)
     private val AAD = "DropNet/identity/1".toByteArray(Charsets.US_ASCII)
 
@@ -54,10 +55,11 @@ object IdentityStore {
         if (readable) {
             val key = keyStore.getKey(ALIAS, null) as? SecretKey
                 ?: throw IllegalStateException("wrapping key missing")
-            return record(unwrap(key, file.readBytes()))
+            return record(unwrap(key, file))
         }
-        // A new key cannot open the old file: left there, it would look readable if saving the new one failed.
-        val key = (keyStore.getKey(ALIAS, null) as? SecretKey) ?: generateKey().also { file.delete() }
+        // Never create a new alias beside old ciphertext, even if replacement fails halfway.
+        check(!file.exists() || replaceLost && file.delete()) { "cannot remove the lost identity" }
+        val key = (keyStore.getKey(ALIAS, null) as? SecretKey) ?: generateKey()
         val identity = LocalIdentity.generate()
         val secret = identity.export()
         try {
@@ -80,7 +82,7 @@ object IdentityStore {
             }
         } finally { secret.fill(0) }
         // Read back once so a broken Keystore is detected now, not on first receive.
-        return record(unwrap(key, file.readBytes()).also { check(it.public == identity.public) })
+        return record(unwrap(key, file).also { check(it.public == identity.public) })
     }
 
     @Synchronized
@@ -92,8 +94,12 @@ object IdentityStore {
         }
     }
 
-    private fun unwrap(key: SecretKey, blob: ByteArray): LocalIdentity {
-        require(blob.size == 4 + 12 + 64 + 16 && blob.copyOfRange(0, 4).contentEquals(MAGIC)) { "damaged identity file" }
+    private fun unwrap(key: SecretKey, file: File): LocalIdentity {
+        val blob = ByteArray(FILE_BYTES)
+        file.inputStream().use {
+            java.io.DataInputStream(it).readFully(blob)
+            require(it.read() == -1 && blob.copyOfRange(0, 4).contentEquals(MAGIC)) { "damaged identity file" }
+        }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, blob, 4, 12))
         cipher.updateAAD(AAD)

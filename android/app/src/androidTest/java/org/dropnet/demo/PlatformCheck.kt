@@ -138,7 +138,7 @@ object PlatformCheck {
             check(AndroidVault(context).load(name).contentEquals(secret))
             // Damaged for good is the same as gone.
             val whole = file.readBytes()
-            for (damaged in listOf(whole.clone().also { it[20] = (it[20] + 1).toByte() }, whole.copyOf(27), ByteArray(0))) {
+            for (damaged in listOf(whole.clone().also { it[20] = (it[20] + 1).toByte() }, whole.copyOf(27), ByteArray(0), whole + 0.toByte())) {
                 file.writeBytes(damaged)
                 check(vault.load(name) == null)
             }
@@ -168,6 +168,16 @@ object PlatformCheck {
         check(file.delete())
         check(runCatching { IdentityStore.loadOrCreate(context) }.exceptionOrNull() is IdentityStore.Lost)
         check(IdentityStore.loadOrCreate(context, true).public != first)
+        // An undeletable stale path must not be paired with a new wrapping key.
+        val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        keys.deleteEntry("dropnet_identity_wrap_v1")
+        check(file.delete() && file.mkdir())
+        val child = File(file, "occupied").apply { writeBytes(bytes) }
+        try {
+            check(runCatching { IdentityStore.loadOrCreate(context, true) }.isFailure)
+            check(!keys.containsAlias("dropnet_identity_wrap_v1"))
+        } finally { child.delete(); file.delete() }
+        IdentityStore.loadOrCreate(context, true)
     }
 
     private fun service(test: SelfTestInstrumentation) {
@@ -289,13 +299,16 @@ object PlatformCheck {
             val first = IdentityStore.loadOrCreate(app).public
             val old = app.getDatabasePath("dropnet-old.sqlite")
             old.createNewFile()
+            val abandoned = File(app.cacheDir, "documents/${Files.NAME}")
+            abandoned.parentFile!!.mkdirs()
+            abandoned.writeText("interrupted import")
             val erased = CountDownLatch(1)
             test.runOnMainSync {
                 host.autostart = true
                 host.eraseEverything { if (it && !host.autostart) erased.countDown() }
             }
             check(erased.await(10, TimeUnit.SECONDS))
-            check(!old.exists() && IdentityStore.loadOrCreate(app).public != first)
+            check(!old.exists() && !abandoned.exists() && IdentityStore.loadOrCreate(app).public != first)
         } finally {
             test.runOnMainSync { host.participate(false, false) }
             manager.cancel(8)

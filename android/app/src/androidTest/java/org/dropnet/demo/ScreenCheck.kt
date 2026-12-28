@@ -218,6 +218,9 @@ object ScreenCheck {
         on.see(R.string.paste_several)
         check(on.field() == null) { "one of two codes was chosen" }
         val code = newCode()
+        paste("$code==")
+        on.see(R.string.added_bad_code)
+        check(on.field() == null)
         paste("This is my code: $code. Once more: $code.")
         on.see(R.string.code_received)
     }
@@ -683,6 +686,9 @@ object ScreenCheck {
         try { what(); on.until("the system was asked for a file") { monitor.hits == 1 } } finally { on.test.removeMonitor(monitor) }
     }
 
+    private fun document(file: File) = Uri.Builder().scheme("content")
+        .authority("${on.context.packageName}.testdocuments").appendPath(file.name).build()
+
     private fun files() {
         val file = File(on.context.cacheDir, "check.dropnet")
         try {
@@ -690,6 +696,14 @@ object ScreenCheck {
             on.open()
             on.tap(R.string.tab_network)
             picking(Intent.ACTION_OPEN_DOCUMENT, Uri.fromFile(file)) { on.tap(R.string.import_row) }
+            on.see(R.string.import_failed)
+            check(node.received == null)
+            on.tap(R.string.ok)
+            picking(Intent.ACTION_CREATE_DOCUMENT, Uri.fromFile(file)) { on.tap(R.string.export_row) }
+            on.see(R.string.export_failed)
+            check(file.readText() == "from a friend")
+            on.tap(R.string.ok)
+            picking(Intent.ACTION_OPEN_DOCUMENT, document(file)) { on.tap(R.string.import_row) }
             on.see(R.string.import_done)
             check(node.received.contentEquals("from a friend".toByteArray()))
             on.seePart(on.speaking.resources.getQuantityString(R.plurals.import_stored, 3, 3))
@@ -703,19 +717,19 @@ object ScreenCheck {
             for ((done, left) in listOf(Imported(500, 0, 340, false) to R.plurals.import_refused, Imported(330, 500, 10, false) to R.plurals.import_refused,
                 Imported(0, 830, 10, false) to R.plurals.import_stuck)) {
                 host.live { imported = done }
-                picking(Intent.ACTION_OPEN_DOCUMENT, Uri.fromFile(file)) { on.tap(R.string.import_row) }
+                picking(Intent.ACTION_OPEN_DOCUMENT, document(file)) { on.tap(R.string.import_row) }
                 on.see(R.string.import_done)
                 on.seePart(on.speaking.resources.getQuantityString(left, done.refused, done.refused))
                 if (done.refused == 340) on.look("43-import-partial")
                 on.tap(R.string.ok)
                 on.gone(R.string.import_done)
             }
-            picking(Intent.ACTION_CREATE_DOCUMENT, Uri.fromFile(file)) { on.tap(R.string.export_row) }
+            picking(Intent.ACTION_CREATE_DOCUMENT, document(file)) { on.tap(R.string.export_row) }
             on.see(R.string.export_done)
             check(file.readText() == "invented")
             on.look("37-export-done")
             on.tap(R.string.ok)
-            picking(Intent.ACTION_OPEN_DOCUMENT, Uri.fromFile(File(on.context.cacheDir, "missing"))) { on.tap(R.string.import_row) }
+            picking(Intent.ACTION_OPEN_DOCUMENT, document(File(on.context.cacheDir, "missing"))) { on.tap(R.string.import_row) }
             on.see(R.string.file_problem)
         } finally { file.delete() }
     }
@@ -730,7 +744,7 @@ object ScreenCheck {
         try {
             on.open()
             on.tap(R.string.tab_network)
-            picking(Intent.ACTION_OPEN_DOCUMENT, Uri.fromFile(slow)) { on.tap(R.string.import_row) }
+            picking(Intent.ACTION_OPEN_DOCUMENT, document(slow)) { on.tap(R.string.import_row) }
             on.until("the file is being read") { !on.enabled(R.string.export_row) }
             host.live { check(received == null) } // Gives up after five seconds.
             slow.outputStream().use { it.write("late".toByteArray()) }
@@ -740,11 +754,11 @@ object ScreenCheck {
             on.gone(R.string.import_done)
 
             Files.patience = 1_000
-            picking(Intent.ACTION_OPEN_DOCUMENT, Uri.fromFile(source)) { on.tap(R.string.import_row) }
+            picking(Intent.ACTION_OPEN_DOCUMENT, document(source)) { on.tap(R.string.import_row) }
             on.see(R.string.import_failed)
             on.tap(R.string.ok)
             on.gone(R.string.import_failed)
-            picking(Intent.ACTION_CREATE_DOCUMENT, Uri.fromFile(target)) { on.tap(R.string.export_row) }
+            picking(Intent.ACTION_CREATE_DOCUMENT, document(target)) { on.tap(R.string.export_row) }
             on.see(R.string.export_failed)
             on.tap(R.string.ok)
             // The answer that comes too late changes nothing.

@@ -26,6 +26,16 @@ internal class Hold(private val db: Db, private val clock: Clock, private val st
 
     fun envelope(id: Id): Envelope? = stored(id.bytes)?.takeIf { isLive(it.expires, clock.hour()) }
 
+    /** A clock change must never let a cancelled message leave later. Never spread a damaged token. */
+    fun cancel(id: ByteArray, secret: ByteArray?) {
+        val envelope = stored(id) ?: return
+        val receipt = secret?.takeIf { it.size == 16 }?.let(envelope::receipt)
+        if (receipt?.id == envelope.id && learn(receipt, own = true) == STORED) return
+        // A damaged reference is not authority to delete something carried for another sender.
+        db.exec(Sql.ENVELOPE_CANCEL, id)
+        snapshot = null
+    }
+
     private fun stored(id: ByteArray): Envelope? =
         db.query(Sql.ENVELOPE_RAW, id) { (if (it.isNull(0)) null else it.bytes(0)) to it.long(1) }.firstOrNull()
             ?.let { (raw, expires) -> checked(id, raw, expires) }
@@ -113,19 +123,25 @@ internal class Hold(private val db: Db, private val clock: Clock, private val st
      */
     fun learn(receipt: Receipt, own: Boolean = false, allowed: Boolean = true, limited: Boolean = false): Int {
         val id = receipt.id.bytes
-        if (!isLive(receipt.expires, clock.hour())) return REFUSED
+        // After a clock rollback keep our own receipts, but do not offer or export them until live.
+        val hour = clock.hour()
+        if (receipt.expires <= hour || !own && !isLive(receipt.expires, hour)) return REFUSED
         if (db.count(Sql.RECEIPT_HAS, id) > 0) return KNOWN
         val ticks = clock.ticks()
         if (!allowed || limited && learned.full(ticks)) return REFUSED
         val taken = db.transaction {
             val had = own || db.count(Sql.ENVELOPE_HAS, id) > 0
-            if (db.count(Sql.RECEIPT_COUNT) >= Limits.RECEIPTS) {
-                if (!had) return@transaction false
+            val full = db.count(Sql.RECEIPT_COUNT) >= Limits.RECEIPTS
+            if (full && !had) return@transaction false
+            // The incoming id may itself free a remembered slot for the displaced receipt.
+            db.exec(Sql.ENVELOPE_DELETE, id)
+            if (full) {
                 val (least, expires) = db.query(Sql.RECEIPT_LEAST) { it.bytes(0) to it.long(1) }.first()
                 db.exec(Sql.RECEIPT_DELETE, least)
                 if (db.count(Sql.COUNT_REMEMBERED) < Limits.OTHER_IDS) db.insert(Sql.ENVELOPE_REMEMBER, least, expires, clock.now())
             }
-            db.exec(Sql.ENVELOPE_DELETE, id)
+            // Publishing locally already removes the pending row. A cancellation from elsewhere retires it too.
+            if (!own) db.exec(Sql.DUE_DELETE, id)
             db.insert(Sql.RECEIPT_INSERT, id, receipt.raw, receipt.expires, if (had) 1 else 0)
             // A cancelled message stays cancelled, whatever receipt arrives.
             db.exec(Sql.MESSAGE_CLOSED, MessageState.DELIVERED.ordinal, id, MessageState.WAITING.ordinal)

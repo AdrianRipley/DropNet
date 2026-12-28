@@ -113,8 +113,9 @@ internal class BleServer(
         try {
             val advertiser = adapter.bluetoothLeAdvertiser ?: return result(attempt, false)
             advertiser.startAdvertising(
+                // The highest power, nominally 1 dBm: the level a phone takes when none is named is 8 dB weaker.
                 AdvertiseSettings.Builder().setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_BALANCED)
-                    .setConnectable(true).build(),
+                    .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH).setConnectable(true).build(),
                 AdvertiseData.Builder().addServiceUuid(ParcelUuid(SERVICE)).setIncludeDeviceName(false).build(), attempt)
         } catch (_: RuntimeException) { result(attempt, false) }
     }

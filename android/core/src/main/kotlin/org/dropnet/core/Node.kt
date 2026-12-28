@@ -39,6 +39,7 @@ class Node(db: Db, private val identity: LocalIdentity?, vault: KeyVault, wall: 
         get() = inbox.receipts
         set(value) {
             inbox.receipts = value
+            if (!value) scrub()
             changed(Change.OTHER)
         }
 
@@ -82,7 +83,7 @@ class Node(db: Db, private val identity: LocalIdentity?, vault: KeyVault, wall: 
 
     override fun send(contact: Long, text: String, days: Int): SendResult {
         val me = identity ?: return SendResult.NO_IDENTITY
-        val to = db.contacts().firstOrNull { it.contact.id == contact && it.contact.state == ContactState.VERIFIED }
+        val to = db.contact(contact)?.takeIf { it.contact.state == ContactState.VERIFIED }
             ?: return SendResult.NOT_VERIFIED
         val clean = text.trim()
         if (clean.isEmpty()) return SendResult.EMPTY
@@ -93,14 +94,16 @@ class Node(db: Db, private val identity: LocalIdentity?, vault: KeyVault, wall: 
         val last = db.query(Sql.LAST_WRITTEN) { if (it.isNull(0)) null else it.long(0) }.single()
         val created = if (last != null && last in now until now + 1_000) last + 1 else now
         val hour = now / HOUR_MILLIS
-        val secret = ByteArray(16).also(secure::nextBytes)
+        val secret = Limits.secret(secure)
         val envelope = Sealing.seal(me, to.contact.key, clean, created, Limits.expires(now, days, secure), secret,
-            ext = inbox.announcement(hour), receiveKey = sealKey(to, hour).takeUnless { it.contentEquals(to.contact.key.x) })
+            ext = inbox.announcement(now), receiveKey = sealKey(to, hour).takeUnless { it.contentEquals(to.contact.key.x) })
         // Envelope and message are written together or not at all; a failed write is reported like a store without room.
         val saved = try {
             db.transaction {
-                hold.write(envelope, now) && db.insert(Sql.MESSAGE_INSERT, contact, 1, clean.toByteArray(), created, created,
-                    envelope.expires * HOUR_MILLIS, envelope.id.bytes, secret, MessageState.WAITING.ordinal, 0, 0) >= 0
+                if (!hold.write(envelope, now)) return@transaction false
+                check(db.insert(Sql.MESSAGE_INSERT, contact, 1, clean.toByteArray(), created, created,
+                    envelope.expires * HOUR_MILLIS, envelope.id.bytes, secret, MessageState.WAITING.ordinal, 0, 0) >= 0)
+                true
             }
         } catch (_: Exception) { false }
         if (!saved) return SendResult.FULL
@@ -109,7 +112,8 @@ class Node(db: Db, private val identity: LocalIdentity?, vault: KeyVault, wall: 
     }
 
     /** The X25519 key to which a message for [to] is sealed at [hour]: the receive key it sent while that is valid. */
-    internal fun sealKey(to: Known, hour: Long): ByteArray = to.receiveKey?.takeIf { hour <= to.receiveLast } ?: to.contact.key.x
+    internal fun sealKey(to: Known, hour: Long): ByteArray =
+        to.receiveKey?.takeIf { hour <= to.receiveLast && PublicIdentity.validX25519(it) } ?: to.contact.key.x
 
     override fun cancel(message: Long): Boolean {
         val found = stored(message)?.takeIf { it.onWay } ?: return false
@@ -121,13 +125,16 @@ class Node(db: Db, private val identity: LocalIdentity?, vault: KeyVault, wall: 
     /** The cancellation is recorded first; then the receipt takes the place of the envelope, for every carrier alike. */
     private fun stop(own: Stored) {
         db.exec(Sql.MESSAGE_STATE, MessageState.CANCELLED.ordinal, own.message.id)
-        val envelope = own.envelope?.let { hold.envelope(Id(it)) } ?: return
-        own.secret?.takeIf { it.size == 16 }?.let { hold.learn(envelope.receipt(it), own = true) }
+        own.envelope?.let { hold.cancel(it, own.secret) }
     }
 
     override fun delete(message: Long): Boolean {
-        if (stored(message)?.takeIf { !it.onWay } == null) return false
-        db.exec(Sql.MESSAGE_DELETE, message)
+        val found = stored(message)?.takeIf { !it.onWay } ?: return false
+        db.transaction {
+            // An expired message may still have its envelope until the next sweep.
+            if (found.waiting) stop(found)
+            db.exec(Sql.MESSAGE_DELETE, message)
+        }
         scrub()
         changed(Change.OTHER)
         return true
@@ -158,7 +165,7 @@ class Node(db: Db, private val identity: LocalIdentity?, vault: KeyVault, wall: 
     }
 
     override fun verify(contact: Long, shown: PublicIdentity): Boolean {
-        val found = db.contacts().firstOrNull { it.contact.id == contact }?.contact?.takeIf { it.shownKey == shown } ?: return false
+        val found = db.contact(contact)?.contact?.takeIf { it.shownKey == shown } ?: return false
         db.transaction { save(ContactRules.verify(found), found) }
         changed(Change.OTHER)
         return true
@@ -191,7 +198,8 @@ class Node(db: Db, private val identity: LocalIdentity?, vault: KeyVault, wall: 
     override fun removeContact(contact: Long) {
         val now = clock.now()
         db.transaction {
-            db.query(Sql.ON_WAY_TO, contact, MessageState.WAITING.ordinal, now) { Stored(it, now) }.forEach(::stop)
+            db.query(Sql.ON_WAY_TO, contact, MessageState.WAITING.ordinal) { Stored(it, now) }.forEach(::stop)
+            db.exec(Sql.DUE_REMOVE, contact)
             db.exec(Sql.MESSAGES_DELETE, contact)
             db.exec(Sql.CONTACT_DELETE, contact)
         }
@@ -236,7 +244,7 @@ class Node(db: Db, private val identity: LocalIdentity?, vault: KeyVault, wall: 
             var done = false
             var damaged = false
             try {
-                while (seen - before < Limits.FILE_STEP) {
+                while (seen < Limits.FILE_SEEN && seen - before < Limits.FILE_STEP) {
                     val item = reader.next()
                     if (item == null) {
                         done = true
@@ -294,7 +302,7 @@ class Node(db: Db, private val identity: LocalIdentity?, vault: KeyVault, wall: 
 
     internal fun taken(id: Id) {
         stats.add("envelopes_taken")
-        if (db.exec(Sql.MESSAGE_TAKEN, id.bytes) > 0) changed(Change.OTHER)
+        if (db.exec(Sql.MESSAGE_TAKEN, id.bytes, MessageState.WAITING.ordinal, clock.now()) > 0) changed(Change.OTHER)
     }
 
     /**
@@ -318,7 +326,7 @@ class Node(db: Db, private val identity: LocalIdentity?, vault: KeyVault, wall: 
             inbox.release(now)
             if (hour != swept) {
                 val gone = hold.expire(hour)
-                inbox.forget(now)
+                inbox.forget(clock.confirmed(now))
                 inbox.rotate(now)
                 inbox.again()
                 swept = hour
@@ -347,7 +355,8 @@ class Node(db: Db, private val identity: LocalIdentity?, vault: KeyVault, wall: 
     private class Stored(row: Db.Row, now: Long) {
         private val state = MessageState.values()[row.long(7).toInt()]
         private val expires = row.long(6)
-        val onWay = state == MessageState.WAITING && expires > now
+        val waiting = state == MessageState.WAITING
+        val onWay = waiting && expires > now
         val envelope = if (row.isNull(10)) null else row.bytes(10)
         val secret = if (row.isNull(11)) null else row.bytes(11)
         val message = ChatMessage(row.long(0), row.long(1), String(row.bytes(3), Charsets.UTF_8), row.long(4), row.long(5), expires,

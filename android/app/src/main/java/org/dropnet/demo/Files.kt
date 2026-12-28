@@ -2,6 +2,8 @@
 package org.dropnet.demo
 
 import android.content.ClipData
+import android.content.ContentResolver
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Handler
@@ -36,9 +38,9 @@ object Files {
         val context = ui.applicationContext
         val host = ui.host
         val installation = Choices.installation(context)
-        work<Imported>(ui, R.string.import_failed, { copy, answer ->
+        work<Imported>(ui, uri, R.string.import_failed, { copy, answer ->
             outside({ copy.outputStream().use { to -> checkNotNull(context.contentResolver.openInputStream(uri)).use { fill(it, to) } } }) { read ->
-                if (read.isSuccess && Choices.installation(context) == installation) host.import(copy::inputStream, answer)
+                if (read.isSuccess && Choices.installation(context) == installation) host.import({ copy.inputStream().buffered() }, answer)
                 else answer(Result.failure(read.exceptionOrNull() ?: IllegalStateException("erased meanwhile")))
             }
         }) { done ->
@@ -54,7 +56,7 @@ object Files {
 
     fun export(ui: ScreenActivity, uri: Uri) {
         val context = ui.applicationContext
-        work<Int>(ui, R.string.export_failed, { copy, answer ->
+        work<Int>(ui, uri, R.string.export_failed, { copy, answer ->
             ui.host.ask({ node -> copy.outputStream().buffered().use(node::export) }) { written ->
                 if (written.isFailure) answer(written)
                 else outside({ copy.inputStream().use { from -> checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { from.copyTo(it) } } }) { saved ->
@@ -80,6 +82,7 @@ object Files {
         while (room > 0) {
             val count = from.read(piece, 0, minOf(room, piece.size.toLong()).toInt())
             if (count < 0) return
+            check(count > 0) { "document stopped making progress" }
             to.write(piece, 0, count)
             room -= count
         }
@@ -101,14 +104,24 @@ object Files {
         }
     }
 
+    internal fun eraseCopies(context: Context) {
+        val directory = File(context.cacheDir, "documents")
+        check(!directory.exists() || directory.deleteRecursively())
+    }
+
     /**
      * One file at a time, through a copy that [start] fills and [work] deletes. The outcome is told even if the screen
      * that began the work is gone by then.
      */
-    private fun <T> work(ui: ScreenActivity, failed: Int, start: (File, (Result<T>) -> Unit) -> Unit, told: (T) -> Notice) {
+    private fun <T> work(ui: ScreenActivity, uri: Uri, failed: Int, start: (File, (Result<T>) -> Unit) -> Unit, told: (T) -> Notice) {
         if (Memory.busy) return
-        Memory.busy = true
         val problem = Notice(ui.getString(R.string.file_problem), ui.getString(failed))
+        // A picker cannot grant access to a private path. Never open one on its behalf.
+        if (uri.scheme != ContentResolver.SCHEME_CONTENT || uri.authority.isNullOrEmpty()) {
+            Memory.tell(problem)
+            return
+        }
+        Memory.busy = true
         val directory = File(ui.applicationContext.cacheDir, "documents")
         directory.deleteRecursively() // Left behind if the app was ended in the middle.
         directory.mkdirs()

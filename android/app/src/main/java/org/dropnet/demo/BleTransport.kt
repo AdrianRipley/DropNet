@@ -202,12 +202,12 @@ internal class BleTransport(
 
     fun start() {
         if (running) return
-        running = true
         val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
         filter.addAction(Intent.ACTION_SCREEN_ON)
         filter.addAction(Intent.ACTION_SCREEN_OFF)
         if (Build.VERSION.SDK_INT <= 30) filter.addAction(LocationManager.MODE_CHANGED_ACTION)
         context.registerReceiver(receiver, filter, null, worker)
+        running = true
         startRadio()
     }
 

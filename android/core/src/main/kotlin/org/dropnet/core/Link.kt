@@ -90,6 +90,7 @@ internal class Link(private val node: Node, private val initiator: Boolean, priv
 
     /** Only envelopes that are here take part in the draw: an id that is only remembered would waste a place. */
     override fun choose(ids: List<Id>, count: Int): List<Id> {
+        if (ids.isEmpty() || count == 0) return emptyList()
         val held = node.hold.held()
         return Limits.offers(ids.filter { it in held }, count, node.random)
     }

@@ -28,7 +28,9 @@ internal class BleLink(
     private val started = SystemClock.elapsedRealtime()
     private var gatt: BluetoothGatt? = null
     private var rx: BluetoothGattCharacteristic? = null
+    private var tx: BluetoothGattCharacteristic? = null
     private var discovering = false
+    private var subscribing = false
     private var mtu = 23
     private var session: Session? = null
     private val codec = GattFrames()
@@ -40,6 +42,7 @@ internal class BleLink(
     private var bytes = 0
     private val setupTimeout = Runnable { close() }
     private val timeout = Runnable { if (closed) disconnect() else close() }
+    private val subscribeStep = Runnable { safely { subscribe() } }
     private val ticker = Runnable { tick() }
 
     init { worker.postDelayed(setupTimeout, 15_000) }
@@ -87,7 +90,9 @@ internal class BleLink(
         bytes += value.size
         if (frame != null && session?.closed == null) {
             received++
-            session!!.received(frame)
+            // A delayed timer on the worker must not let a late HELLO reset the deadline.
+            session!!.tick()
+            if (session!!.closed == null) session!!.received(frame)
             drain()
         }
     }
@@ -112,7 +117,9 @@ internal class BleLink(
         val value = sender.confirm()
         bytes += value.size
         if (value[0] < 0) sent++
-        if (closing) close() else drain()
+        if (closing) return@safely close()
+        session?.tick()
+        drain()
     }
 
     private fun priority(high: Boolean) {
@@ -147,6 +154,7 @@ internal class BleLink(
         if (closed) return
         closed = true
         worker.removeCallbacks(setupTimeout)
+        worker.removeCallbacks(subscribeStep)
         worker.removeCallbacks(ticker)
         if (session != null) priority(false)
         if (!waitForWrite) disconnect()
@@ -169,31 +177,40 @@ internal class BleLink(
         worker.postDelayed(timeout, 10_000)
     }
 
+    private fun subscribe() {
+        if (subscribing) return
+        subscribing = true
+        worker.removeCallbacks(subscribeStep)
+        val notifications = checkNotNull(tx)
+        val descriptor = checkNotNull(notifications.getDescriptor(CCC))
+        check(gatt?.setCharacteristicNotification(notifications, true) == true)
+        descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+        check(gatt?.writeDescriptor(descriptor) == true)
+        worker.postDelayed(timeout, 10_000)
+    }
+
     private val client = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) = post {
             if (status != BluetoothGatt.GATT_SUCCESS || newState == BluetoothProfile.STATE_DISCONNECTED) close()
-            else if (newState == BluetoothProfile.STATE_CONNECTED) {
-                if (gatt.requestMtu(517)) worker.postDelayed({ safely { discover() } }, 3000)
-                else discover()
-            }
+            else if (newState == BluetoothProfile.STATE_CONNECTED) discover()
         }
 
+        // May come before the services, when the peer has asked for the size itself.
         override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) = post {
             if (status == BluetoothGatt.GATT_SUCCESS) mtuChanged(mtu)
-            discover()
+            if (tx != null) subscribe()
         }
 
+        // Ask for the size after discovery. A peer doing reverse discovery can also request an MTU.
+        // With some peers this callback may still never come: the setup timer then ends the call.
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) = post {
             check(status == BluetoothGatt.GATT_SUCCESS)
             val service = checkNotNull(gatt.getService(SERVICE))
             rx = checkNotNull(service.getCharacteristic(RX))
-            val tx = checkNotNull(service.getCharacteristic(TX))
-            val descriptor = checkNotNull(tx.getDescriptor(CCC))
-            check(gatt.setCharacteristicNotification(tx, true))
-            descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-            check(gatt.writeDescriptor(descriptor))
+            tx = checkNotNull(service.getCharacteristic(TX))
             worker.removeCallbacks(timeout)
-            worker.postDelayed(timeout, 10_000)
+            if (mtu > 23 || !gatt.requestMtu(517)) subscribe()
+            else worker.postDelayed(subscribeStep, 3000)
         }
 
         override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) = post {

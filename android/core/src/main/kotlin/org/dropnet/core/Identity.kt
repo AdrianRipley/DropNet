@@ -100,6 +100,8 @@ class LocalIdentity(edSeed: ByteArray, xPrivate: ByteArray) {
         generateSignature()
     }
 
+    internal fun receivePair() = Sealing.keyPair(xPrivate)
+
     /** 64 bytes: edSeed || xPrivate. Wrap before storing. */
     fun export(): ByteArray = edSeed + xPrivate
 

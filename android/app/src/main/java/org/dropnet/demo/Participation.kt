@@ -14,7 +14,6 @@ import android.widget.Toast
 import org.dropnet.core.*
 import java.io.File
 import java.io.InputStream
-import java.util.concurrent.FutureTask
 
 /** Main-thread facade. Node, SQLite, events and all BLE callbacks share the worker looper. */
 class Participation private constructor(
@@ -303,18 +302,16 @@ class Participation private constructor(
         db = null
     }
 
-    override fun replaceIdentity(): Boolean {
-        if (identityProblem != Host.IdentityProblem.LOST) return false
-        // Host needs an immediate answer; serialize the replacement with all other key operations.
-        val result = FutureTask {
-            runCatching {
+    override fun replaceIdentity(done: (Boolean) -> Unit) {
+        worker.post {
+            val ok = runCatching {
+                check(identityProblem == Host.IdentityProblem.LOST)
                 closeNode()
                 IdentityStore.loadOrCreate(context, replaceLost = true)
-                open()
+                check(open().me != null)
             }.isSuccess
+            main.post { refresh(); done(ok) }
         }
-        worker.post(result)
-        return result.get().also { refresh() }
     }
 
     override fun eraseEverything(done: (Boolean) -> Unit) {
@@ -328,6 +325,7 @@ class Participation private constructor(
                 }
                 IdentityStore.erase(context)
                 AndroidVault(context).erase()
+                Files.eraseCopies(context)
                 for (file in File(context.applicationInfo.dataDir, "shared_prefs").listFiles().orEmpty()) {
                     if (file.extension == "xml") check(context.getSharedPreferences(file.nameWithoutExtension, 0).edit().clear().commit())
                 }

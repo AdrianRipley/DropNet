@@ -14,7 +14,10 @@ internal class Inbox(private val db: Db, private val identity: LocalIdentity?, p
                      private val changed: (Change) -> Unit) {
     var receipts = db.query(Sql.META_GET, "receipts") { it.long(0) }.firstOrNull() != 0L
         set(value) {
-            db.exec(Sql.META_SET, "receipts", if (value) 1 else 0)
+            db.transaction {
+                db.exec(Sql.META_SET, "receipts", if (value) 1 else 0)
+                if (!value) db.exec(Sql.DUE_CLEAR)
+            }
             field = value
         }
 
@@ -27,15 +30,16 @@ internal class Inbox(private val db: Db, private val identity: LocalIdentity?, p
         private set
 
     // The permanent key first, then the receive keys still held.
-    private var keys = listOfNotNull(identity?.let { Sealing.keyPair(it.export().copyOfRange(32, 64)) })
+    private var keys = listOfNotNull(identity?.receivePair())
     private var newest: Pair<ByteArray, Long>? = null
+    private var rotationHour: Long? = null
     private val refused = LinkedHashSet<Id>()
 
     /** An envelope that was just stored or refused; a refused one is tried once if it is live. */
     fun consider(envelope: Envelope, stored: Boolean) {
-        if (identity == null) return
+        if (identity == null || !isLive(envelope.expires, clock.hour())) return
         if (!stored) {
-            if (!isLive(envelope.expires, clock.hour()) || !refused.add(envelope.id)) return
+            if (!refused.add(envelope.id)) return
             if (refused.size > REFUSED_REMEMBERED) refused.remove(refused.first())
         }
         // A failure here must not be seen on the link: a stored envelope is tried again later.
@@ -61,6 +65,7 @@ internal class Inbox(private val db: Db, private val identity: LocalIdentity?, p
         for ((item, time) in batch) {
             val (id, raw, expires) = item
             val envelope = hold.checked(id, raw, expires) ?: continue
+            if (!isLive(expires, clock.hour())) continue
             val arrived = try { open(envelope, true, time) } catch (_: IllegalArgumentException) {
                 db.exec(Sql.ENVELOPE_OPENED, Opening.NOT_FOR_US, id)
                 false
@@ -120,7 +125,8 @@ internal class Inbox(private val db: Db, private val identity: LocalIdentity?, p
         if (row < 0) return Opening.NOT_FOR_US
         db.insert(Sql.DELIVERED_INSERT, from, envelope.commit, envelope.expires * HOUR_MILLIS + GuardedClock.MAX_LEAD_MILLIS)
         if (text && opened.wantsReceipt && receipts)
-            db.insert(Sql.DUE_INSERT, id, envelope.receipt(opened.token).raw, envelope.expires, clock.now() + Limits.receiptDelay(random))
+            db.insert(Sql.DUE_INSERT, id, envelope.receipt(opened.token).raw, envelope.expires,
+                clock.now() + Limits.receiptDelay(random), sender.contact.id)
         opened.receiveKey()?.let { (last, key) ->
             val held = sender.receiveKey
             if (held == null || last > sender.receiveLast || last == sender.receiveLast && compareBytes(key, held) > 0)
@@ -131,16 +137,18 @@ internal class Inbox(private val db: Db, private val identity: LocalIdentity?, p
 
     /**
      * Publishes the receipts whose time has come, if receipts are still allowed and the envelope is live and not closed.
-     * A time further away than any delay comes from a clock that was wrong: such a receipt goes out at once.
+     * A clock rollback must never shorten the delay.
      */
     fun release(now: Long) {
         var released = 0
-        for ((id, raw) in db.query(Sql.DUE_READY, now, now + 2 * HOUR_MILLIS) { it.bytes(0) to it.bytes(1) }) {
+        for ((id, raw) in db.query(Sql.DUE_READY, now) { it.bytes(0) to it.bytes(1) }) {
             // A row that does not hold a receipt just goes.
             val receipt = try { Receipt(raw) } catch (_: IllegalArgumentException) { null }
             db.transaction {
                 db.exec(Sql.DUE_DELETE, id)
-                if (receipts && receipt != null && hold.learn(receipt, own = true) == STORED) released++
+                if (receipts && receipt != null && receipt.id.bytes.contentEquals(id) &&
+                    isLive(receipt.expires, clock.hour()) && hold.learn(receipt, own = true) == STORED)
+                    released++
             }
         }
         stats.add("receipts_released", released)
@@ -163,29 +171,34 @@ internal class Inbox(private val db: Db, private val identity: LocalIdentity?, p
     }
 
     /**
-     * Own receive keys (protocol/SPEC.md, section 10): a new pair every 168 hours, at most four. The private part of an
+     * Own receive keys (protocol/SPEC.md, section 10): a new pair every 168 hours, normally four. The private part of an
      * old one is deleted only when it has been due at two moments at least an hour apart. Only a pair whose private part
      * is here is announced.
      */
     fun rotate(now: Long) {
         if (identity == null) return
         val hour = now / HOUR_MILLIS
+        rotationHour = hour
+        val confirmed = clock.confirmed(now)
         val held = db.query(Sql.KEYS) { Triple(it.bytes(0), it.long(1), if (it.isNull(2)) null else it.long(2)) }
         val kept = held.filter { (public, last, seen) ->
-            val due = hour > last + MAX_AHEAD_HOURS
-            if (due && seen != null && now - seen >= HOUR_MILLIS) {
+            val due = confirmed / HOUR_MILLIS > last + MAX_AHEAD_HOURS
+            if (due && seen != null && confirmed - seen >= HOUR_MILLIS) {
                 vault.delete(name(public))
                 db.exec(Sql.KEY_DELETE, public)
                 return@filter false
             }
-            if (due != (seen != null)) db.exec(Sql.KEY_SEEN, if (due) now else null, public)
+            if (due != (seen != null) || seen != null && seen > confirmed)
+                db.exec(Sql.KEY_SEEN, if (due) confirmed else null, public)
             true
         }.map { it.first to it.second }
         val waiting = ArrayList<Pair<ByteArray, Long>>()
         val here = kept.mapNotNull { pair ->
             // Null: the private part is gone for good. A failure: it may come back, and what it opens waits for it.
             val private = try { vault.load(name(pair.first)) } catch (_: Exception) { waiting += pair; null }
-            private?.takeIf { it.size == 32 && Sealing.publicOf(it).contentEquals(pair.first) }?.let { pair to Sealing.keyPair(it) }
+            try {
+                private?.takeIf { it.size == 32 && Sealing.publicOf(it).contentEquals(pair.first) }?.let { pair to Sealing.keyPair(it) }
+            } finally { private?.fill(0) }
         }
         // A pair made while the clock was wrong and ahead is kept, but it is not the one announced.
         fun newest(pairs: List<Pair<ByteArray, Long>>) = pairs.filter { it.second - RECEIVE_KEY_HOURS <= hour }.maxByOrNull { it.second }
@@ -197,17 +210,33 @@ internal class Inbox(private val db: Db, private val identity: LocalIdentity?, p
         val current = newest(here.map { it.first } + waiting)
         if (kept.size < Limits.RECEIVE_KEYS && (current == null || hour - (current.second - RECEIVE_KEY_HOURS) >= Limits.NEW_KEY_HOURS)) {
             val private = X25519PrivateKeyParameters(random).encoded
-            val made = Sealing.publicOf(private) to hour + RECEIVE_KEY_HOURS
-            vault.save(name(made.first), private)
-            db.insert(Sql.KEY_INSERT, made.first, made.second)
-            keys = keys + Sealing.keyPair(private)
-            newest = made
+            try {
+                val made = Sealing.publicOf(private) to hour + RECEIVE_KEY_HOURS
+                val alias = name(made.first)
+                try {
+                    vault.save(alias, private)
+                    db.insert(Sql.KEY_INSERT, made.first, made.second)
+                } catch (failure: Exception) {
+                    // A retry must not leave one untracked secret for each failed database write.
+                    runCatching { vault.delete(alias) }
+                    throw failure
+                }
+                keys = keys + Sealing.keyPair(private)
+                newest = made
+            } finally { private.fill(0) }
         }
     }
 
-    /** The extension that announces the newest own receive key, if one is valid at [hour]. */
-    fun announcement(hour: Long): List<Pair<Int, ByteArray>> = newest?.takeIf { (_, last) -> hour in last - RECEIVE_KEY_HOURS..last }
-        ?.let { (public, last) -> listOf(EXT_RECEIVE_KEY to public + bytesOf(last, 4)) } ?: emptyList()
+    /** A send can precede delayed maintenance. Leave retries to maintenance if the vault is unavailable. */
+    fun announcement(now: Long): List<Pair<Int, ByteArray>> {
+        val hour = now / HOUR_MILLIS
+        // A key previously in the future can become the newest even while the old one is valid.
+        if (rotationHour != hour) {
+            try { rotate(now) } catch (_: Exception) { complete = false }
+        }
+        return newest?.takeIf { (_, last) -> hour in last - RECEIVE_KEY_HOURS..last }
+            ?.let { (public, last) -> listOf(EXT_RECEIVE_KEY to public + bytesOf(last, 4)) } ?: emptyList()
+    }
 
     private fun name(public: ByteArray) = "receive-" + public.joinToString("") { "%02x".format(it) }
 

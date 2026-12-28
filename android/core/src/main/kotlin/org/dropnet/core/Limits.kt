@@ -32,8 +32,16 @@ internal object Limits {
     /** Pairs of sender and commitment remembered as delivered, in all and from one contact. */
     const val DELIVERED = 100_000
     const val DELIVERED_PER_CONTACT = 10_000
-    const val RECEIVE_KEYS = 4
+    // Usually four. Allow for keys awaiting a second expiry observation and keys from a clock set ahead.
+    const val RECEIVE_KEYS = 64
     const val NEW_KEY_HOURS = 168L
+
+    /** All zeroes is the on-wire choice to request no receipt, never the sender's secret. */
+    fun secret(random: java.security.SecureRandom): ByteArray {
+        val bytes = ByteArray(16)
+        do { random.nextBytes(bytes) } while (bytes.all { it == 0.toByte() })
+        return bytes
+    }
 
     /** `room` of HELLO: the lower of the limit per link and [left], rounded down to 0, 4, 8, 16, 32 or 64. */
     fun room(left: Int): Int = minOf(ROOM, left).let { if (it < 4) 0 else Integer.highestOneBit(it) }
@@ -42,7 +50,7 @@ internal object Limits {
     fun expires(now: Long, days: Int, random: Random): Long {
         require(days == 1 || days == 3 || days == 7) { "days" }
         val spread = (if (days == 1) 6 else 12) * HOUR_MILLIS
-        val end = now + days * 24 * HOUR_MILLIS - spread + (random.nextDouble() * 2 * spread).toLong()
+        val end = now + days * 24 * HOUR_MILLIS - spread + (random.nextDouble() * (2 * spread + 1)).toLong()
         return (end + HOUR_MILLIS - 1) / HOUR_MILLIS
     }
 

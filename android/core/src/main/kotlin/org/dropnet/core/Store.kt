@@ -13,7 +13,7 @@ internal object Sql {
         "CREATE INDEX envelope_held ON envelope(held, own, via, arrived)",
         "CREATE INDEX envelope_opened ON envelope(opened, held)",
         "CREATE TABLE receipt(id BLOB PRIMARY KEY NOT NULL, raw BLOB NOT NULL, expires INTEGER NOT NULL, had INTEGER NOT NULL)",
-        "CREATE TABLE due(id BLOB PRIMARY KEY NOT NULL, raw BLOB NOT NULL, expires INTEGER NOT NULL, release_at INTEGER NOT NULL)",
+        "CREATE TABLE due(id BLOB PRIMARY KEY NOT NULL, raw BLOB NOT NULL, expires INTEGER NOT NULL, release_at INTEGER NOT NULL, contact INTEGER)",
         "CREATE TABLE delivered(sender BLOB NOT NULL, commitment BLOB NOT NULL, until INTEGER NOT NULL, seen INTEGER, " +
             "PRIMARY KEY(sender, commitment))",
         "CREATE TABLE contact(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, ed BLOB NOT NULL, x BLOB NOT NULL, " +
@@ -42,6 +42,7 @@ internal object Sql {
     const val ENVELOPE_INSERT = "INSERT INTO envelope(id, raw, expires, own, via, arrived, opened, held) VALUES(?, ?, ?, ?, ?, ?, ?, 1)"
     const val ENVELOPE_OPENED = "UPDATE envelope SET opened = ? WHERE id = ?"
     const val ENVELOPE_DELETE = "DELETE FROM envelope WHERE id = ?"
+    const val ENVELOPE_CANCEL = "DELETE FROM envelope WHERE id = ? AND own = 1"
     const val ENVELOPE_FORGET = "UPDATE envelope SET raw = NULL, held = 0 WHERE id = ?"
     const val ENVELOPE_REMEMBER = "INSERT OR IGNORE INTO envelope(id, raw, expires, own, via, arrived, opened, held) " +
         "VALUES(?, NULL, ?, 0, '', ?, 1, 0)"
@@ -69,10 +70,16 @@ internal object Sql {
     const val RECEIPT_EXPIRE = "DELETE FROM receipt WHERE expires <= ?"
     const val EXPORT_RECEIPTS = "SELECT id, raw, expires FROM receipt WHERE id > ? AND expires > ? AND expires <= ? ORDER BY id LIMIT 256"
 
-    const val DUE_INSERT = "INSERT OR IGNORE INTO due(id, raw, expires, release_at) VALUES(?, ?, ?, ?)"
-    const val DUE_READY = "SELECT id, raw FROM due WHERE release_at <= ? OR release_at > ? LIMIT 64"
+    const val DUE_ADD_CONTACT = "ALTER TABLE due ADD COLUMN contact INTEGER"
+    const val DUE_PAGE = "SELECT id FROM due WHERE id > ? ORDER BY id LIMIT 64"
+    const val DUE_OWNER = "SELECT contact FROM message WHERE envelope = ? AND mine = 0 LIMIT 1"
+    const val DUE_ASSIGN = "UPDATE due SET contact = ? WHERE id = ?"
+    const val DUE_INSERT = "INSERT OR IGNORE INTO due(id, raw, expires, release_at, contact) VALUES(?, ?, ?, ?, ?)"
+    const val DUE_READY = "SELECT id, raw FROM due WHERE release_at <= ? LIMIT 64"
     const val DUE_NEXT = "SELECT min(release_at) FROM due"
     const val DUE_DELETE = "DELETE FROM due WHERE id = ?"
+    const val DUE_REMOVE = "DELETE FROM due WHERE ifnull(contact, 0) = ?"
+    const val DUE_CLEAR = "DELETE FROM due"
     const val DUE_EXPIRE = "DELETE FROM due WHERE expires <= ?"
 
     const val DELIVERED_HAS = "SELECT count(*) FROM delivered WHERE sender = ? AND commitment = ?"
@@ -85,7 +92,9 @@ internal object Sql {
     const val DELIVERED_OVER = "UPDATE delivered SET seen = ? WHERE until <= ? AND ifnull(seen, 0) = 0"
     const val DELIVERED_FORGET = "DELETE FROM delivered WHERE seen <= ?"
 
-    const val CONTACTS = "SELECT id, name, ed, x, state, pending_ed, pending_x, receive_key, receive_last FROM contact ORDER BY name LIMIT 10000"
+    private const val CONTACT_COLUMNS = "id, name, ed, x, state, pending_ed, pending_x, receive_key, receive_last"
+    const val CONTACTS = "SELECT $CONTACT_COLUMNS FROM contact ORDER BY name LIMIT 10000"
+    const val CONTACT_BY_ID = "SELECT $CONTACT_COLUMNS FROM contact WHERE id = ?"
     const val CONTACT_INSERT = "INSERT INTO contact(name, ed, x, state, pending_ed, pending_x) VALUES(?, ?, ?, ?, ?, ?)"
     const val CONTACT_UPDATE = "UPDATE contact SET ed = ?, x = ?, state = ?, pending_ed = ?, pending_x = ? WHERE id = ?"
     const val CONTACT = "SELECT count(*) FROM contact WHERE id = ?"
@@ -99,20 +108,20 @@ internal object Sql {
     /** Own messages have their time of writing in `received`, the others their time of arrival. */
     const val MESSAGES = "SELECT $MESSAGE_COLUMNS FROM message WHERE contact = ? ORDER BY received DESC, id DESC LIMIT ?"
     const val MESSAGE = "SELECT $MESSAGE_COLUMNS FROM message WHERE id = ?"
-    const val MESSAGE_STATE = "UPDATE message SET state = ? WHERE id = ?"
-    const val MESSAGE_CLOSED = "UPDATE message SET state = ? WHERE envelope = ? AND mine = 1 AND state = ?"
+    const val MESSAGE_STATE = "UPDATE message SET state = ?, secret = NULL WHERE id = ?"
+    const val MESSAGE_CLOSED = "UPDATE message SET state = ?, secret = NULL WHERE envelope = ? AND mine = 1 AND state = ?"
     const val MESSAGE_EXPIRED = "UPDATE message SET state = ?, secret = NULL WHERE mine = 1 AND state = ? AND expires <= ?"
-    const val MESSAGE_TAKEN = "UPDATE message SET taken = taken + 1 WHERE envelope = ? AND mine = 1"
+    const val MESSAGE_TAKEN = "UPDATE message SET taken = taken + 1 WHERE envelope = ? AND mine = 1 AND state = ? AND expires > ?"
     const val MESSAGE_DELETE = "DELETE FROM message WHERE id = ?"
     const val MESSAGES_DELETE = "DELETE FROM message WHERE contact = ?"
-    const val ON_WAY_TO = "SELECT $MESSAGE_COLUMNS FROM message WHERE contact = ? AND mine = 1 AND state = ? AND expires > ? LIMIT 1000"
+    const val ON_WAY_TO = "SELECT $MESSAGE_COLUMNS FROM message WHERE contact = ? AND mine = 1 AND state = ? LIMIT 1000"
     const val ON_WAY_COUNT = "SELECT count(*) FROM message WHERE mine = 1 AND state = ? AND expires > ?"
     const val LAST_WRITTEN = "SELECT max(created) FROM message WHERE mine = 1"
     const val UNREAD = "SELECT count(*) FROM message WHERE unread = 1"
     const val UNREAD_OF = "SELECT count(*) FROM message WHERE contact = ? AND unread = 1"
     const val MARK_READ = "UPDATE message SET unread = 0 WHERE contact = ? AND id <= ? AND unread = 1"
 
-    const val KEYS = "SELECT public, last_hour, due_seen FROM receive_key ORDER BY last_hour DESC LIMIT 16"
+    const val KEYS = "SELECT public, last_hour, due_seen FROM receive_key ORDER BY last_hour DESC LIMIT ${Limits.RECEIVE_KEYS}"
     const val KEY_INSERT = "INSERT INTO receive_key(public, last_hour, due_seen) VALUES(?, ?, NULL)"
     const val KEY_SEEN = "UPDATE receive_key SET due_seen = ? WHERE public = ?"
     const val KEY_DELETE = "DELETE FROM receive_key WHERE public = ?"
@@ -138,7 +147,7 @@ internal object Opening {
 }
 
 internal object Schema {
-    const val VERSION = 1L
+    const val VERSION = 2L
 
     /**
      * Creates the tables in a database that has none of this node, or checks that this version can use what it finds.
@@ -161,6 +170,27 @@ internal object Schema {
             db.query(Sql.META_GET, "schema") { if (it.isNull(0)) 0 else it.long(0) }.firstOrNull() ?: 0
         } catch (e: Exception) { throw IllegalStateException("The database cannot be read", e) }
         check(version <= VERSION) { "The database was written by a later version of DropNet ($version)" }
+        if (version == 1L) return db.transaction {
+            // Until now deleting a text lost the only link from a pending confirmation to its contact.
+            db.exec(Sql.DUE_ADD_CONTACT)
+            if (db.query(Sql.META_GET, "receipts") { it.long(0) }.firstOrNull() == 0L) {
+                db.exec(Sql.DUE_CLEAR)
+            } else {
+                var after = ByteArray(0)
+                while (true) {
+                    val page = db.query(Sql.DUE_PAGE, after) { it.bytes(0) }
+                    for (id in page) {
+                        val contact = db.query(Sql.DUE_OWNER, id) { it.long(0) }.firstOrNull() ?: continue
+                        if (db.count(Sql.CONTACT, contact) == 1) db.exec(Sql.DUE_ASSIGN, contact, id)
+                    }
+                    after = page.lastOrNull() ?: break
+                }
+                // Unattributable legacy confirmations cannot safely be published.
+                db.exec(Sql.DUE_REMOVE, 0)
+            }
+            db.exec(Sql.META_SET, "schema", VERSION)
+            Unit
+        }
         check(version == VERSION) { "The database is not one of DropNet" }
     }
 }
@@ -176,6 +206,9 @@ internal class Clock(private val stats: Stats, private val wall: () -> Long, pri
     }
 
     fun hour(): Long = now() / HOUR_MILLIS
+
+    /** A high-water mark by itself cannot confirm that a private key or replay record is due for deletion. */
+    fun confirmed(now: Long): Long = minOf(now, wall())
 
     /** The moment of [time] on the device's own clock, which may be behind [now]. */
     fun onWall(time: Long): Long = wall() + time - now()
@@ -309,10 +342,11 @@ internal class Known(val contact: Contact, val receiveKey: ByteArray?, val recei
 internal fun Db.count(sql: String, vararg args: Any?): Int = query(sql, *args) { it.long(0) }.single().toInt()
 
 /** A row that cannot be read as a contact is left out. */
-internal fun Db.contacts(): List<Known> = query(Sql.CONTACTS) { row ->
-    runCatching {
-        val pending = if (row.isNull(5)) null else PublicIdentity(row.bytes(5), row.bytes(6))
-        Known(Contact(row.long(0), row.text(1), PublicIdentity(row.bytes(2), row.bytes(3)), ContactState.values()[row.long(4).toInt()], pending),
-            if (row.isNull(7)) null else row.bytes(7), if (row.isNull(8)) 0 else row.long(8))
-    }.getOrNull()
-}.filterNotNull()
+private fun known(row: Db.Row): Known? = runCatching {
+    val pending = if (row.isNull(5)) null else PublicIdentity(row.bytes(5), row.bytes(6))
+    Known(Contact(row.long(0), row.text(1), PublicIdentity(row.bytes(2), row.bytes(3)), ContactState.values()[row.long(4).toInt()], pending),
+        if (row.isNull(7)) null else row.bytes(7), if (row.isNull(8)) 0 else row.long(8))
+}.getOrNull()
+
+internal fun Db.contacts(): List<Known> = query(Sql.CONTACTS, row = ::known).filterNotNull()
+internal fun Db.contact(id: Long): Known? = query(Sql.CONTACT_BY_ID, id, row = ::known).firstOrNull()

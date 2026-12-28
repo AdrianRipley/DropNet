@@ -41,7 +41,7 @@ interface Host {
     val identityProblem: IdentityProblem?
 
     /** Only for [IdentityProblem.LOST], after the user has confirmed. */
-    fun replaceIdentity(): Boolean
+    fun replaceIdentity(done: (Boolean) -> Unit)
 
     /** Deletes messages, contacts, envelopes and keys, then starts as a new installation. */
     fun eraseEverything(done: (Boolean) -> Unit)
