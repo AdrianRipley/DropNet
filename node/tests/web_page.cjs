@@ -49,6 +49,12 @@ async function check(page, address) {
   await wait('.messages li');
   expect(await focus('.chathead h1'), 'focus after opening chat');
   expect(await page.locator('.scroll').getAttribute('aria-label'), 'scroll area name');
+  expect(await page.locator('#days').inputValue() === '3', 'initial lifetime');
+  expect(await page.locator('.messages .day').count() >= 1, 'message day');
+  expect(await page.locator('.messages li:not(.mine) .state').first().innerText() === words.en['state.received'],
+    'incoming state');
+  expect(await page.locator('.messages .state svg[aria-hidden=true]').count() ===
+    await page.locator('.messages li').count(), 'one decorative sign per message');
   const more = '.messages li:last-child [data-focus="more"]';
   await key(more);
   await key('[data-focus="cancel"]');
@@ -59,7 +65,7 @@ async function check(page, address) {
   expect(await focus('[data-focus="cancel"]'), 'return from dialog');
   await key('[data-focus="cancel"]');
   await key('[data-confirm]');
-  await page.getByText(/Cancelled$/).first().waitFor();
+  await page.locator('.messages').getByText(/Cancelled$/).first().waitFor();
   expect(await focus(more), 'focus after cancellation');
   const input = page.locator('#text');
   await input.fill('a'.repeat(799));
@@ -92,8 +98,25 @@ async function check(page, address) {
   await page.setViewportSize({width: 320, height: 640});
   await key('.back');
   expect(await focus('a[href="#/chat/1"]'), 'return to row');
+  await key('[data-section="contacts"]');
+  await key('a[href="#/contact/4"]');
+  await wait('.changed');
+  const verify = page.locator('.comparison .primary');
+  expect(await verify.isDisabled(), 'new code starts unconfirmed');
+  await key('.comparison .check input', 'Space');
+  expect(await verify.isEnabled(), 'checkbox enables verification');
+  await page.evaluate(() => {
+    contact(4).code = contact(1).code;
+    render();
+  });
+  expect(await verify.isDisabled() && !await page.locator('.comparison .check input').isChecked(),
+    'changing the displayed code clears confirmation');
   await click('[data-section="network"]');
   await wait('#language');
+  await key('.network summary');
+  for (const face of ['RethinkSans', 'SplineSansMono']) {
+    expect(await page.locator(`.licences a[href="/OFL-${face}.txt"]`).isVisible(), face + ' licence');
+  }
   const running = page.locator('.check input').first();
   const before = await running.isChecked();
   await page.evaluate(() => {
@@ -123,6 +146,8 @@ async function check(page, address) {
     expect(await fits(), language + ' chat width');
     await zoom('200%');
     expect(await fits(), language + ' chat at 200%');
+    expect(await page.locator('.messages .count').first().evaluate(node =>
+      node.clientHeight <= parseFloat(getComputedStyle(node).lineHeight) + 1), language + ' counted state');
     await zoom('');
     await click('[data-section="network"]');
   }

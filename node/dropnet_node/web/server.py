@@ -47,8 +47,8 @@ CHUNK_BYTES = 65536
 EVENT_PAUSE_SECONDS = 0.2
 PING_SECONDS = 15
 
-CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
-       "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; "
+       "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 HEADERS = (('Content-Security-Policy', CSP), ('X-Content-Type-Options', 'nosniff'),
            ('Referrer-Policy', 'no-referrer'), ('Cache-Control', 'no-store'),
            ('Cross-Origin-Resource-Policy', 'same-origin'), ('Cross-Origin-Opener-Policy', 'same-origin'))
@@ -56,7 +56,11 @@ STATIC = {'/': ('index.html', 'text/html; charset=utf-8'),
           '/app.js': ('app.js', 'text/javascript; charset=utf-8'),
           '/style.css': ('style.css', 'text/css; charset=utf-8'),
           '/strings.json': ('strings.json', 'application/json'),
-          '/icon.svg': ('icon.svg', 'image/svg+xml')}
+          '/icon.svg': ('icon.svg', 'image/svg+xml'),
+          '/RethinkSans.ttf': ('RethinkSans.ttf', 'font/ttf'),
+          '/SplineSansMono.ttf': ('SplineSansMono.ttf', 'font/ttf'),
+          '/OFL-RethinkSans.txt': ('OFL-RethinkSans.txt', 'text/plain; charset=utf-8'),
+          '/OFL-SplineSansMono.txt': ('OFL-SplineSansMono.txt', 'text/plain; charset=utf-8')}
 REASONS = {200: 'OK', 400: 'Bad Request', 403: 'Forbidden', 404: 'Not Found', 405: 'Method Not Allowed',
            413: 'Content Too Large', 415: 'Unsupported Media Type', 429: 'Too Many Requests',
            431: 'Request Header Fields Too Large', 500: 'Internal Server Error'}

@@ -37,28 +37,101 @@ function h(tag, props, ...children) {
   return node;
 }
 
-function icon(path) {
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('focusable', 'false');
-  const shape = document.createElementNS(ns, 'path');
-  shape.setAttribute('d', path);
-  shape.setAttribute('fill', 'none');
-  shape.setAttribute('stroke', 'currentColor');
-  shape.setAttribute('stroke-width', '1.8');
-  shape.setAttribute('stroke-linecap', 'round');
-  shape.setAttribute('stroke-linejoin', 'round');
-  svg.append(shape);
+const ICONS = {
+  chats: 'M1 4Q1 2 4 2H14Q17 2 17 5V10Q17 13 14 13H8L3 17V13Q1 13 1 11Z',
+  contacts: 'M5.5 2a3 3 0 1 1 0 6a3 3 0 1 1 0-6 M1 16V14Q1 11 5.5 11Q10 11 10 14V16 M12 3a2.5 2.5 0 0 1 0 5 M13 11Q17 11 17 15V16',
+  network: 'M4 5a2 2 0 1 1 0 4a2 2 0 1 1 0-4 M14 2a2 2 0 1 1 0 4a2 2 0 1 1 0-4 M11 12a2 2 0 1 1 0 4a2 2 0 1 1 0-4 M6 6L12 4.5 M5 9L9.5 13 M12 12L14 6',
+  back: 'M12 2 L5 9 12 16',
+  next: 'M6 3l6 6-6 6',
+  plus: 'M2 9h14 M9 2v14',
+  info: 'M9 1a8 8 0 1 1 0 16a8 8 0 1 1 0-16 M9 8v5 M9 5h.01',
+  more: 'M3 9h.1 M9 9h.1 M15 9h.1',
+  waiting: 'M9 1a8 8 0 1 1 0 16a8 8 0 1 1 0-16 M9 4.5V9l3.6 2.2',
+  travelling: 'M5 12H3Q1 12 1 10V3Q1 1 3 1H10Q12 1 12 3V5 M6 8Q6 6 8 6H15Q17 6 17 8V15Q17 17 15 17H8Q6 17 6 15Z',
+  received: 'M1 4Q1 3 2 3H16Q17 3 17 4V14Q17 15 16 15H2Q1 15 1 14Z M2 4l7 6 7-6',
+  expired: 'M3 1.5h12 M3 16.5h12 M4 2Q4 7 9 9Q14 11 14 16 M14 2Q14 7 9 9Q4 11 4 16 M7 14h4',
+  cancelled: 'M9 1a8 8 0 1 1 0 16a8 8 0 1 1 0-16 M6 6l6 6 M6 12l6-6',
+  delivered: 'M9,0a9,9 0,1 1,0 18a9,9 0,1 1,0 -18Z M3.636,8.364L7,11.727L14.364,4.364A0.9,0.9 0,0 1,15.636 5.636L7.636,13.636A0.9,0.9 0,0 1,6.364 13.636L2.364,9.636A0.9,0.9 0,0 1,3.636 8.364Z',
+  verified: 'M9 1L12 2.5L15 3L15.5 6L17 9L15.5 12L15 15L12 15.5L9 17L6 15.5L3 15L2.5 12L1 9L2.5 6L3 3L6 2.5Z M5.5 9L8 11.5L12.5 6.5',
+  key_changed: 'M8 2Q9 .3 10 2L17 14Q18 16 16 16H2Q0 16 1 14Z M9 6v4 M9 13h.05',
+  pending: 'M9 1a8 8 0 1 1 0 16a8 8 0 1 1 0-16 M6 6A3 2.7 0 1 1 10 8.6Q9 9 9 10.5 M9 13.5h.05',
+  edit: 'M3 11L13 1L17 5L7 15L2 16Z M11 3L15 7',
+  bin: 'M2 4H16 M7 1H11 M4 5L5 17H13L14 5 M9 8V13',
+  stop: 'M9 1a8 8 0 1 1 0 16a8 8 0 1 1 0-16 M6 6H12V12H6Z',
+  copy: 'M6 3H3V17H15V3H12 M6 1H12V5H6Z M6 9H12 M6 13H10',
+  compose: 'M8 3H3Q1 3 1 5V15Q1 17 3 17H13Q15 17 15 15V10 M6 9L14 1L17 4L9 12L5 13Z',
+  invalid: 'M9 1a8 8 0 1 1 0 16a8 8 0 1 1 0-16 M9 5V10 M9 13H9.05',
+  qr: 'M1 1h6v6H1Z M11 1h6v6h-6Z M1 11h6v6H1Z M11 11h2v2h4v4 M11 16v1',
+  encounter: 'M2 1H8V14H2Z M11 4H17V17H11Z M5 11H5.1 M14 14H14.1',
+  carried: 'M2 6H16L17 16H1Z M6 6V4A3 3 0 0 1 12 4V6 M2 7L9 12L16 7',
+  storage: 'M2 7L4 2H14L16 7V16H2Z M2 9H16 M5 12.5H5.1 M9 12.5H13',
+  file: 'M3 1H11L15 5V17H3Z M10 1v5H15 M6 10H12 M6 13H10',
+  report: 'M2 2V16H17 M6 12V9 M10.5 12V3 M15 12V6',
+  about: 'M258 256A98 98 0 1 1 62 256A98 98 0 1 1 258 256ZM224 256A64 64 0 1 0 96 256A64 64 0 1 0 224 256Z M388 256A58 58 0 1 1 272 256A58 58 0 1 1 388 256ZM354 256A24 24 0 1 0 306 256A24 24 0 1 0 354 256Z M462 256A30 30 0 1 1 402 256A30 30 0 1 1 462 256Z',
+};
+
+function vector(tag, attributes) {
+  const part = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [name, value] of Object.entries(attributes)) part.setAttribute(name, value);
+  return part;
+}
+
+function drawing(viewBox, kind) {
+  return vector('svg', { viewBox, class: kind, 'aria-hidden': 'true', focusable: 'false' });
+}
+
+function icon(name) {
+  const svg = drawing(name === 'about' ? '56 56 400 400' : '0 0 18 18', 'sign');
+  const paint = name === 'delivered' || name === 'about'
+    ? { fill: 'currentColor', 'fill-rule': 'evenodd' }
+    : { fill: 'none', stroke: 'currentColor', 'stroke-width': name === 'more' ? 2.7 : 1.8,
+      'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
+  svg.append(vector('path', { d: ICONS[name], ...paint }));
   return svg;
 }
 
-const ICONS = {
-  chats: 'M4 5h16v11H10l-5 4v-4H4z',
-  contacts: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-4 4-6 8-6s7 2 8 6',
-  network: 'M6 18a2 2 0 1 0 0 .1zM18 18a2 2 0 1 0 0 .1zM12 6a2 2 0 1 0 0 .1zM11 8l-4 8M13 8l4 8M8 18h8',
-};
+// Still drops on a triangular grid. Group dots by diameter to keep the SVG small.
+function rain(scene) {
+  const [height, drops] = {
+    intro: [444, [[1022, 510, 338, 37, .74], [258, 204, 127, 53, 1], [631, 98, 36, 35, 1, true]]],
+    start: [324, [[-70, 405, 314, 45, .8], [720, 184, 121, 55, 1, true], [330, 79, 6, 40, 1, true]]],
+    chats: [492, [[957, -100, 345, 46, .7], [330, 300, 155, 60, 1], [730, 435, 30, 51, 1, true]]],
+    thread: [576, [[1024, 546, 320, 50, .78], [568, 207, 146, 52, 1, true], [149, 290, 8, 42, 1, true]]],
+  }[scene];
+  const svg = drawing(`0 0 1080 ${height}`, 'rain');
+  const pitch = 9.35, step = pitch * Math.sqrt(3) / 2;
+  const cols = Math.round(1080 / pitch), rows = Math.round(height / step);
+  const paths = new Map();
+  for (let j = 0; j < rows; j++) {
+    const y = (height - (rows - 1) * step) / 2 + j * step;
+    const edge = Math.min(1, y / (pitch * 3.5), (height - y) / (pitch * 3.5));
+    for (let i = 0; i < cols; i++) {
+      const x = (1080 - (cols - .5) * pitch) / 2 + (i + .5 * (j % 2)) * pitch;
+      let power = 0, warm = false;
+      for (const [cx, cy, radius, span, gain, apricot] of drops) {
+        const distance = Math.abs(Math.hypot(x - cx, y - cy) - radius);
+        if (distance >= span) continue;
+        const weight = gain * Math.cos(distance / span * Math.PI / 2) ** 2;
+        if (weight > power) {
+          power = weight;
+          warm = apricot && weight > .052;
+        }
+      }
+      const width = Math.round(pitch * (.19 + .755 * power) * edge);
+      if (width) {
+        const key = warm ? -width : width;
+        paths.set(key, (paths.get(key) || '') + `M${Math.round(x)} ${Math.round(y)}h0`);
+      }
+    }
+  }
+  for (const [width, d] of paths) {
+    svg.append(vector('path', { d, class: width < 0 ? 'warm' : '', stroke: 'currentColor',
+      'stroke-linecap': 'round', 'stroke-width': Math.abs(width) }));
+  }
+  return svg;
+}
+
+const signature = () => document.getElementById('signature').content.cloneNode(true);
 
 // Replaces the children of `box` to match `items`, keeping unchanged rows and the keyboard focus.
 function sync(box, items, keyOf, signatureOf, build) {
@@ -132,6 +205,19 @@ function time(ms) {
   return new Intl.DateTimeFormat(document.documentElement.lang, format).format(date);
 }
 
+function day(ms) {
+  const date = new Date(ms);
+  const today = new Date();
+  const yesterday = new Date();
+  yesterday.setDate(today.getDate() - 1);
+  const locale = document.documentElement.lang;
+  const offset = date.toDateString() === today.toDateString() ? 0
+    : date.toDateString() === yesterday.toDateString() ? -1 : null;
+  if (offset === null) return date.toLocaleDateString(locale, { dateStyle: 'medium' });
+  const label = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(offset, 'day');
+  return label[0].toLocaleUpperCase(locale) + label.slice(1);
+}
+
 function size(bytes) {
   const units = ['B', 'kB', 'MB', 'GB'];
   let at = 0;
@@ -139,8 +225,11 @@ function size(bytes) {
   return `${new Intl.NumberFormat(document.documentElement.lang, { maximumFractionDigits: 1 }).format(bytes)} ${units[at]}`;
 }
 
-function stateText(message) {
-  return t(`state.${message.state}`, { n: message.takenBy });
+function messageState(message) {
+  const [word, count] = t(`state.${message.state}`, { n: message.takenBy }).split(' · ');
+  return h('span', { class: 'state' },
+    h('span', { class: 'tag' }, icon(message.state), word + (count ? ' ·' : '')),
+    count && h('span', { class: 'count' }, ' ', count));
 }
 
 function say(message, show = true) {
@@ -297,7 +386,7 @@ function notice(name, title, ...lines) {
   live.textContent = '';
   document.title = 'DropNet';
   show(name, h('main', { class: 'center' }, h('div', { class: 'card' },
-    heading(t(title)), lines.map(line => h('p', null, t(line))))));
+    signature(), heading(t(title)), lines.map(line => h('p', null, t(line))))));
   app.querySelector('h1').focus();
 }
 
@@ -311,7 +400,7 @@ function gate(used) {
 
 function intro() {
   show('intro', h('main', { class: 'center' }, h('div', { class: 'card' },
-    h('h1', null, t('intro.title')),
+    signature(), rain('intro'), h('h1', null, t('intro.title')),
     h('p', null, t('intro.what')),
     h('p', null, t('intro.not')),
     h('p', null, t(data.identity ? 'intro.part' : 'intro.partCarrier')),
@@ -323,12 +412,12 @@ function intro() {
 }
 
 function frame() {
-  const link = name => h('a', { href: `#/${name}`, 'data-section': name }, icon(ICONS[name]),
+  const link = name => h('a', { href: `#/${name}`, 'data-section': name }, icon(name),
     h('span', null, t(`nav.${name}`)), name === 'chats' && h('span', { class: 'badge', hidden: true }));
   const skip = h('a', { class: 'skip button', href: '#main', onclick: event => { event.preventDefault(); document.getElementById('main').focus(); } }, t('app.skip'));
   show('main', h('div', { class: 'shell' },
     skip,
-    h('nav', { 'aria-label': t('app.sections') }, (data.identity ? ['chats', 'contacts', 'network'] : ['network']).map(link)),
+    h('nav', { 'aria-label': t('app.sections') }, signature(), (data.identity ? ['chats', 'contacts', 'network'] : ['network']).map(link)),
     h('div', { class: 'body' }, h('div', { id: 'banners', role: 'status' }), h('main', { id: 'main', tabindex: '-1' }))));
   app.firstChild.dataset.identity = data.identity ? '1' : '';
 }
@@ -341,7 +430,7 @@ function banners() {
   if (data.overview.clock_suspect) list.push(['clock', 'banner.clock', false]);
   const here = location.hash === '#/network';
   sync(document.getElementById('banners'), list, item => item[0], () => here, ([, key, toNetwork]) =>
-    h('p', { class: 'banner' }, h('span', null, t(key)), toNetwork && !here && h('a', { href: '#/network' }, t('banner.network'))));
+    h('p', { class: 'banner' }, icon('invalid'), h('span', null, t(key)), toNetwork && !here && h('a', { href: '#/network' }, t('banner.network'))));
 }
 
 // Routes
@@ -395,8 +484,9 @@ function render() {
 
 const heading = (label, props) => h('h1', { tabindex: '-1', ...props }, label);
 const flashBox = () => flash && h('p', { class: 'card flash' }, flash);
-const tag = c => h('span', { class: `tag ${c.state}` }, t(`contact.${c.state}`));
-const avatar = c => h('span', { class: 'avatar', 'aria-hidden': 'true' }, [...(c.name || '?')][0].toUpperCase());
+const tag = c => h('span', { class: `tag ${c.state}` }, icon(c.state), t(`contact.${c.state}`));
+const initial = c => [...(c.name || '?')][0].toUpperCase();
+const avatar = c => h('span', { class: 'avatar', 'aria-hidden': 'true' }, initial(c));
 
 // Chats: the list, and beside or instead of it the open conversation
 
@@ -404,7 +494,7 @@ function chatsView() {
   const rows = h('ul', { class: 'rows' });
   const empty = h('div', { class: 'empty' });
   const list = h('section', { class: 'list' },
-    h('header', null, heading(t('chats.title')), h('a', { class: 'button', href: '#/add' }, t('chats.add'))),
+    h('header', null, heading(t('chats.title')), h('a', { class: 'button', href: '#/add' }, icon('plus'), t('chats.add'))),
     rows, empty);
   const panel = h('section', { class: 'conversation' });
   const node = h('div', { class: 'chats' }, list, panel);
@@ -418,8 +508,9 @@ function chatsView() {
       'aria-current': open?.id === chat.contact ? 'true' : null,
     },
     avatar(c), h('span', { class: 'name', dir: 'auto' }, c.name),
-    c.state === 'key_changed' ? h('strong', { class: 'preview warning' }, t('contact.key_changed'))
+    c.state === 'key_changed' ? tag(c)
       : h('span', { class: 'preview', dir: 'auto' }, chat.last.mine ? t('chats.you', { text: body }) : body),
+    chat.last.mine && c.state !== 'key_changed' && messageState(chat.last),
     h('span', { class: 'when' }, time(chat.last.time)),
     chat.unread > 0 && h('span', { class: 'badge' }, h('span', { 'aria-hidden': 'true' }, String(chat.unread)),
       h('span', { class: 'sr' }, t('nav.unread', { n: chat.unread })))));
@@ -431,7 +522,8 @@ function chatsView() {
     node.classList.toggle('open', id !== null);
     if ((open?.id ?? null) !== id || !panel.firstChild) {
       open = id === null ? null : conversation(id);
-      panel.replaceChildren(...(open ? open.nodes : [h('p', { class: 'center muted' }, t('chats.pick'))]));
+      panel.replaceChildren(...(open ? open.nodes : [
+        h('div', { class: 'pick' }, rain('chats'), h('p', null, t('chats.pick')))]));
       if (open) requestAnimationFrame(open.focus);
     }
     const chats = data.chats.filter(chat => contact(chat.contact));
@@ -440,7 +532,7 @@ function chatsView() {
     empty.hidden = chats.length > 0;
     const verified = data.contacts.filter(c => c.state === 'verified');
     sync(empty, chats.length ? [] : [verified.length], () => 'empty', () => verified.map(c => [c.id, c.name]), () =>
-      h('div', null, h('h2', null, t('chats.emptyTitle')),
+      h('div', null, rain(verified.length ? 'chats' : 'start'), h('h2', null, t('chats.emptyTitle')),
         h('p', { class: 'muted' }, t(verified.length ? 'chats.emptyContact' : 'chats.emptyNoContact')),
         h('p', { class: 'actions' }, verified.length
           ? verified.slice(0, 5).map(c => h('a', { class: 'button', href: `#/chat/${c.id}` }, c.name))
@@ -463,21 +555,23 @@ function conversation(id) {
   let refused = '';     // what the program did not take as read: not asked again as it is
   const name = heading('', { dir: 'auto' });
   const status = h('span', { class: 'tag' });
+  const disc = avatar({ name: '' });
   const head = h('header', { class: 'chathead' },
-    h('a', { class: 'button quiet back', href: '#/chats', 'aria-label': t('app.back') }, '←'),
+    h('a', { class: 'button quiet back', href: '#/chats', 'aria-label': t('app.back') }, icon('back')), disc,
     h('div', { class: 'who' }, name, status),
-    h('a', { class: 'button quiet', href: `#/contact/${id}` }, t('chat.details')));
+    h('a', { class: 'button quiet details', href: `#/contact/${id}`, 'aria-label': t('chat.details') },
+      icon('info'), h('span', null, t('chat.details'))));
   const older = h('button', { class: 'quiet', hidden: true, onclick: () => {
     limit = Math.min(limit + PAGE, data.maxMessages);
     load();
   } }, t('chat.older'));
-  const none = h('p', { class: 'muted', hidden: true }, t('chat.none'));
+  const none = h('div', { class: 'empty', hidden: true }, t('chat.none'));
   const unreadOlder = h('p', { class: 'note', hidden: true }, t('chat.unreadOlder'));
   const list = h('ol', { class: 'messages', 'aria-label': t('chat.messages') });
   const failed = h('p', { role: 'alert', hidden: true }, t('app.failed'));
   const scroll = h('div', { class: 'scroll', tabindex: '0', role: 'region', 'aria-label': t('chat.messages') },
     failed, unreadOlder, older, none, list,
-    h('details', { class: 'legend' }, h('summary', null, t('chat.legendTitle')), h('p', null, t('chat.legend'))));
+    h('details', { class: 'legend' }, h('summary', null, icon('next'), t('chat.legendTitle')), h('p', null, t('chat.legend'))));
   const composer = h('div', { class: 'composer' });
 
   const input = h('textarea', {
@@ -529,19 +623,25 @@ function conversation(id) {
     text(left, left.hidden ? '' : over > 0 ? t('chat.over', { n: over }) : t('chat.left', { n: -over }));
   }
 
-  function item(message) {
+  function item({ message, newDay }) {
     const onWay = message.state === 'waiting' || message.state === 'travelling';
     const open = actionsFor === message.id;
     const button = (focus, key, run, danger) =>
-      h('button', { class: danger ? 'danger' : '', 'data-focus': focus, onclick: run }, t(key));
+      h('button', { class: danger ? 'danger' : '', 'data-focus': focus, onclick: run },
+        icon({ copy: 'copy', delete: 'bin', cancel: 'stop' }[focus]), t(key));
     return h('li', { class: message.mine ? 'mine' : '' },
-      h('p', { class: message.unsupported ? 'bubble unsupported' : 'bubble', dir: 'auto' }, message.unsupported ? t('msg.unsupported') : message.text),
-      h('div', { class: 'meta' },
-        h('span', null, message.mine ? `${time(message.time)} · ${stateText(message)}` : time(message.time)),
+      newDay && h('div', { class: 'day' }, day(message.time)),
+      h('div', { class: 'line' },
+        h('p', { class: message.unsupported ? 'bubble unsupported' : 'bubble', dir: 'auto' },
+          message.unsupported ? t('msg.unsupported') : message.text),
+        h('div', { class: 'meta' },
+          h('span', { class: 'when' }, new Date(message.time).toLocaleTimeString(document.documentElement.lang,
+            { hour: '2-digit', minute: '2-digit' }), ' ·'),
+          messageState(message)),
         h('button', {
           class: 'quiet', 'data-focus': 'more', 'aria-expanded': String(open), 'aria-label': t('chat.actions'),
           onclick: () => { actionsFor = open ? null : message.id; draw(); },
-        }, '⋯')),
+        }, icon('more'))),
       open && h('div', { class: 'actions' },
         onWay && button('cancel', 'chat.cancel', () => confirm('chat.cancelTitle', 'chat.cancelText', 'chat.cancel', async () => {
           const answer = await act('cancel', { message: message.id });
@@ -559,9 +659,13 @@ function conversation(id) {
   function draw() {
     const atEnd = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 40;
     const today = new Date().toDateString();
-    sync(list, shown, message => message.id, message => [message, actionsFor === message.id, today], item);
+    const items = shown.map((message, i) => ({
+      message, newDay: !i || new Date(message.time).toDateString() !== new Date(shown[i - 1].time).toDateString(),
+    }));
+    sync(list, items, item => item.message.id, item => [item, actionsFor === item.message.id, today], item);
     older.hidden = shown.length < limit || limit >= data.maxMessages;
     none.hidden = shown.length > 0;
+    if (!none.hidden && !none.children.length) none.prepend(rain('thread'));
     if (first || atEnd) scroll.scrollTop = scroll.scrollHeight;
   }
 
@@ -619,7 +723,7 @@ function conversation(id) {
     shownCode = c?.code;
     if (!c) {
       text(name, t('chat.gone'));
-      status.hidden = true;
+      disc.hidden = status.hidden = true;
       shown = [];
       list.replaceChildren();
       older.hidden = unreadOlder.hidden = true;
@@ -627,15 +731,17 @@ function conversation(id) {
       return;
     }
     text(name, c.name);
-    status.hidden = false;
-    status.className = `tag ${c.state}`;
-    text(status, t(`contact.${c.state}`));
+    text(disc, initial(c));
+    disc.hidden = status.hidden = false;
     text(inputLabel, t('chat.input', { name: c.name }));
     if (mode !== c.state) {
       mode = c.state;
-      composer.replaceChildren(...(c.state === 'verified' ? [form] : [
-        h('p', { class: 'note' }, t(c.state === 'pending' ? 'chat.pending' : 'chat.keyChanged')),
-        h('a', { class: 'button primary', href: `#/contact/${id}` }, t('chat.verify'))]));
+      status.className = `tag ${c.state}`;
+      status.replaceChildren(icon(c.state), t(`contact.${c.state}`));
+      composer.replaceChildren(c.state === 'verified' ? form :
+        h('div', { class: c.state === 'pending' ? 'blocked' : 'blocked changed' },
+          h('p', { class: 'note' }, icon(c.state), t(c.state === 'pending' ? 'chat.pending' : 'chat.keyChanged')),
+          h('a', { class: 'button primary', href: `#/contact/${id}` }, t('chat.verify'))));
     }
     count();
     load();
@@ -657,7 +763,7 @@ async function copy(value) {
 function confirm(title, body, yes, run, values, no) {
   const close = () => dialog.close();
   const dialog = h('dialog', { 'aria-labelledby': 'ask', 'aria-describedby': 'ask-text', onclose: () => dialog.remove() },
-    h('h2', { id: 'ask' }, t(title, values)),
+    icon(no ? 'pending' : 'invalid'), h('h2', { id: 'ask' }, t(title, values)),
     h('p', { id: 'ask-text' }, t(body, values)),
     h('div', { class: 'actions' },
       h('button', { autofocus: true, onclick: close }, t(no || 'app.cancel')),
@@ -675,35 +781,40 @@ function safetyNumber(number) {
 }
 
 function contactsView() {
-  const rows = h('ul', { class: 'rows card' });
-  const none = h('p', { class: 'muted' }, t('contacts.none'));
+  const rows = h('ul', { class: 'rows' });
+  const none = h('div', { class: 'empty' }, t('contacts.none'));
   const me = data.identity;
-  const node = h('div', { class: 'page' },
+  const node = h('div', { class: 'page' }, h('div', { class: 'contacts' },
     heading(t('contacts.title')),
-    h('section', { class: 'card', 'aria-labelledby': 'mine' },
-      h('h2', { id: 'mine' }, t('contacts.mine')),
+    h('section', { 'aria-labelledby': 'mine' },
+      h('h2', { id: 'mine' }, icon('qr'), t('contacts.mine')),
       h('p', { class: 'muted' }, t('contacts.mineText')),
       data.qr ? h('img', { class: 'qr', src: `${base}code.svg`, alt: t('contacts.qr') }) : h('p', null, t('contacts.noQr')),
       h('p', { class: 'small muted' }, t('contacts.codeLabel')),
       h('p', { class: 'code' }, me.code),
-      h('p', null, h('button', { onclick: () => copy(me.code) }, t('contacts.copyCode'))),
+      h('p', null, h('button', { onclick: () => copy(me.code) }, icon('copy'), t('contacts.copyCode'))),
       h('h2', null, t('contacts.myNumber')),
       h('p', { class: 'muted' }, t('contacts.myNumberText')),
       safetyNumber(me.number)),
-    h('section', null,
-      h('h2', null, t('contacts.list')),
-      h('p', null, h('a', { class: 'button primary', href: '#/add' }, t('add.title'))),
-      none, rows));
+    h('section', { class: 'people' },
+      h('header', null, h('h2', null, t('contacts.list')),
+        h('a', { class: 'button primary', href: '#/add' }, icon('plus'), t('add.title'))),
+      none, rows)));
   return {
     node,
     update() {
       none.hidden = data.contacts.length > 0;
+      if (!none.hidden && !none.children.length) none.prepend(rain('chats'));
       rows.hidden = data.contacts.length === 0;
       sync(rows, data.contacts, c => c.id, c => [c.name, c.state], c => h('li', null,
         h('a', { class: 'row', href: `#/contact/${c.id}`, 'data-focus': 'open' },
-          avatar(c), h('span', { class: 'name' }, c.name), h('span', { class: 'preview' }, tag(c)))));
+          avatar(c), h('span', { class: 'name', dir: 'auto' }, c.name), tag(c))));
     },
   };
+}
+
+function backToContacts() {
+  return h('a', { class: 'button quiet', href: '#/contacts' }, icon('back'), t('contacts.title'));
 }
 
 function addView() {
@@ -711,8 +822,7 @@ function addView() {
   const code = h('textarea', { id: 'code', rows: '3', autocomplete: 'off', spellcheck: 'false', required: true });
   const result = h('p', { class: 'card flash', role: 'alert', hidden: true });
   const node = h('div', { class: 'page' },
-    heading(t('add.title')),
-    h('p', null, h('a', { href: '#/contacts' }, `← ${t('contacts.title')}`)),
+    h('header', null, heading(t('add.title')), backToContacts()),
     h('form', {
       class: 'card', novalidate: true,
       onsubmit: event => { event.preventDefault(); add(); },
@@ -751,11 +861,11 @@ function addView() {
 }
 
 function contactView({ id }) {
-  const box = h('div');
-  const title = heading('');
-  const note = flashBox();
-  const node = h('div', { class: 'page' }, title,
-    h('p', null, h('a', { href: '#/contacts' }, `← ${t('contacts.title')}`)), note, box);
+  const box = h('div', { class: 'comparison' });
+  const title = heading('', { dir: 'auto' });
+  const status = h('div');
+  const node = h('div', { class: 'page contact' },
+    h('header', null, title, status, backToContacts()), flashBox(), box);
   let built = null;    // the key and state that the panel shows
   let moved = false;
 
@@ -781,10 +891,10 @@ function contactView({ id }) {
     const verified = c.state === 'verified';
     rename.value = c.name;
     return [
-      h('p', null, tag(c)),
-      verified && h('p', null, h('a', { class: 'button primary', href: `#/chat/${id}` }, t('detail.write'))),
-      h('section', { class: changed ? 'card changed' : 'card' },
-        changed && [h('h2', null, t('detail.changedTitle')), h('p', null, t('detail.changedText', { name: c.name }))],
+      changed && h('section', { class: 'changed' }, icon('key_changed'),
+        h('div', null, h('h2', null, t('detail.changedTitle')), h('p', null, t('detail.changedText', { name: c.name })))),
+      h('section', null,
+        verified && h('p', null, h('a', { class: 'button primary', href: `#/chat/${id}` }, icon('compose'), t('detail.write'))),
         h('h2', null, t('detail.number', { name: c.name })),
         moved && h('p', { role: 'alert' }, h('strong', null, t('detail.moved'))),
         h('p', { class: 'muted' }, verified ? t('detail.verifiedText') : t('detail.compare', { name: c.name })),
@@ -792,7 +902,7 @@ function contactView({ id }) {
         !verified && h('p', { class: 'muted' }, t('detail.compareMine', { name: c.name })),
         !verified && verification(c)),
       h('form', {
-        class: 'card',
+        class: 'rename',
         onsubmit: async event => {
           event.preventDefault();
           const answer = await act('rename', { contact: id, name: rename.value });
@@ -801,13 +911,13 @@ function contactView({ id }) {
       },
       h('div', { class: 'field' }, h('label', { for: 'rename' }, t('detail.rename')), rename),
       h('div', { class: 'actions' },
-        h('button', { type: 'submit' }, t('detail.save')),
+        h('button', { type: 'submit' }, icon('edit'), t('detail.save')),
         h('button', {
           class: 'danger', type: 'button',
           onclick: () => confirm('detail.removeTitle', 'detail.removeText', 'detail.remove', async () => {
             if (await act('remove', { contact: id })) location.hash = '#/contacts';
           }, { name: c.name }),
-        }, t('detail.remove')))),
+        }, icon('bin'), t('detail.remove')))),
     ].flat().filter(Boolean);
   }
 
@@ -817,6 +927,7 @@ function contactView({ id }) {
       const c = contact(id);
       if (!c) {
         text(title, t('chat.gone'));
+        status.replaceChildren();
         box.replaceChildren();
         built = null;
         return;
@@ -826,6 +937,7 @@ function contactView({ id }) {
       if (signature === built?.signature) return;
       moved = built !== null && built.code !== c.code;
       built = { signature, code: c.code };
+      status.replaceChildren(tag(c));
       box.replaceChildren(...panel(c));
     },
   };
@@ -840,6 +952,9 @@ function networkView() {
   const links = h('ul', { class: 'links' });
   const numbers = h('dl', { class: 'numbers' });
   const notices = h('ul');
+  const fonts = h('ul', { class: 'licences' }, ['Rethink Sans', 'Spline Sans Mono'].map(name =>
+    h('li', null, h('a', { href: `/OFL-${name.replaceAll(' ', '')}.txt`, target: '_blank', rel: 'noopener' },
+      `${name} · SIL OFL 1.1`))));
   const about = h('p');
 
   const result = h('p', { role: 'status' });
@@ -909,7 +1024,7 @@ function networkView() {
   });
 
   const card = (title, ...content) => h('section', { class: 'card' }, h('h2', null, t(title)), content);
-  const node = h('div', { class: 'page' },
+  const node = h('div', { class: 'page network' },
     heading(t('net.title')),
     !me && h('p', { class: 'card' }, t('intro.partCarrier')),
     card('net.part', h('label', { class: 'check' }, running, h('span', null, t('net.running')))),
@@ -919,18 +1034,18 @@ function networkView() {
       h('label', { class: 'check' }, receipts, h('span', null, t('net.receipts'))),
       h('p', { class: 'muted small' }, t('net.receiptsText'))),
     card('net.files', h('p', { class: 'muted' }, t('net.filesText')),
-      h('p', null, h('a', { class: 'button', href: `${base}export.dropnet`, download: 'messages.dropnet' }, t('net.export'))),
+      h('p', null, h('a', { class: 'button', href: `${base}export.dropnet`, download: 'messages.dropnet' }, icon('file'), t('net.export'))),
       h('label', { for: 'import' }, t('net.import')), file, result),
     card('net.report', h('p', { class: 'muted' }, t('net.reportText')),
-      h('p', null, h('button', { onclick: makeReport }, t('net.reportMake'))), report, reportActions),
+      h('p', null, h('button', { onclick: makeReport }, icon('report'), t('net.reportMake'))), report, reportActions),
     card('net.program',
       h('div', { class: 'field' }, h('label', { for: 'language' }, t('net.language')), language),
       h('p', { class: 'muted small' }, t('net.lockText')),
       h('div', { class: 'actions' },
         h('button', { onclick: lock }, t('net.lock')),
         h('button', { onclick: quit }, t('net.quit')),
-        h('button', { class: 'danger', onclick: erase }, t('net.erase')))),
-    h('details', { class: 'card' }, h('summary', null, t('net.licences')), about, notices));
+        h('button', { class: 'danger', onclick: erase }, icon('bin'), t('net.erase')))),
+    h('details', { class: 'card' }, h('summary', null, icon('about'), t('net.licences')), about, notices, fonts));
 
   function update() {
     const o = data.overview;
@@ -947,8 +1062,10 @@ function networkView() {
       ['net.memory', size(o.bytes)],
       ['net.capacity', o.capacity],
     ].filter(Boolean);
+    const signs = { 'net.encounters': 'encounter', 'net.carried': 'carried', 'net.memory': 'storage' };
     sync(numbers, rows, r => r[0], r => r[1], ([key, value]) =>
-      h('div', null, h('dt', null, t(key)), h('dd', null, typeof value === 'number' ? new Intl.NumberFormat(document.documentElement.lang).format(value) : value)));
+      h('div', null, h('dt', null, signs[key] && icon(signs[key]), t(key)),
+        h('dd', null, typeof value === 'number' ? new Intl.NumberFormat(document.documentElement.lang).format(value) : value)));
     text(about, t('net.about', { version: data.version }));
     sync(notices, data.notices, n => n[0], n => n[1], ([component, licence]) => h('li', null, `${component}: ${licence}`));
   }
