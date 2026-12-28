@@ -1,13 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- Keep the Material track geometry. The platform fill applies disabledAlpha even when enabled. -->
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:gravity="center_vertical|fill_horizontal" android:start="4dp" android:end="4dp">
-        <shape>
-            <solid android:color="@color/switch_track" />
-            <stroke android:width="1dp" android:color="@color/switch_edge" />
-            <corners android:radius="7dp" />
-            <size android:height="14dp" />
-        </shape>
-    </item>
-</layer-list>
+<!-- The padding brings the middle of the thumb 16 dp from either end. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="@color/switch_track" />
+    <stroke android:width="1dp" android:color="@color/switch_edge" />
+    <corners android:radius="16dp" />
+    <size android:width="52dp" android:height="32dp" />
+    <padding android:left="6dp" android:right="6dp" />
+</shape>
