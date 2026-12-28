@@ -77,13 +77,16 @@ class Device:
         self.copies[key] += 1
         self.moved = True
 
+    def victims(self):
+        return self.sources.items()
+
     def store(self, env, via):
         if len(self.carry) >= self.budget.limits.envelopes:
             groups = Counter(label for label, _ in self.sources.values() if label is not None)
             if not groups:
                 return False
             minimum, cutoff = policy.eviction(max(groups.values()), groups[via], self.ms)
-            for key, (label, arrived) in self.sources.items():
+            for key, (label, arrived) in self.victims():
                 if label is not None and groups[label] >= minimum and (cutoff is None or arrived <= cutoff):
                     del self.carry[key], self.sources[key]  # evicted ID stays in inventory
                     self.evicted += 1
@@ -140,14 +143,14 @@ class Device:
                 self.learn(receipt, None)
 
 
-def transfer(devices, peers, start, end, seed):
+def transfer(devices, peers, start, end, seed, engine_type=Encounter):
     """Serialize alternating frames on a shared byte budget. Charge an unfinished prefix once."""
     engines = []
     for device, via in zip(devices, peers):
         device.advance(int(start * 1000))
         device.moved = False
         device.rng = random.Random(f'{seed}/order/{via}')
-        engines.append(Encounter(device, not engines, 0, via, device.rng.randbytes(8)))
+        engines.append(engine_type(device, not engines, 0, via, device.rng.randbytes(8)))
         engines[-1].start(start)
     room = int((end - start) * RATE)
     used = side = 0
@@ -197,6 +200,15 @@ def pairs(seed, minute, dense, helpers):
     return links
 
 
+def message(seed, msg, start):
+    rng = random.Random(f'{seed}/{msg.id}')
+    secret = rng.randbytes(16)
+    expires = policy.expiry(start * 1000, 3, rng)
+    header = bytes([ENVELOPE]) + commit_of(secret) + expires.to_bytes(4, 'big')
+    env = Envelope(header + rng.randbytes(ENVELOPE_SIZES[rng.random() < .2] - HEADER_BYTES))
+    return env, (secret, rng.randint(600000, 3600000))
+
+
 def run(seed, dense, case, fail=.2):
     devices = [Device(replace(policy.PHONE, envelopes=case.slots), case.forwarding) for _ in range(20)]
     if case.helpers:
@@ -217,13 +229,9 @@ def run(seed, dense, case, fail=.2):
         for msg in messages:
             if msg.created // 60 != minute:
                 continue
-            rng = random.Random(f'{seed}/{msg.id}')
-            secret = rng.randbytes(16)
-            expires = policy.expiry(start * 1000, 3, rng)
-            header = bytes([ENVELOPE]) + commit_of(secret) + expires.to_bytes(4, 'big')
-            env = Envelope(header + rng.randbytes(ENVELOPE_SIZES[rng.random() < .2] - HEADER_BYTES))
+            env, private = message(seed, msg, start)
             created[env.id] = start * 1000
-            devices[int(msg.destination[1:])].private[env.id] = secret, rng.randint(600000, 3600000)
+            devices[int(msg.destination[1:])].private[env.id] = private
             if not devices[int(msg.source[1:])].store(env, None):
                 stats['unsent'] += 1
         for a, b in pairs(seed, minute, dense, case.helpers):
@@ -285,15 +293,18 @@ def campaign(seeds, fail):
                 group['delta_' + metric] = interval([r[metric] - b[metric]
                                                      for r, b in zip(rows, runs[density]['base'], strict=True)])
             summary[density][name] = group
-    files = [Path(__file__).resolve(), *[ROOT / 'dropnet' / f'{m}.py'
-                                        for m in ('energy', 'experiments', 'core', 'compact')],
-             *[ROOT.parent / 'node' / 'dropnet_node' / f'{m}.py'
-               for m in ('policy', 'encounter', 'envelope', 'api', 'frames', 'links/pauses')]]
     return dict(schema=1, python=sys.version.split()[0], fail=fail, cases={k: asdict(v) for k, v in CASES.items()},
                 assumptions=dict(seconds=SECONDS, setup_s=SETUP, bytes_per_s=RATE, network_j=NETWORK_J,
                                  hours=1, seeds=seeds, radio=asdict(EnergyConfig())),
-                sha256={str(p.relative_to(ROOT.parent)): sha256(p.read_bytes()).hexdigest() for p in files},
-                runs=runs, summary=summary)
+                sha256=source_hashes(), runs=runs, summary=summary)
+
+
+def source_hashes(*extra):
+    files = [Path(__file__).resolve(), *extra, *[ROOT / 'dropnet' / f'{m}.py'
+                                        for m in ('energy', 'experiments', 'core', 'compact')],
+             *[ROOT.parent / 'node' / 'dropnet_node' / f'{m}.py'
+               for m in ('policy', 'encounter', 'envelope', 'api', 'frames', 'links/pauses')]]
+    return {str(p.relative_to(ROOT.parent)): sha256(p.read_bytes()).hexdigest() for p in files}
 
 
 if __name__ == '__main__':

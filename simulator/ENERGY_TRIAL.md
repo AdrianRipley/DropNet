@@ -73,6 +73,83 @@ local peer labels, effective link rates and failure rates are assumptions.
 The model omits interference, fragmentation, CPU, OS wakeups and idle power.
 It cannot predict battery life, range or real-device delivery.
 
+## Local policy comparisons
+
+The separate `scripts/policy_trial.py` uses the same message generator, in-memory
+adapter and protocol 4 state machine. From `simulator/`, use a fresh directory.
+
+```sh
+out=$(mktemp -d)
+for stage in explore confirm; do
+  for fail in 0.2 0.5; do
+    python3 -B scripts/policy_trial.py "$stage" --fail "$fail" > "$out/$stage-clean-$fail.json"
+    python3 -B scripts/policy_trial.py "$stage" --fail "$fail" --hostile > "$out/$stage-hostile-$fail.json"
+  done
+done
+```
+
+Each hour has 40, 120 or 240 disjoint opportunities for a device to meet two
+neighbours. In each pair of minutes, the centre and one neighbour repeat where
+scheduled. The other changes. With probability 0.25 a pair of visitors swap
+groups in the first minute. The first call wins the opportunity. Both directions
+can initiate. The scanner can use only advertisements received by its decision
+time. Opportunities start uniformly in the first 28 s of a minute and last
+5, 6, 8 or 12 s with equal probability. Setup takes 3 s. `failed_setup` includes
+`late`, when setup cannot finish in time, as well as independent setup failures.
+The hourly traffic, groupings, timing, setup draws, per-radio phases and transfer
+randomness use separate keyed streams. A changed winner can change the exchange.
+
+The reference has ten phones of each platform. The model uses Android's 10 s
+period and 250 ms advertising. The other phone uses 11 s, shortened to 8 s
+after a sighting or store for 60 s. Computers use 10 s, shortened to 8 s
+after a sighting for 60 s. Assume 500 ms advertising for both. These are
+energy-normalised periods. The model does not reproduce OS scanning, advertising
+overrides, central jitter, concurrent links or application wakeups.
+
+- `fast` uses 7.5 s on Android and 8 s elsewhere, with 250 ms advertising on
+  powered nodes. `adaptive` uses those settings for 120 s after seeing a neighbour,
+  storing any envelope or moving data or receipts. Reevaluate once a minute.
+- `fair` waits up to 500 ms for a less recently called candidate after a call
+  within 180 s. Normally phones call immediately and computers use 60 s.
+  `retry` shortens the visible idle pause from 900 to 300 s. Retain the
+  10 s early retry on local change and the normal failure backoff.
+- `small` tries smaller envelopes first with random ties. `data_first` moves one
+  DATA before the receipt batch. `tight` gives phones 16 slots and `newest`
+  reverses the order among eligible victims at this capacity. These are
+  counterfactual local policies. No identity or recipient information enters them.
+- `mains` replaces two phones with powered computers using the always-on limits.
+  `fixed` and `mobile` also add two identity-free carriers with 60 extra visits,
+  staying in one group each or switching groups every four minutes. `mixed32`
+  and `mixed8` change envelope capacity on all four powered devices. The
+  `mixed_adaptive` case uses adaptive discovery with mobile carriers. `bounded`
+  combines mobile carriers and fast discovery with at most four offers and
+  four advertised room slots per direction on all participating honest devices.
+- `--hostile` adds a source of 80 distinct small envelopes and a peer that
+  refuses everything. Each visits one participant per minute. Neither stores
+  incoming data. Count all copies of the flood admitted by honest nodes,
+  including indirect copies, and all bytes exchanged with the refuser. These
+  are offline measurements. No policy knows which labels are hostile.
+
+Every run spends 148.608 estimated radio joules, including extra nodes.
+This equals 20 radios at 12% scanning and 250 ms advertising. Each hostile
+radio has 1/20 of that budget. Divide the remainder in proportion to preset
+weights of 1 per phone and 1.5 per powered node. The harness sets each
+local power allowance in advance. Scan duty is the remaining watts after
+advertising divided by 0.0162 W. Debit setup and attempted bytes on both
+ends from the final quiet 20 s each minute. This scheduled quiet time,
+random scan and advertisement phases each minute, persistent labels for
+one hour and extra carrier visits limit interpretation.
+
+Seeds 100–129 explore alternatives. Seeds 1000–1059 test the fixed shortlist
+independently. Compare `summary` changes against the named reference. Use
+`changes.*.ci` for two-sided paired t intervals with a 95% Bonferroni family
+per stage, covering both failure rates, all densities, all contrasts and
+three clean and five hostile metrics. The raw `delivery` intervals are
+descriptive and unadjusted. `confirmed_pct` counts receipts back at the
+original sender per 100 generated messages by hour end. Low counts and
+zero sample variance cannot establish equivalence. All intervals concern
+random seeds only.
+
 `delivery_pct` counts delivery by the end of the hour. `wait_s` averages
 time to delivery capped at 1,800 seconds across all messages, assigning the
 cap to missing deliveries. All messages have at least that much follow-up.
