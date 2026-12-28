@@ -90,7 +90,7 @@ function icon(name) {
   return svg;
 }
 
-// Still drops on a triangular grid. Group dots by diameter to keep the SVG small.
+// Still drops on a triangular grid that fades into the page. Group dots by diameter to keep the SVG small.
 function rain(scene) {
   const [height, drops] = {
     intro: [444, [[1022, 510, 338, 37, .74], [258, 204, 127, 53, 1], [631, 98, 36, 35, 1, true]]],
@@ -98,18 +98,21 @@ function rain(scene) {
     chats: [492, [[957, -100, 345, 46, .7], [330, 300, 155, 60, 1], [730, 435, 30, 51, 1, true]]],
     thread: [576, [[1024, 546, 320, 50, .78], [568, 207, 146, 52, 1, true], [149, 290, 8, 42, 1, true]]],
   }[scene];
-  const svg = drawing(`0 0 1080 ${height}`, 'rain');
+  const margin = 70, tall = height + 2 * margin;
+  const svg = drawing(`0 ${-margin} 1080 ${tall}`, 'rain');
   const pitch = 9.35, step = pitch * Math.sqrt(3) / 2;
-  const cols = Math.round(1080 / pitch), rows = Math.round(height / step);
+  const cols = Math.round(1080 / pitch), rows = Math.round(tall / step);
+  const fade = share => { const t = Math.min(1, Math.max(0, share)); return t * t * (3 - 2 * t); };
   const paths = new Map();
   for (let j = 0; j < rows; j++) {
     const y = (height - (rows - 1) * step) / 2 + j * step;
-    const edge = Math.min(1, y / (pitch * 3.5), (height - y) / (pitch * 3.5));
+    const edge = fade((y + margin) / 130) * fade((height + margin - y) / 130);
     for (let i = 0; i < cols; i++) {
       const x = (1080 - (cols - .5) * pitch) / 2 + (i + .5 * (j % 2)) * pitch;
-      let power = 0, warm = false;
+      let power = 0, warm = false, near = Infinity;
       for (const [cx, cy, radius, span, gain, apricot] of drops) {
         const distance = Math.abs(Math.hypot(x - cx, y - cy) - radius);
+        near = Math.min(near, distance);
         if (distance >= span) continue;
         const weight = gain * Math.cos(distance / span * Math.PI / 2) ** 2;
         if (weight > power) {
@@ -117,7 +120,8 @@ function rain(scene) {
           warm = apricot && weight > .052;
         }
       }
-      const width = Math.round(pitch * (.19 + .755 * power) * edge);
+      const halo = Math.max(0, 1 - near / 170) ** 2;
+      const width = Math.round(4 * pitch * (.19 * halo + .755 * power) * edge * fade(Math.min(x, 1080 - x) / 200)) / 4;
       if (width) {
         const key = warm ? -width : width;
         paths.set(key, (paths.get(key) || '') + `M${Math.round(x)} ${Math.round(y)}h0`);
