@@ -1,13 +1,40 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import asyncio
+import os
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
+import probe
 from gatt_link import Link
 from probe import verify_log
 
 
 class FramingTest(unittest.IsolatedAsyncioTestCase):
+    async def test_disconnect_with_a_full_queue_finishes_after_the_last_value(self):
+        link = Link(None)
+        link.fragments = asyncio.Queue(1)
+        link.notified(b'\x80x')
+        link.end()
+        self.assertEqual(await link.receive(), b'x')
+        with self.assertRaises(ConnectionError):
+            await asyncio.wait_for(link.receive(), .2)
+
+    async def test_notification_overflow_fails_the_exchange(self):
+        link = Link(None)
+        link.fragments = asyncio.Queue(1)
+        link.notified(b'\x80x')
+        link.notified(b'\x81y')
+        with self.assertRaisesRegex(ValueError, 'overflow'):
+            await link.receive()
+        self.assertTrue(link.closed)
+
+    async def test_failed_scan_removes_listener(self):
+        device = MagicMock()
+        device.start_scanning = AsyncMock(side_effect=OSError)
+        with self.assertRaises(OSError):
+            await Link(device).central()
+        device.remove_listener.assert_called_once_with(*device.on.call_args.args)
+
     async def test_round_trip(self):
         for mtu in (23, 185, 517):
             link = Link(None, mtu=mtu)
@@ -104,6 +131,55 @@ class FramingTest(unittest.IsolatedAsyncioTestCase):
         for data in (b'', bytes(1025)):
             with self.assertRaises(ValueError):
                 await link.send(data)
+
+
+class IsolationTest(unittest.IsolatedAsyncioTestCase):
+    async def test_require_the_disposable_emulator_before_any_changes(self):
+        bench = dict(ANDROID_SERIAL='emulator-5576', ADB_SERVER_SOCKET='tcp:localhost:5047')
+        for env in ({}, dict(bench, ANDROID_SERIAL='other'), dict(bench, ADB_SERVER_SOCKET='other'), bench):
+            with (patch.dict(os.environ, env, clear=True), patch.object(probe, 'adb', return_value='other') as adb,
+                  patch('asyncio.create_subprocess_exec', side_effect=AssertionError('unexpected command')),
+                  patch.object(probe, 'open_transport', side_effect=AssertionError('unexpected transport'))):
+                with self.assertRaisesRegex(RuntimeError, 'disposable'):
+                    await probe.encounter('central', None, 23, 'echo')
+                if env == bench:
+                    adb.assert_called_once_with('emu', 'avd', 'name')
+                else:
+                    adb.assert_not_called()
+
+    async def test_cancel_pending_trial_before_closing_transport(self):
+        started = asyncio.Event()
+        stopped = asyncio.Event()
+
+        async def pending():
+            started.set()
+            try:
+                await asyncio.Future()
+            finally:
+                stopped.set()
+
+        async def output():
+            await asyncio.Future()
+
+        proc, device = AsyncMock(), AsyncMock()
+        proc.kill = MagicMock()
+        proc.returncode = None
+        proc.stdout.read.side_effect = output
+        transport = MagicMock()
+        was_stopped = []
+        transport.__aexit__.side_effect = lambda *args: was_stopped.append(stopped.is_set())
+        with (patch.dict(os.environ, ANDROID_SERIAL='emulator-5576', ADB_SERVER_SOCKET='tcp:localhost:5047'),
+              patch.object(probe, 'adb', return_value='DropNet\nOK'),
+              patch('asyncio.create_subprocess_exec', return_value=proc),
+              patch.object(probe, 'open_transport', AsyncMock(return_value=transport)),
+              patch.object(probe.Device, 'with_hci', return_value=device), patch.object(Link, 'central', side_effect=pending)):
+            task = asyncio.create_task(probe.encounter('peripheral', None, 23, 'echo'))
+            await asyncio.wait_for(started.wait(), 1)
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+            proc.kill.assert_called_once()
+            self.assertEqual(was_stopped, [True])
 
 
 class EvidenceTest(unittest.TestCase):

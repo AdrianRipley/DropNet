@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import argparse
 import asyncio
+import os
 import subprocess
 import time
 
@@ -17,6 +18,13 @@ def adb(*args):
     return subprocess.check_output(['adb', *args], text=True, timeout=8)
 
 
+def require_bench():
+    if (os.environ.get('ANDROID_SERIAL') != 'emulator-5576'
+            or os.environ.get('ADB_SERVER_SOCKET') != 'tcp:localhost:5047'
+            or adb('emu', 'avd', 'name').splitlines()[:1] != ['DropNet']):
+        raise RuntimeError('expected the disposable DropNet emulator from testbed/env.sh')
+
+
 def verify_log(log, role, mtu, scenario='echo'):
     sent, received = (4, 4)
     if scenario == 'close':
@@ -27,6 +35,7 @@ def verify_log(log, role, mtu, scenario='echo'):
 
 
 async def encounter(role, profile, mtu, scenario):
+    require_bench()
     started = time.monotonic()
     print('Android', role, 'MTU', mtu, scenario)
     adb('logcat', '-c')
@@ -50,17 +59,22 @@ async def encounter(role, profile, mtu, scenario):
                 await trial_exchange(link, role)
 
             trial = asyncio.create_task(run())
-            await asyncio.wait([trial, result], return_when=asyncio.FIRST_COMPLETED)
-            if result.done() and b'dropnet_status=passed' not in result.result():
+            try:
+                await asyncio.wait([trial, result], return_when=asyncio.FIRST_COMPLETED)
+                if result.done() and b'dropnet_status=passed' not in result.result():
+                    raise RuntimeError(result.result().decode())
+                await trial
+                if b'dropnet_status=passed' not in await result or await proc.wait() != 0:
+                    raise RuntimeError(result.result().decode())
+            finally:
                 trial.cancel()
-                raise RuntimeError(result.result().decode())
-            await trial
-            if b'dropnet_status=passed' not in await result or await proc.wait() != 0:
-                raise RuntimeError(result.result().decode())
+                await asyncio.gather(trial, return_exceptions=True)
     finally:
         if proc.returncode is None:
             proc.kill()
             await proc.wait()
+        result.cancel()
+        await asyncio.gather(result, return_exceptions=True)
         log = adb('logcat', '-d', '-v', 'raw', 'DropNetTest:I', '*:S')
         print(log.strip())
     verify_log(log, role, mtu, scenario)

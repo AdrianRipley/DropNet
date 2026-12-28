@@ -46,7 +46,10 @@ class NodeLink(Link):
         if data and self.slow:
             await asyncio.sleep(2.5)
         for index, value in enumerate(parts, 1):
-            await self.write(value)
+            async with self.operation:
+                if self.closed:
+                    return
+                await self.write(value)
             self.tx_stats.value(value)
             if data and self.cut and len(self.tx_stats.envelopes) == 1 and index == len(parts) // 2:
                 self.interrupted = frames.decode(frame).envelope.id
@@ -69,16 +72,18 @@ class NodeLink(Link):
 
     async def pump(self, session):
         # Receive and tick even during a slow write. Poll only after the whole previous frame left.
-        receive = asyncio.create_task(self.fragments.get())
+        async def send_frame(raw):
+            async with asyncio.timeout(20):
+                await self.transmit(raw)
+
+        receive = asyncio.create_task(self.next_part())
         send = None
         tick = time.monotonic() + 1
         try:
             while True:
-                if self.closed and self.fragments.empty() and not receive.done():
-                    return  # disconnection when the receive queue was full
                 if send is None and not self.closed:
                     if raw := session.poll():
-                        send = asyncio.create_task(self.transmit(raw))
+                        send = asyncio.create_task(send_frame(raw))
                     elif session.closed:
                         await self.close()
                         return
@@ -100,13 +105,16 @@ class NodeLink(Link):
                     if raw := self.codec.feed(part):
                         session.received(raw)
                         self.rx_stats.frame(raw)
-                    receive = asyncio.create_task(self.fragments.get())
+                    receive = asyncio.create_task(self.next_part())
                 if time.monotonic() >= tick:
                     session.tick()
                     tick = time.monotonic() + 1
-                    if session.closed == 'time over':
-                        await self.close()
-                        return
+                if session.closed not in (None, 'done'):
+                    if send:
+                        send.cancel()
+                        await asyncio.gather(send, return_exceptions=True)
+                    await self.close()
+                    return
         finally:
             tasks = [receive, send] if send else [receive]
             for task in tasks:
