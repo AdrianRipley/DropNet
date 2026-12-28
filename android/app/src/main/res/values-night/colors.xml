@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <color name="rain_canvas">@color/rain_night</color>
+    <color name="rain_sheet">@color/rain_night</color>
+    <color name="rain_text">@color/rain_paper</color>
+    <color name="rain_detail">@color/rain_mist</color>
+    <color name="rain_divider">@color/rain_pool</color>
+    <color name="rain_edge">@color/rain_mist</color>
+    <color name="rain_link">@color/rain_apricot</color>
+    <color name="rain_on_link">@color/rain_petrol</color>
+    <color name="rain_secondary">@color/rain_pool</color>
+    <color name="rain_on_secondary">@color/rain_paper</color>
+    <color name="rain_alert_ink">@color/rain_apricot</color>
+    <color name="rain_inactive">@color/rain_pool</color>
+    <color name="rain_on_inactive">@color/rain_mist</color>
+    <color name="rain_press">@color/rain_pool</color>
+    <color name="rain_state">@color/rain_apricot</color>
+    <color name="rain_focus">@color/rain_apricot</color>
+    <color name="rain_nav_selected">@color/rain_mint</color>
+    <color name="rain_on_nav">@color/rain_petrol</color>
+    <color name="rain_on_press">@color/rain_paper</color>
+    <color name="rain_switch_on">@color/rain_apricot</color>
+    <color name="rain_thumb">@color/rain_petrol</color>
+    <color name="rain_primary_down">@color/rain_mint</color>
+    <color name="rain_on_primary_down">@color/rain_petrol</color>
+
+    <bool name="light">false</bool>
+</resources>

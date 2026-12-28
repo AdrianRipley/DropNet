@@ -64,6 +64,11 @@ final class FakeNode: NodeAPI {
         add(1, "I will wait for you there.", 1, .waiting)
         add(2, "Hello! This is my new phone.", 3, .received)
         unread = [lastID]
+        if ProcessInfo.processInfo.arguments.contains("-changed-code") {
+            removeContact(1)
+            people[0].state = .keyChanged
+            people[0].pendingKey = keys[1]
+        }
     }
 
     func overview() -> Overview {

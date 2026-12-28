@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:color="@color/on_disabled" android:state_enabled="false" />
-    <item android:color="@color/accent" />
+    <item android:state_enabled="false" android:color="@color/rain_on_inactive" />
+    <item android:state_pressed="true" android:color="@color/rain_on_press" />
+    <item android:color="@color/rain_link" />
 </selector>

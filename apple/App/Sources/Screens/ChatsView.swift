@@ -50,8 +50,14 @@ struct ChatRow: View {
         .accessibilityIdentifier("chat\(chat.id)")
     }
 
-    private var preview: Text {
-        chat.last.unsupported ? Text("Message of a kind that this version cannot show") : Text(verbatim: chat.last.text)
+    @ViewBuilder private var preview: some View {
+        if chat.contact.state == .keyChanged {
+            chat.contact.stateLabel.labelStyle(.titleAndIcon)
+        } else if chat.last.unsupported {
+            Text("Message of a kind that this version cannot show")
+        } else {
+            Text(verbatim: chat.last.text)
+        }
     }
 }
 

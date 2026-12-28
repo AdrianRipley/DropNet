@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- With its padding the thumb counts as 20 dp wide: the system wants the track at least two thumbs long. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android" android:constantSize="true">
+    <item android:state_checked="true">
+        <layer-list android:paddingLeft="2dp" android:paddingRight="2dp">
+            <item android:width="24dp" android:height="24dp" android:gravity="center">
+                <shape android:shape="oval"><solid android:color="@color/rain_thumb" /></shape>
+            </item>
+            <item android:width="2dp" android:height="12dp" android:gravity="center">
+                <shape><solid android:color="@color/rain_switch_on" /><corners android:radius="1dp" /></shape>
+            </item>
+        </layer-list>
+    </item>
+    <item>
+        <layer-list android:paddingLeft="2dp" android:paddingRight="2dp">
+            <item android:width="22dp" android:height="22dp" android:gravity="center">
+                <shape android:shape="oval"><solid android:color="@color/rain_edge" /></shape>
+            </item>
+        </layer-list>
+    </item>
+</selector>
