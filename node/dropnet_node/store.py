@@ -4,6 +4,7 @@ import os
 import sqlite3
 from collections import Counter, deque
 from contextlib import contextmanager, nullcontext
+from types import MappingProxyType
 
 from .api import ChatMessage, Contact, ContactState, MessageState
 from .envelope import ENVELOPE, RECEIPT, Envelope, PublicIdentity, Receipt, commit_of
@@ -46,7 +47,6 @@ END;
 CREATE TABLE remembered(id BLOB PRIMARY KEY, expires INTEGER, had INTEGER);
 CREATE TABLE receipt(id BLOB PRIMARY KEY CHECK(typeof(id)='blob' AND length(id)=16),
     raw BLOB CHECK(typeof(raw)='blob' AND length(raw)=53), expires INTEGER NOT NULL, had INTEGER);
-CREATE INDEX preference ON receipt(had);
 CREATE TABLE due(id BLOB PRIMARY KEY, raw BLOB CHECK(typeof(raw)='blob' AND length(raw)=53),
     expires INTEGER NOT NULL, release INTEGER);
 CREATE INDEX release ON due(release);
@@ -100,12 +100,14 @@ def contact(row):
 
 def message(row):
     return ChatMessage(row['id'], row['contact'], row['text'], row['created'], row['received'],
-                       row['expires'] * HOUR, MessageState(row['state']), row['taken'], bool(row['unsupported']))
+                       row['expires'] * HOUR, MessageState(row['state']), row['taken'], bool(row['unsupported']),
+                       bool(row['unread']))
 
 
 class Store:
-    def __init__(self, path, limits, identity, create):
+    def __init__(self, path, limits, identity, create, legacy_sender):
         self.limits = limits
+        self.on_displaced = None
         self._inventory = None
         self._counts = Counter()
         self._met = deque(maxlen=100_000)
@@ -145,24 +147,48 @@ class Store:
             elif version == 1:
                 with db:
                     db.executescript(_UPGRADE + _INDEXES)
-                    self._upgrade_delivered()
+                    self._upgrade_delivered(legacy_sender)
+            if not create:
+                # Older databases may still have unpublished receipts after disabling or removing a contact.
+                with db:
+                    db.execute('DELETE FROM due WHERE (SELECT receipts FROM meta)=0 OR NOT EXISTS (SELECT 1 FROM delivered d '
+                               'JOIN contact c ON c.sender=d.sender WHERE d.id=due.id)')
+            db.execute('CREATE INDEX IF NOT EXISTS receipt_choice ON receipt(had,expires)')
+            if not create:
+                db.execute('DROP INDEX IF EXISTS preference')
             self.highest, self.last = db.execute('SELECT highest,last FROM meta').fetchone()
         except Exception:
             db.close()
             raise
 
-    def _upgrade_delivered(self):
+    def _upgrade_delivered(self, legacy_sender):
         # If either the conversation or the carried copy has gone, retain the
         # old id until expiry. There was no private copy of the commitment.
         rows = self.db.execute(
-            'SELECT d.id,c.sender,e.raw,r.raw,q.raw FROM delivered d JOIN message m ON m.eid=d.id '
+            'SELECT d.id,c.sender,c.key,e.raw,r.raw,q.raw FROM delivered d JOIN message m ON m.eid=d.id '
             'JOIN contact c ON c.id=m.contact LEFT JOIN envelope e ON e.id=d.id '
             'LEFT JOIN receipt r ON r.id=d.id LEFT JOIN due q ON q.id=d.id')
-        for key, sender, raw, receipt, due in rows:
-            if raw or receipt or due:
-                commit = Envelope(raw).commit if raw else commit_of((receipt or due)[37:])
+        for key, sender, contact_key, raw, receipt, due in rows:
+            for kind, data in ((Envelope, raw), (Receipt, receipt), (Receipt, due)):
+                if data is None:
+                    continue
+                try:
+                    item = kind(data)
+                except ValueError:
+                    continue
+                if item.id != key:
+                    continue
+                # The contact number can survive a key change. Only the signed envelope
+                # can confirm the sender. A receipt alone may help with replay, never publication.
+                if kind is Envelope:
+                    if legacy_sender(item, public(contact_key)) != sender:
+                        break
+                elif due is not None:
+                    self.db.execute('DELETE FROM due WHERE id=?', (key,))
+                commit = item.commit if kind is Envelope else commit_of(data[37:])
                 self.db.execute('UPDATE OR IGNORE delivered SET sender=?,commitment=? WHERE id=?',
                                 (sender, commit, key))
+                break
 
     def checkpoint(self):
         self.db.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone()
@@ -206,6 +232,7 @@ class Store:
         # A known DATA or an empty encounter should not cause a durable write.
         before = self.db.total_changes
         counts = self._counts.copy()
+        self._displaced = displaced = []
         try:
             with self.db:
                 yield
@@ -223,8 +250,12 @@ class Store:
             self._counts = counts
             self._inventory = None
             raise
+        finally:
+            self._displaced = None
         self._counts.clear()
         self._met.clear()
+        if displaced:
+            self.on_displaced(displaced)
 
     def expire(self, hour):
         n = self.db.execute('DELETE FROM envelope WHERE expires<=?', (hour,)).rowcount
@@ -262,9 +293,9 @@ class Store:
                 if not isinstance(key, bytes) or len(key) != 16 or type(expires) is not int or key in result:
                     raise ValueError('damaged DropNet inventory')
                 result[key] = tag, expires
-        self._inventory = result
+        self._inventory = MappingProxyType(result)
         self._inventory_hour = hour
-        return result
+        return self._inventory
 
     def checked(self, table, key, raw, expires):
         try:
@@ -298,12 +329,23 @@ class Store:
         if self.scalar('SELECT count(*) FROM remembered') < self.limits.remembered:
             self.db.execute('INSERT INTO remembered VALUES (?,?,?)', (key, expires, had))
 
+    def _remove_envelope(self, key):
+        # A file import can lose a stored copy to a receipt or eviction before
+        # background opening runs. Keep it only until the transaction commits.
+        if self.on_displaced:
+            row = self.db.execute("SELECT raw,expires,arrived FROM envelope WHERE id=? AND opening='new'",
+                                  (key,)).fetchone()
+            if row and (env := self.checked('envelope', key, row['raw'], row['expires'])):
+                self._displaced.append((env, row['arrived']))
+        self.db.execute('DELETE FROM envelope WHERE id=?', (key,))
+
     def carry(self, env, via, now, opening):
         if self.scalar('SELECT count(*) FROM envelope') >= self.limits.envelopes:
             largest = self.scalar('SELECT max(n) FROM occupancy')
             if largest is None:
                 return False
-            mine = None if via is None else self.scalar('SELECT n FROM occupancy WHERE label=?', (via,)) or 0
+            # A local write has no group of evictable copies.
+            mine = 0 if via is None else self.scalar('SELECT n FROM occupancy WHERE label=?', (via,)) or 0
             minimum, cutoff = eviction(largest, mine, now)
             # Drive the join from the arrival index and stop at the first match.
             query = ('SELECT id,expires FROM envelope INDEXED BY arrival '
@@ -317,7 +359,7 @@ class Store:
                 return False
             key, expires = old
             self._inventory = None
-            self.db.execute('DELETE FROM envelope WHERE id=?', (key,))
+            self._remove_envelope(key)
             self._remember(key, expires, True)
             self.count('envelopes_evicted')
         self._inventory = None
@@ -328,18 +370,20 @@ class Store:
         key = receipt.id
         if self.scalar('SELECT 1 FROM receipt WHERE id=?', (key,)):
             return KNOWN
-        had = bool(self.scalar('SELECT 1 FROM envelope WHERE id=?', (key,)) or
-                   self.scalar('SELECT had FROM remembered WHERE id=?', (key,)))
+        carried = self.scalar('SELECT 1 FROM envelope WHERE id=?', (key,))
+        had = bool(carried or self.scalar('SELECT had FROM remembered WHERE id=?', (key,)))
         if self.scalar('SELECT count(*) FROM receipt') >= self.limits.receipts:
-            old = self.db.execute('SELECT id,expires,had FROM receipt WHERE had<=? ORDER BY had,rowid LIMIT 1',
-                                  (had,)).fetchone()
+            if not had:
+                return REFUSED
+            old = self.db.execute('SELECT id,expires,had FROM receipt ORDER BY had,expires,rowid LIMIT 1').fetchone()
             if old is None:
                 return REFUSED
             self.db.execute('DELETE FROM receipt WHERE id=?', (old['id'],))
         else:
             old = None
         self._inventory = None
-        self.db.execute('DELETE FROM envelope WHERE id=?', (key,))
+        if carried:
+            self._remove_envelope(key)
         self.db.execute('DELETE FROM remembered WHERE id=?', (key,))
         if old is not None:
             self._remember(*old)
@@ -357,6 +401,13 @@ class Store:
         if envelope is None:
             return False
         self.db.execute("UPDATE message SET state='cancelled',secret=NULL WHERE id=?", (mid,))
-        if self.learn(envelope.receipt(row['secret']), released=True) != STORED:
+        secret = row['secret']
+        receipt = envelope.receipt(secret) if isinstance(secret, bytes) and len(secret) == 16 else None
+        if receipt is None or receipt.id != envelope.id:
+            # Stop the local copy. A damaged secret cannot withdraw remote copies.
+            self.db.execute('DELETE FROM envelope WHERE id=? AND via IS NULL', (envelope.id,))
+            self.db.execute('UPDATE meta SET damaged=damaged+1')
+            self._inventory = None
+        elif self.learn(receipt, released=True) != STORED:
             raise ValueError('cannot store cancellation')
         return True

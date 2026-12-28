@@ -36,6 +36,14 @@ under `scripts/outputs/`. `--output PATH` selects a new directory; an existing
 path is refused. Old output folders are preserved. Temporary campaign SQLite
 stores are removed after each run; the demonstration databases are retained.
 
+Add `--memory` to `scripts/run_experiments.py` for faster runs or replay with
+ephemeral SQLite databases in RAM. The default and the restart demonstration
+keep using disk. The campaign records the choice in `config.json`.
+
+For an independent one-hour comparison using the protocol 4 Python encounter
+engine, see [Equal energy trial](ENERGY_TRIAL.md). It needs the sibling
+`node/` source tree and runs without a radio or external packages.
+
 Each output folder contains:
 
 - `report.html`: static self-contained Italian report and SVG plots, no network.
@@ -69,6 +77,7 @@ Optional energy model (off by default, not used by the campaign): see
 by BLE scan duty cycle and estimates per-node joules from datasheet/literature
 parameters (ESTIMATES, not phone measurements); results and the parameter table
 are in [research/20261207-energy-model](../research/20261207-energy-model/RESULTS.md).
+New sweeps use timestamped subdirectories of `scripts/outputs/energy/`.
 
 Replay one saved input with an explicit condition:
 

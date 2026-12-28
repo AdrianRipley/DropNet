@@ -367,7 +367,9 @@ def invalid_values():
     yield 'value without content', [('value', b'\x80')]
     yield 'empty value', [('value', b'')]
     yield 'value of 513 bytes', [('value', b'\x80' + bytes(512))]
-    yield 'frame of 1025 bytes', [('value', v) for v in f.Splitter().split(bytes(1025), 512)]
+    oversized = f.Splitter().split(bytes(1024), 512)
+    oversized[-1] += b'\0'
+    yield 'frame of 1025 bytes', [('value', v) for v in oversized]
 
 
 SAME_TOKEN = 10_587, 37_842

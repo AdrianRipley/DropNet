@@ -1,22 +1,27 @@
 # Security and responsible reporting
 
-DropNet is an experiment, not a messenger to rely on. The released versions (up to v0.5.0-demo)
-have no encryption or authentication. The unreleased 0.7.0-dev encrypts messages between verified
-contacts with a [design](docs/SECURITY_DESIGN.md) that nobody outside the project has reviewed.
-Use synthetic messages only. Do not rely on it for emergencies or sensitive communication.
+Use invented messages only. The Android demo through v0.5.0-demo sends plaintext.
+The unreleased **0.7.0-dev** uses [end-to-end encryption](docs/SECURITY_DESIGN.md)
+between verified contacts. Independent security review is still needed. Do not rely
+on DropNet for sensitive communication, anonymity or emergencies.
+
+## Report privately
 
 For non-public vulnerability reports, email the project owner at
 **adrian.ripley@proton.me**. Include the affected revision, a minimal reproduction
 with synthetic data, and the expected versus observed behavior. Do not send
 credentials, real message contents or unnecessary personal data.
 
-Do not publish exploitable details in a public issue before the maintainer has
-had an opportunity to assess them. No response-time or security-fix SLA is
-promised by this early volunteer project.
+Please give the maintainer time to assess the report before publishing details.
+This volunteer project cannot promise a response or fix by a particular date.
 
-What DropNet does not protect is listed in the [threat model](docs/THREAT_MODEL.md); those are known
-limitations. Useful findings include: reading or forging a message without the keys, a neighbour
-learning who the recipient is from what a device does, exceeding a
-[documented limit](protocol/SPEC.md#11-local-limits-policy), crashes on input from outside, lost or
-repeated messages after a restart and a false "Delivered". Limits per device bound what one neighbour
-can consume; they do not stop an attacker with many devices.
+## What to report
+
+Findings in the apps, computer program, [carrier/](carrier/README.md), file readers
+and build or test tools are welcome. Examples include a false delivery indication,
+an unpublished confirmation sent after withdrawal, disclosure through the loopback
+control page, a crash on malformed input, loss after restart or a
+[limit](protocol/SPEC.md#11-local-limits-policy) that can be exceeded.
+
+See the [threat model](docs/THREAT_MODEL.md) for known limits. A neighbour label can
+change or be shared. No quota guarantees delivery, storage or airtime.

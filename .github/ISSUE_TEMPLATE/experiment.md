@@ -6,14 +6,16 @@ title: ''
 
 ## Version and environment
 
-Commit or release; device models, system versions and platform (Android, Apple, computer);
-test number from TESTING.md if it is one.
+Give the commit or release, platform, system version and role of each participant.
+Include the test number from TESTING.md if applicable.
 
 ## Procedure and synthetic inputs
 
 ## Expected result
 
 ## Observed result and evidence
+
+Give elapsed times. Omit exact timestamps, device identifiers, model details and locations.
 
 ## Limitations and untested assumptions
 

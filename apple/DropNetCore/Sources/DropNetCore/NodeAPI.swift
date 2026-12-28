@@ -9,6 +9,8 @@ public protocol NodeAPI: AnyObject {
     var me: PublicIdentity? { get }
     /// Whether the recipient's side of this node releases delivery receipts.
     var receipts: Bool { get set }
+    /// Also reports a failure to persist the setting, so the app can warn the user.
+    func saveReceipts(_ value: Bool) throws
     /// Called on the node's queue after something that screens or links may care about has changed.
     var onChange: ((Change) -> Void)? { get set }
 
@@ -49,6 +51,8 @@ public protocol NodeAPI: AnyObject {
 }
 
 public extension NodeAPI {
+    func saveReceipts(_ value: Bool) throws { receipts = value }
+
     /// The same as `importSteps` in one go, for tests and short files.
     func importFile(_ data: Data) throws -> Imported {
         var result = Imported(stored: 0, known: 0, refused: 0, damaged: false)
@@ -192,16 +196,17 @@ public struct Chat: Identifiable, Equatable {
     }
 }
 
-/// `refused` counts all items left out, because of a limit or expired, also those not looked at any more: reading the
-/// same file again goes on with them. `damaged` tells that the file ended with something unreadable.
+/// Counts cover the inspected prefix. `truncated` means the inspection limit left an unread suffix.
 public struct Imported: Equatable {
     public var stored: Int
     public var known: Int
     public var refused: Int
     public var damaged: Bool
+    public var truncated: Bool
 
-    public init(stored: Int, known: Int, refused: Int, damaged: Bool) {
+    public init(stored: Int, known: Int, refused: Int, damaged: Bool, truncated: Bool = false) {
         self.stored = stored; self.known = known; self.refused = refused; self.damaged = damaged
+        self.truncated = truncated
     }
 }
 

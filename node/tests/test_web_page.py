@@ -73,8 +73,13 @@ class Markup(unittest.TestCase):
             self.assertNotIn('{refused}', STRINGS[lang]['net.imported'])
 
     def test_read_is_asked_only_for_what_is_shown(self):
+        self.assertIn('limit >= data.maxMessages', SCRIPT)
+        self.assertIn("act('send', { contact: id, key:", SCRIPT)
+        self.assertIn('drafts.clear()', SCRIPT.split('function gate(used)')[1].split('function intro()')[0])
+        self.assertIn('answer.limited', SCRIPT)
         self.assertEqual(1, SCRIPT.count("act('read'"))
         self.assertIn('const asked = { contact: id, shown: limit, last: shown[shown.length - 1].id };', SCRIPT)
+        self.assertIn('asked.highest = Math.max(...shown.map(message => message.id))', SCRIPT)
         self.assertIn('if (!unread || further ||', SCRIPT)
         self.assertIn('unreadOlder.hidden = !further', SCRIPT)
 
@@ -95,6 +100,15 @@ class Markup(unittest.TestCase):
 
 
 class Words(unittest.TestCase):
+    def test_all_outgoing_states_are_explained(self):
+        for lang, words in STRINGS.items():
+            with self.subTest(lang=lang):
+                for state in ('waiting', 'travelling', 'delivered', 'expired', 'cancelled'):
+                    self.assertIn(words['state.' + state].split(' · ')[0], words['chat.legend'])
+                self.assertIn('dropnet open', words['app.offline'])
+        self.assertNotIn('never', STRINGS['en']['net.receiptsText'])
+        self.assertNotIn('messages stay on hold', STRINGS['en']['detail.changedText'])
+
     def test_all_languages_say_the_same_things(self):
         self.assertEqual(set(STRINGS), {'en', 'it', 'fr', 'es', 'de', 'pt'})
         for lang, words in STRINGS.items():

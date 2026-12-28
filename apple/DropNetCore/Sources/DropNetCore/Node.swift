@@ -19,6 +19,7 @@ final class Core: NodeAPI {
     var refused: [Data] = []
     var deferred: [Arrival] = []
     var delay: (ClosedRange<Int64>) -> Int64 = { Int64.random(in:$0) }
+    var expiryOffset: (ClosedRange<Int64>) -> Int64 = { Int64.random(in:$0) }
     var random: (Int) -> Data = randomBytes
     var shuffle: ([Data]) -> [Data] = { $0.shuffled() }
     var capacity = 2048
@@ -29,6 +30,7 @@ final class Core: NodeAPI {
     var statistics = Statistics()
     private var highest: Int64
     private var enabled: Bool
+    private(set) var disablingReceipts = false
 
     init(_ path: String, _ identity: LocalIdentity?, _ vault: KeyVault,
          _ wall: @escaping () -> Int64, _ elapsed: @escaping () -> Int64) throws {
@@ -47,17 +49,22 @@ final class Core: NodeAPI {
 
     var receipts: Bool {
         get { enabled }
-        set {
-            if !newValue { enabled = false }
-            do {
-                try change {
-                    try write("UPDATE meta SET value=? WHERE name='receipts'", [newValue ? 1 : 0])
-                    if !newValue { try write("DELETE FROM due") }
-                }
-                enabled = newValue
-                onChange?(.other)
-            } catch { return } // A failed write must never enable receipts.
+        set { try? saveReceipts(newValue) }
+    }
+
+    func saveReceipts(_ value: Bool) throws {
+        if !value {
+            enabled = false
+            disablingReceipts = true
         }
+        try change {
+            try write("UPDATE meta SET value=? WHERE name='receipts'", [value ? 1 : 0])
+            // A retry or immediate re-enable must also discard rows left by a failed disable.
+            if !enabled { try write("DELETE FROM due") }
+        }
+        disablingReceipts = false
+        enabled = value
+        onChange?(.other)
     }
 
     var clock: Int64 {
@@ -137,7 +144,9 @@ final class Core: NodeAPI {
 
     private func clean(_ name: String) -> String? {
         let value = name.withoutUnseen.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
-        return (1...40).contains(value.count) && value.utf8.count <= 512 ? value : nil
+        guard value.utf8.count <= 512, (1...40).contains(value.count), !sameName(value, ""),
+              !value.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) else { return nil }
+        return value
     }
 
     func addContact(name: String, code: String, inPerson: Bool) throws -> (AddResult, Contact?) {
@@ -173,9 +182,12 @@ final class Core: NodeAPI {
 
     func verify(contact: Int64, shown: PublicIdentity) throws -> Bool {
         guard let old = try contacts().first(where: { $0.id == contact }), old.shownKey == shown else { return false }
-        try write("""
-            UPDATE contact SET code=?,verified=1,weekly=CASE WHEN code=? THEN weekly END,pending=NULL WHERE id=?
-            """, [shown.code,shown.code,contact])
+        try change {
+            if old.key != shown { try discardReceipts(contact, sender: old.key.id) }
+            try write("""
+                UPDATE contact SET code=?,verified=1,weekly=CASE WHEN code=? THEN weekly END,pending=NULL WHERE id=?
+                """, [shown.code,shown.code,contact])
+        }
         try retry(unknown: true)
         onChange?(.other)
         return true
@@ -191,12 +203,25 @@ final class Core: NodeAPI {
         return .replaced
     }
 
+    private func discardReceipts(_ contact: Int64, sender: Data) throws {
+        // The text may already be gone. The private replay record outlives the pending receipt.
+        try write("""
+            DELETE FROM due WHERE id IN (SELECT eid FROM message WHERE contact=?)
+            OR id IN (SELECT id FROM delivered WHERE sender=?)
+            OR (id IN (SELECT id FROM delivered WHERE sender IS NULL)
+                AND NOT EXISTS (SELECT 1 FROM message WHERE eid=due.id))
+            """, [contact,sender])
+    }
+
     func removeContact(_ contact: Int64) throws {
         let time = now()
         let cancelled = try change {
             let rows = try db.rows("SELECT * FROM message WHERE contact=? AND state IN ('waiting','travelling')", [contact])
             for row in rows { _ = try stop(row, time) }
-            try write("DELETE FROM due WHERE id IN (SELECT eid FROM message WHERE contact=?)", [contact])
+            if let row = try db.rows("SELECT code FROM contact WHERE id=?", [contact]).first {
+                let sender = try? key(row.string("code")).id
+                try discardReceipts(contact, sender: sender ?? Data())
+            }
             try write("DELETE FROM message WHERE contact=?", [contact])
             try write("DELETE FROM contact WHERE id=?", [contact])
             return !rows.isEmpty
@@ -240,26 +265,32 @@ final class Core: NodeAPI {
         guard let identity else { return .noIdentity }
         guard [1,3,7].contains(days) else { throw StoreError.invalidLifetime }
         guard let c = try contacts().first(where: { $0.id == contact && $0.state == .verified }) else { return .notVerified }
-        let whitespace = CharacterSet.whitespacesAndNewlines.subtracting(CharacterSet(charactersIn: "\u{feff}"))
+        let whitespace = CharacterSet.whitespacesAndNewlines
+            .subtracting(CharacterSet(charactersIn: "\u{feff}\u{200b}"))
+            .union(CharacterSet(charactersIn: "\u{1c}\u{1d}\u{1e}\u{1f}"))
         let trimmed = text.trimmingCharacters(in: whitespace)
         guard !trimmed.isEmpty else { return .empty }
         guard trimmed.utf8.count <= 800 else { return .tooLong }
         let time = now(), hour = time/hourMS
         try expire(hour)
         guard try travelling() < 200 else { return .full }
-        let destination = try destination(c, hour: hour)
-        var secret = randomBytes(16)
-        while !secret.contains(where: { $0 != 0 }) { secret = randomBytes(16) }
-        let delta: Int64 = days == 1 ? 6 : 12
-        let expiry = (time+hourMS-1)/hourMS + Int64(days*24) + Int64.random(in: -delta...delta)
-        let item = try Item.seal(trimmed, from: identity, to: c.key, key: destination, created: time,
-                                 expires: expiry, secret: secret, weekly: weekly(hour))
+        // Keep a burst in order, without following a large clock correction into the future.
+        let last = try db.rows("SELECT created FROM message WHERE state<>'received' ORDER BY id DESC LIMIT 1")
+            .first?.int("created") ?? -1
+        let created = (time..<time+1000).contains(last) ? min(last+1,(1<<48)-1) : time
+        let destination = try destination(c, hour: created/hourMS)
+        var secret = random(16)
+        while !secret.contains(where: { $0 != 0 }) { secret = random(16) }
+        let delta = (days == 1 ? 6 : 12) * hourMS
+        let expiry = (time + Int64(days*24)*hourMS + expiryOffset(-delta...delta) + hourMS-1)/hourMS
+        let item = try Item.seal(trimmed, from: identity, to: c.key, key: destination, created: created,
+                                 expires: expiry, secret: secret, weekly: weekly(created/hourMS))
         let saved = try change {
             guard try store(item, via: nil, time: time) else { return false }
             try write("""
                 INSERT INTO message(contact,eid,text,created,received,expires,state,secret)
                 VALUES(?,?,?,?,?,?,'waiting',?)
-                """, [contact,item.id,trimmed,time,time,expiry*hourMS,secret])
+                """, [contact,item.id,trimmed,created,created,expiry*hourMS,secret])
             return true
         }
         if saved { onChange?(.offer) }

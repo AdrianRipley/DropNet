@@ -12,13 +12,19 @@ struct Arrival {
 }
 
 extension Core {
+    private static let weeklyLimit = 64
+
     func weekly(_ hour: Int64) throws -> Data {
+        // At the limit keep every private key until its deletion is confirmed. An older
+        // announcement is usable only while the creation hour is still in its validity range.
+        let full = try db.count("SELECT count(*) n FROM weekly") >= Self.weeklyLimit
         if let row = try db.rows("SELECT * FROM weekly WHERE last BETWEEN ? AND ? ORDER BY last DESC LIMIT 1",
-                                 [hour+168,hour+335]).first {
+                                 [full ? hour : hour+168,hour+335]).first {
             guard let raw = try vault.load(name: row.string("name")) else { throw StoreError.missingKey }
             let key = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: raw)
             return try key.publicKey.rawRepresentation + be(row.int("last"))
         }
+        guard !full else { throw StoreError.tooManyRows }
         let key = Curve25519.KeyAgreement.PrivateKey(), name = UUID().uuidString
         try vault.save(name: name,secret: key.rawRepresentation)
         do { try write("INSERT INTO weekly(last,name) VALUES(?,?)", [hour+335,name]) }
@@ -47,7 +53,7 @@ extension Core {
                 try write("DELETE FROM weekly WHERE last=?", [last])
             }
         }
-        _ = try weekly(hour)
+        if try db.count("SELECT count(*) n FROM weekly") < Self.weeklyLimit { _ = try weekly(hour) }
     }
 
     func enqueue(_ items: [Arrival]) {
@@ -110,13 +116,14 @@ extension Core {
         for c in try contacts() where c.state == .verified { verified[c.key.id] = c }
         // A corrected clock must not hide current keys behind keys created during a forward jump.
         let extras = try db.rows("""
-            SELECT name FROM weekly ORDER BY last>?,last DESC LIMIT 8
+            SELECT name FROM weekly ORDER BY last>?,last DESC
             """, [time/hourMS+335]).map { row -> Curve25519.KeyAgreement.PrivateKey in
             let name = try row.string("name")
             guard UUID(uuidString: name) != nil, let secret = try vault.load(name: name), secret.count == 32
             else { throw StoreError.missingKey }
             return try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: secret)
         }
+        var rejected: [(Int,Data)] = []
         for arrival in items where live(arrival.item.expires,time/hourMS) {
             let item = arrival.item
             let opened: Opened
@@ -125,8 +132,7 @@ extension Core {
                     verified[sender]?.key
                 }
             } catch let reason as Rejection {
-                try write("UPDATE inventory SET opening=? WHERE id=? AND tag=212 AND opening<>3",
-                           [reason == .UNKNOWN_SENDER ? 2 : 1,item.id])
+                rejected.append((reason == .UNKNOWN_SENDER ? 2 : 1,item.id))
                 continue
             }
             guard let c = verified[opened.sender] else { continue }
@@ -158,7 +164,9 @@ extension Core {
                     let old = try row?.isNull("weekly") == false ? row?.bytes("weekly") : nil
                     if laterKey(old,new) { try write("UPDATE contact SET weekly=? WHERE id=?", [new,c.id]) }
                 }
-                if receipts && opened.wantsReceipt {
+                // A receipt can replace this envelope before the deferred opening runs.
+                if receipts, opened.wantsReceipt,
+                   try db.count("SELECT count(*) n FROM inventory WHERE id=? AND tag=164", [item.id]) == 0 {
                     let receipt = try item.receipt(opened.token)
                     try write("INSERT INTO due VALUES(?,?,?)",
                                [item.id,receipt.raw,time + delay(600000...3600000)])
@@ -168,6 +176,19 @@ extension Core {
             }
             if delivered { onChange?(.arrived) }
         }
+        // Most carried envelopes are for other people. Save those decisions together after opening.
+        guard !rejected.isEmpty else { return }
+        func mark(_ row: (Int,Data)) throws {
+            try write("UPDATE inventory SET opening=? WHERE id=? AND tag=212 AND opening<>3", [row.0,row.1])
+        }
+        do { try change { try rejected.forEach(mark) } }
+        catch {
+            var failure: Error?
+            for row in rejected {
+                do { try mark(row) } catch { failure = error }
+            }
+            if let failure { throw failure }
+        }
     }
 
     func maintain() throws -> Int64 {
@@ -176,6 +197,7 @@ extension Core {
     }
 
     private func performMaintenance() throws -> Int64 {
+        if disablingReceipts { try saveReceipts(false) }
         let time = now(), hour = time/hourMS
         try expire(hour)
         if identity != nil {

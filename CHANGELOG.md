@@ -15,7 +15,7 @@ it has been checked on a computer, on emulators and, for Android and the compute
   comparison of what two devices have, and `.dropnet` files.
 - **App for iPhone, iPad and Mac** and **program for computers and Raspberry Pi**, which can also run
   without identity and only carry messages of others.
-- **Programs without Python** for Windows and Linux, and a carrier in one file for Linux computers that have it.
+- **Programs that include Python** for Windows and Linux, and a carrier in one file for Linux computers that have it.
 - **Local network** link next to Bluetooth, on Apple devices and computers.
 - Delivery receipts that reach the sender, message states, lifetimes of 1, 3 or 7 days.
 - Identities and verified contacts, contact codes scanned with the camera or pasted, safety numbers.
@@ -23,6 +23,10 @@ it has been checked on a computer, on emulators and, for Android and the compute
   not yet checked by native speakers); a test report that the user shares by choice.
 - [Shared test vectors](protocol/vectors/README.md), [nodes of different languages against each
   other](protocol/interop/README.md) and [a virtual Bluetooth bench](testbed/README.md).
+- **[Small carrier in C](carrier/README.md)** for Bluetooth boards: it stores and passes on envelopes and
+  receipts, without identity or keys. Tested on a computer only. Its Zephyr firmware has never run on a board.
+- Background discovery on Android wakes the app when a neighbour is near, where the system allows it.
+- Comparison of local policies in the [simulator](simulator/ENERGY_TRIAL.md#local-policy-comparisons).
 - [User guide](docs/GUIDE.md).
 - [Participation study](simulator/PARTICIPATION_STUDY.md): in simulated towns, how delivery changes when more or
   fewer people carry for others and when many phones go silent.
@@ -34,9 +38,32 @@ it has been checked on a computer, on emulators and, for Android and the compute
 - If the keys can no longer be read, the app says so and never replaces them silently.
 - Storage that keeps moving: limits per neighbour, a full device makes room, own messages are never
   evicted. Offers in random order; growing pauses when there is nothing new.
+- **Shorter Bluetooth transfers:** only the last part of each frame waits for a confirmation where the system
+  allows it. Android can handle up to two outgoing calls and asks for the faster radio mode.
+- Imports on Apple devices write to storage in groups.
 - New application icon on Android.
 - CI builds the Android, Apple and computer versions, opens the Android app on emulators and lets nodes
-  written in three languages meet.
+  written in three languages meet. It also builds the C carrier and its firmware, checks downloaded
+  dependencies against stored hashes and compares two builds of the Android app.
+
+### Fixed
+- Turning confirmations off, or removing a contact, now drops the confirmations still waiting at once, on
+  every platform.
+- Limits on imported files, stored copies, receive keys and full storage now follow the same rules in the
+  three implementations. A new envelope is always tried for opening before it can be evicted.
+- Bluetooth and local network links end cleanly after timeouts, refusals and lost connections. A computer
+  whose system refuses a scan keeps answering calls, and local announcements cannot redirect calls.
+- Confirmations waiting for a contact are dropped when that contact's key is replaced, also in data saved by
+  earlier builds. A late reply can no longer change a message that has expired.
+- A receipt for something never carried no longer takes the place of a more useful one.
+- The local page of the computer program checks its session again before acting, shows failed changes and marks
+  as read only messages that were displayed. It works better with keyboard, enlarged text and narrow windows.
+- The command line keeps private text out of its errors, checks exported files and makes them private.
+- The computer program needs much less memory when several meetings run together.
+- Interoperability runs fail on invalid selections and on nodes that do not stop properly.
+- Simulator: corrected timing, receipts and quotas, and a new [energy trial](simulator/ENERGY_TRIAL.md).
+- Android stores its data in a newer private format (schema 3), upgraded once at the first start: an older
+  build cannot open it afterwards.
 
 ### Removed
 - Plaintext messages, including carrying those of older versions, and wire formats 1, 2 and 3.

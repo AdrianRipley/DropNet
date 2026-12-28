@@ -21,7 +21,7 @@ compares everything with the published PARTICIPATION_RESULTS.jsonl. `report` pri
 import argparse
 from concurrent.futures import ProcessPoolExecutor, as_completed
 import json
-from math import inf, isclose, sqrt
+from math import inf, isclose
 from pathlib import Path
 import random
 import statistics
@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'scripts')]
 from dropnet.netdesign import Design, simulate
 from dropnet.town import DAY, HOUR, Scenario, build
-from network_design import T95
+from network_design import half_width
 
 RUNS = ROOT / 'scripts/outputs/participation/runs.jsonl'
 RESULTS = ROOT / 'PARTICIPATION_RESULTS.jsonl'
@@ -141,7 +141,7 @@ def execute(kind, value, seed):
     started = time.perf_counter()
     case, active, measured = scene(kind, value, seed)
     trace, chosen = {}, set(measured)
-    simulate(case, Design(**RULES, relay=kind != 'direct'), seed, trace)
+    simulate(case, Design(**RULES, relay=kind != 'direct'), seed, trace, replay=True)
     arrivals = [(message[0], trace['delivered'].get(i, inf)) for i, message in enumerate(case.messages) if message in chosen]
     waits = [(arrived - written) / HOUR for written, arrived in arrivals]    # what never arrives waits for ever
     total = len(waits)
@@ -156,7 +156,13 @@ def execute(kind, value, seed):
 
 def load(path):
     rows = map(json.loads, path.read_text().splitlines()) if path.exists() else ()
-    return {(row['kind'], row['value'], row['seed']): row for row in rows}
+    loaded = {}
+    for row in rows:
+        key = row['kind'], row['value'], row['seed']
+        if key in loaded:
+            raise ValueError('duplicate case and seed')
+        loaded[key] = row
+    return loaded
 
 
 def same(a, b):
@@ -185,8 +191,9 @@ def run(kinds, seeds, jobs):
 
 
 def spread(values, unit, sign=''):
-    half = T95[len(values) - 1] * statistics.stdev(values) / sqrt(len(values)) if len(values) > 1 else 0.0
-    return f'{statistics.fmean(values):{sign}.1f} ± {half:.1f} {unit}'.replace('-', '−')
+    half = half_width(values)
+    error = '' if half is None else f' ± {half:.1f}'
+    return f'{statistics.fmean(values):{sign}.1f}{error} {unit}'.replace('-', '−')
 
 
 def tables(rows):
@@ -213,6 +220,8 @@ def tables(rows):
     text += ['### Differences inside each town', '', '| Change | In 72 h | In 24 h | Median wait |', '|---|---:|---:|---:|']
     for reference, variant, label in CHANGES:
         pairs = list(zip(of(reference), of(variant), strict=True))
+        if any(a['seed'] != b['seed'] for a, b in pairs):
+            raise ValueError('mismatched seeds in paired comparison')
         cells = [spread([100 * (b[k] - a[k]) for a, b in pairs], 'points', '+') for k in ('delivered', 'delivered_24h')]
         waits = [(a['median_h'], b['median_h']) for a, b in pairs]
         cells.append('no median' if any(None in pair for pair in waits) else spread([b - a for a, b in waits], 'h', '+'))

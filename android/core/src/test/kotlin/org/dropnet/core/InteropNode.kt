@@ -101,7 +101,7 @@ private class InteropNode(folder: File) {
         "advance" -> emptyMap<String, Any?>().also { advance += order.long("ms") }
         "wall" -> emptyMap<String, Any?>().also { shift += order.long("ms") }
         "maintain" -> mapOf("next" to node.maintain())
-        "listen" -> mapOf("port" to listen())
+        "listen" -> mapOf("port" to listen(), "parallel" to true)
         "export" -> java.io.ByteArrayOutputStream().let { out ->
             val items = node.export(out)
             mapOf("data" to Base64.getEncoder().encodeToString(out.toByteArray()), "items" to items)

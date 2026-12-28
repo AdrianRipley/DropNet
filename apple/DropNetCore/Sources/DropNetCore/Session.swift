@@ -23,6 +23,7 @@ extension Core {
 
 private final class Connection: Relay {
     let core: Core
+    private(set) var attempts = 0
     init(_ core: Core) { self.core = core }
 
     func item(_ id: Data) -> Item? {
@@ -35,7 +36,10 @@ private final class Connection: Relay {
 
     func admit(_ item: Item, via: String) -> UInt8 {
         var pending: [Arrival] = []
+        let stamp = core.elapsed()
         let status = core.accept(item,via: via,file: false,pending: &pending)
+        core.budget.consume(stamp,via: via,attempt: status != 2)
+        if status != 2 { attempts += 1 }
         core.enqueue(pending)
         return status
     }
@@ -47,8 +51,9 @@ private final class Connection: Relay {
     func taken(_ id: Data) {
         core.statistics.count("envelopes_taken")
         _ = try? core.write("""
-                UPDATE message SET state='travelling',taken=taken+1 WHERE eid=? AND state IN ('waiting','travelling')
-                """, [id])
+                UPDATE message SET state='travelling',taken=taken+1
+                WHERE eid=? AND expires>? AND state IN ('waiting','travelling')
+                """, [id,core.now()])
         core.onChange?(.other)
     }
 }
@@ -74,7 +79,7 @@ private final class NodeSession: Session {
         let complete = machine.complete && (closed == nil || closed == "done")
         let result: Outcome = machine.moved ? .moved : complete ? .idle : .failed
         outcome = result
-        core.budget.end(unused: machine.hello.room-machine.received,via: machine.via,initiator: machine.initiator)
+        core.budget.end(unused: machine.hello.room-connection.attempts,via: machine.via,initiator: machine.initiator)
         core.statistics.count(complete ? "encounters_done" : "encounters_broken")
         let time = core.now()
         if complete, let peer = machine.peer {

@@ -104,7 +104,9 @@ internal class BleServer(
         stopAdvertising()
         val attempt = object : AdvertiseCallback() {
             override fun onStartSuccess(settingsInEffect: AdvertiseSettings) { worker.post { result(this, true) } }
-            override fun onStartFailure(errorCode: Int) { worker.post { result(this, false) } }
+            override fun onStartFailure(errorCode: Int) {
+                worker.post { result(this, false, errorCode == ADVERTISE_FAILED_FEATURE_UNSUPPORTED) }
+            }
         }
         callback = attempt
         advertising.starting(SystemClock.elapsedRealtime())
@@ -113,15 +115,16 @@ internal class BleServer(
         try {
             val advertiser = adapter.bluetoothLeAdvertiser ?: return result(attempt, false)
             advertiser.startAdvertising(
+                // The highest power, nominally 1 dBm: the level a phone takes when none is named is 8 dB weaker.
                 AdvertiseSettings.Builder().setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_BALANCED)
-                    .setConnectable(true).build(),
+                    .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH).setConnectable(true).build(),
                 AdvertiseData.Builder().addServiceUuid(ParcelUuid(SERVICE)).setIncludeDeviceName(false).build(), attempt)
         } catch (_: RuntimeException) { result(attempt, false) }
     }
 
-    private fun result(attempt: AdvertiseCallback, success: Boolean) {
+    private fun result(attempt: AdvertiseCallback, success: Boolean, unsupported: Boolean = false) {
         if (callback !== attempt || stopping) return
-        advertising.result(SystemClock.elapsedRealtime(), success)
+        advertising.result(SystemClock.elapsedRealtime(), success, unsupported)
         advertised(success)
     }
 

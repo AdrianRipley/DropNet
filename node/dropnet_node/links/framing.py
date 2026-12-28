@@ -10,10 +10,14 @@ CLOSE = b'\x80'  # a peripheral asks the central to disconnect
 
 class Framing:
     def __init__(self, mtu):
+        self.set_mtu(mtu)
+        self._tx, self._rx = Splitter(), Joiner()
+
+    def set_mtu(self, mtu):
+        """A later OS report changes the next split without resetting either counter."""
         if mtu < 23:
             raise ValueError('invalid ATT MTU')
         self.limit = min(mtu - 3, MAX_VALUE_BYTES)
-        self._tx, self._rx = Splitter(), Joiner()
 
     def split(self, frame):
         if not 1 <= len(frame) <= MAX_FRAME_BYTES:

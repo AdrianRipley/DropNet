@@ -17,8 +17,11 @@ public struct Subnet: Equatable {
         guard address.count == mask.count, let widest = [4: 8, 16: 32][address.count] else { return nil }
         let ones = mask.prefix { $0 == 0xFF }.count
         let bits = ones * 8 + (ones < mask.count ? (~mask[ones]).leadingZeroBitCount : 0)
-        let regular = (0..<mask.count * 8).allSatisfy { (mask[$0 / 8] & (0x80 >> ($0 % 8)) != 0) == ($0 < bits) }
-        guard regular, bits >= widest else { return nil }
+        let regular = (0..<(mask.count * 8)).allSatisfy { index in
+            let bit = UInt8(0x80) >> (index % 8)
+            return (mask[index / 8] & bit != 0) == (index < bits)
+        }
+        guard interface != 0, regular, bits >= widest, plain(address).count == mask.count else { return nil }
         self.interface = interface
         own = plain(address)
         self.mask = mask
@@ -34,6 +37,21 @@ public func isOnLink(_ address: [UInt8], interface: UInt32?, _ subnets: [Subnet]
     let address = plain(address)
     return !subnets.contains { $0.own == address }
         && subnets.contains { (interface == nil || $0.interface == interface) && $0.contains(address) }
+}
+
+/// Use the same bytes and interface for validation and connection, even if discovery took several seconds.
+public func localDestination(_ address: [UInt8], interface: UInt32, _ subnets: [Subnet]) -> [UInt8]? {
+    guard interface != 0, isOnLink(address, interface: interface, subnets) else { return nil }
+    return plain(address)
+}
+
+/// A DNS-SD target must end in a real local label. An escaped dot can belong to a different label.
+public func localTarget(_ name: String) -> Bool {
+    let suffix = ".local."
+    guard name.lowercased().hasSuffix(suffix) else { return false }
+    let prefix = name.dropLast(suffix.count)
+    guard !prefix.isEmpty, prefix.last != "." else { return false }
+    return prefix.reversed().prefix { $0 == "\\" }.count.isMultiple(of: 2)
 }
 
 /// One name for each address, whatever its form. It stays in the link, like every address.

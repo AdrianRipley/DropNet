@@ -297,7 +297,7 @@ class AddScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
 
     /** Keeps the code only if the whole text is one: a problem with it is told now, not after the name was written. */
     private fun take(text: String, live: Boolean) {
-        val found = text.trim()
+        val found = text.trim(' ', '\t', '\r', '\n')
         ask({ node ->
             val key = runCatching { PublicIdentity.parse(found) }.getOrNull()
             if (key == null) AddResult.INVALID_CODE else if (key == node.me) AddResult.SELF else null
@@ -321,7 +321,11 @@ class AddScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         val code = code ?: return
         val called = ContactRules.normalize(name.text.toString()) ?: return say(text(R.string.added_bad_name))
         say(null)
-        ask({ node -> node.contacts().firstOrNull { ContactRules.sameName(it.name, called) }?.takeIf { it.key != PublicIdentity.parse(code) && it.pendingKey != PublicIdentity.parse(code) } }) { other ->
+        ask({ node ->
+            val key = PublicIdentity.parse(code)
+            node.contacts().firstOrNull { ContactRules.sameName(it.name, called) }?.takeIf { it.key != key && it.pendingKey != key }
+        }) { other ->
+            if (this.code != code || ContactRules.normalize(name.text.toString()) != called || !ui.shows(this)) return@ask
             when {
                 other != null && !samePerson -> askSamePerson(other.name)
                 // The contact keeps the name it has, also if the new one was written in another way.
@@ -351,9 +355,11 @@ class AddScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         if (saving) return
         saving = true
         refresh()
-        ask({ it.addContact(called, code, inPerson) }) { added ->
+        ui.host.ask({ it.addContact(called, code, inPerson) }) { result ->
             saving = false
+            if (!ui.has(this)) return@ask
             refresh()
+            val added = result.getOrElse { return@ask ui.say(R.string.error_node) }
             val contact = added.contact
             when (added.result) {
                 AddResult.ADDED, AddResult.UNCHANGED, AddResult.REPLACED, AddResult.KEY_CHANGED ->
@@ -373,7 +379,10 @@ class AddScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         fun scanning() = Bundle().apply { putBoolean(SCAN_FIRST, true) }
 
         /** A code from outside, for example a link: never more than "received in another way". */
-        fun given(text: String) = Bundle().apply { putString(GIVEN, text) }
+        fun given(text: String) = Bundle().apply {
+            // A link may wait under the welcome screen in the saved state. Keep an invalid link invalid.
+            putString(GIVEN, text.takeIf { it.length == PublicIdentity.PREFIX.length + 86 }.orEmpty())
+        }
     }
 }
 
@@ -462,8 +471,14 @@ class IdentityScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         setTitle(R.string.identity_new_title)
         setMessage(R.string.identity_new_text)
         setPositiveButton(R.string.identity_new) { _, _ ->
-            ui.say(if (ui.host.replaceIdentity()) R.string.identity_new_done else R.string.identity_new_failed)
-            refresh()
+            replace.isEnabled = false
+            ui.host.replaceIdentity { ok ->
+                if (!ui.isDestroyed) ui.say(if (ok) R.string.identity_new_done else R.string.identity_new_failed)
+                if (ui.has(this@IdentityScreen)) {
+                    replace.isEnabled = true
+                    refresh()
+                }
+            }
         }
         setNegativeButton(R.string.not_now, null)
     }

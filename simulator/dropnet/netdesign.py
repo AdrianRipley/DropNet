@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Fast in-memory model of one DropNet town, to compare protocol rules before fixing them.
 
-It follows the queue, encounter and pause rules of android/core (Limits.kt,
-EncounterPolicy.kt) and NodeStore/BleTransport, on top of the places of town.py.
+It models the older 0.6.0-dev queue, encounter and pause rules on top of town.py.
 Message sets are integer bit masks: bit i is message i, in creation order. All
 messages live 72 h, so creation order is also expiry order. Nothing here is a radio
 measurement; the assumptions are listed in NETWORK_DESIGN_STUDY.md.
@@ -14,6 +13,7 @@ from heapq import heapify, heappop, heappush
 from itertools import compress
 import random
 
+from .core import finite
 from .town import DAY, HOUR, TTL
 
 MAX_LINKS = 3
@@ -61,9 +61,25 @@ class Design:
     scan_idle: tuple = (1.0, 30.0)
     jitter: float = JITTER
 
+    def __post_init__(self):
+        for value in (self.queue, self.fixed_queue, self.memory, self.hop_limit):
+            if value is not None and (type(value) is not int or value < 1):
+                raise ValueError('invalid queue, memory or hop limit')
+        if (self.queue is None or self.fixed_queue is None or self.summary not in ('full', 'delta')
+                or not all(finite(v) for v in (self.ios, self.fail, self.rate, self.connect, self.jitter))
+                or not 0 <= self.ios <= 1 or not 0 <= self.fail <= 1 or self.rate <= 0
+                or self.connect < 0 or self.jitter < 0):
+            raise ValueError('invalid design')
+        for bounds in (self.scan_active, self.scan_idle, (1, 1) if self.receipts is None else self.receipts):
+            if (not isinstance(bounds, (tuple, list)) or len(bounds) != 2
+                    or not all(finite(v) for v in bounds) or not 0 < bounds[0] <= bounds[1]):
+                raise ValueError('invalid time range')
+
 
 def bits(mask):
     """Set bit positions, ascending."""
+    if mask < 0:
+        raise ValueError('negative message mask')
     if mask.bit_count() > 24:
         text = format(mask, 'b').encode().translate(_BITS)
         return list(compress(range(len(text) - 1, -1, -1), text))[::-1]
@@ -83,10 +99,11 @@ class Node:
     """Queue, memory and quotas of one device."""
     __slots__ = ('cap', 'memory', 'have', 'own', 'seen', 'known', 'stuck', 'receipts', 'info', 'fifo', 'seenq',
                  'count', 'gfifo', 'gheap', 'window', 'used', 'by', 'purged', 'revision', 'pauses', 'links',
-                 'place', 'until', 'wake', 'active', 'ios', 'opens')
+                 'place', 'until', 'wake', 'active', 'ios', 'opens', 'replay', 'expired', 'inflight')
 
-    def __init__(self, cap, memory):
+    def __init__(self, cap, memory, replay=False):
         self.cap, self.memory = cap, memory
+        self.replay, self.expired, self.inflight = replay, 0, []
         self.have = self.own = self.seen = self.known = self.stuck = self.receipts = 0
         # id -> stored second << 32 | via << 16 | shown hops << 8 | real hops; real hops are 0 only for own messages.
         self.info = {}
@@ -131,8 +148,9 @@ class Node:
             if i in info and info[i] >> 32 == entry >> 24 and info[i] & 255:
                 self.remove(i)
                 dropped = True
-        if now - self.purged >= PURGE:
+        if (now - self.purged >= PURGE if self.replay else expired > self.expired):
             self.purged = now
+            self.expired = expired
             for i in bits(self.have & ((1 << expired) - 1)):
                 self.remove(i)
             self.seen = self.seen >> expired << expired
@@ -239,6 +257,8 @@ class Node:
         return True
 
     def remember(self, ids, expired):
+        if not self.replay and expired:
+            self.seen = self.seen >> expired << expired
         mask = 0
         for i in ids:
             mask |= 1 << i
@@ -254,6 +274,14 @@ class Node:
                     count -= 1
         self.refresh()
 
+    def available(self, mask, now):
+        """A simultaneous incoming link cannot take a copy that has yet to arrive."""
+        if self.inflight:
+            self.inflight = [(end, ids) for end, ids in self.inflight if end > now]
+            for _, ids in self.inflight:
+                mask &= ~ids
+        return mask
+
     def quota(self, now, via):
         """Copies this neighbour may still store in the present ten-minute window."""
         if now - self.window >= WINDOW:
@@ -263,12 +291,19 @@ class Node:
         return max(WINDOW_STORED - self.used, reserved, 0)
 
 
-def simulate(town, design=Design(), seed=0, trace=None):
-    """Run one town under one design and return plain metrics; [trace] receives per-message outcomes."""
+def simulate(town, design=Design(), seed=0, trace=None, *, replay=False):
+    """Run one town. Use replay only to reproduce the original published studies."""
     rng = random.Random(f'net/{seed}')
     uniform, chance = rng.uniform, rng.random
     phones, horizon, messages = town.phones, town.horizon, town.messages
     created = [m[0] for m in messages]
+    if (not finite(horizon) or horizon <= 0 or type(phones) is not int
+            or not 0 < phones <= len(town.stays) <= 2**16
+            or len(messages) > 2**24 or any(t < s for s, t in zip(created, created[1:]))
+            or any(not finite(t) or not 0 <= t < horizon or type(a) is not int or type(b) is not int
+                   or not 0 <= a < phones or not 0 <= b < phones
+                   or type(length) is not int or length < 1 for t, a, b, length in messages)):
+        raise ValueError('invalid horizon, node count or message sequence')
     source = [m[1] for m in messages]
     target = [m[2] for m in messages]
     size = [m[3] for m in messages]
@@ -276,7 +311,7 @@ def simulate(town, design=Design(), seed=0, trace=None):
     nodes = []
     for n in range(len(town.stays)):
         cap = design.queue if n < phones else design.fixed_queue
-        node = Node(cap, memory or 2 * cap)
+        node = Node(cap, memory or 2 * cap, replay)
         if n < phones and town.ios_rank and town.ios_rank[n] < design.ios:
             node.ios, node.opens = True, town.app_open[n]
         nodes.append(node)
@@ -285,6 +320,7 @@ def simulate(town, design=Design(), seed=0, trace=None):
         for i, n in enumerate(target):
             towards[n] |= 1 << i
     delivered, hops, informed, refused_own = {}, {}, {}, 0
+    receipt_arrivals = {}
     present = {}
     lo, hi = town.measure
     steady = min(lo, horizon)                # traffic and queues are averaged from here on
@@ -297,7 +333,11 @@ def simulate(town, design=Design(), seed=0, trace=None):
 
     heap = []
     for n, stays in enumerate(town.stays):
+        previous = 0
         for start, end, place in stays:
+            if not finite(start) or not finite(end) or not previous <= start < end:
+                raise ValueError('invalid or overlapping stay')
+            previous = end
             if start < horizon:
                 heap.append((start, _ARRIVE, n, place, end))
                 heap.append((end, _LEAVE, n, 0, 0))
@@ -338,6 +378,8 @@ def simulate(town, design=Design(), seed=0, trace=None):
         """Messages a -> b on one link, whose first frame leaves at [start]. Returns (bytes, copies taken)."""
         x, y = nodes[a], nodes[b]
         wanted = x.have & ~y.known & ~x.stuck
+        if not replay:
+            wanted = x.available(wanted, now)
         if not design.relay:
             wanted &= towards[b]
         wanted = wanted >> expired << expired
@@ -371,6 +413,9 @@ def simulate(town, design=Design(), seed=0, trace=None):
                 break
             spent += cost
             sent += 1
+            finish = start + spent / design.rate
+            if not replay and finish >= created[i] + TTL:
+                continue
             entry = x.info[i]
             shown, real = entry >> 8 & 255, (entry & 255) + 1
             if i in own:
@@ -395,7 +440,7 @@ def simulate(town, design=Design(), seed=0, trace=None):
                 delivered[i] = start + spent / design.rate
                 hops[i] = real
                 if design.receipts:
-                    heappush(heap, (now + uniform(*design.receipts), _RECEIPT, b, i, 0))
+                    heappush(heap, ((now if replay else finish) + uniform(*design.receipts), _RECEIPT, b, i, 0))
             if no_room or not y.store(i, a, shown, min(real, 255), now):
                 no_room = True
                 refusals += 1
@@ -406,6 +451,8 @@ def simulate(town, design=Design(), seed=0, trace=None):
             if limit is not None and shown >= limit:
                 y.stuck |= 1 << i
             y.have |= 1 << i
+            if not replay:
+                y.inflight.append((finish, 1 << i))
             stored += 1
             taken += 1
             refusals = 0
@@ -420,7 +467,8 @@ def simulate(town, design=Design(), seed=0, trace=None):
             for i in got:
                 if target[i] == b and i not in pending:
                     pending.add(i)
-                    heappush(heap, (now + uniform(*design.receipts), _RECEIPT, b, i, 0))
+                    origin = now if replay else delivered[i]
+                    heappush(heap, (origin + uniform(*design.receipts), _RECEIPT, b, i, 0))
         if now >= steady:
             counts['copies'] += sent
             traffic['data'] += spent
@@ -430,23 +478,33 @@ def simulate(town, design=Design(), seed=0, trace=None):
     final_receipts = design.receipts is not None and not design.hidden
     pending = set()
 
-    def tell(x, y, now, budget, expired):
+    def tell(x, y, now, budget, expired, offset):
         """Receipts x -> y. A receipt removes the copy, blocks it and tells the author."""
         news = (x.receipts & ~y.receipts) >> expired << expired
+        if not replay:
+            news = x.available(news, now)
         if not news:
             return 0
         room = min(RECEIPTS_PER_LINK, int(budget // RECEIPT_BYTES))
         if news.bit_count() > room:
             news = sum(1 << i for i in bits(news)[-room:]) if room else 0
         n = news.bit_count()
+        finish = now + design.connect + (offset + n * RECEIPT_BYTES) / design.rate
+        if not replay:
+            # Receipts are one abstract batch here. Charge even entries that expire in flight.
+            live = bisect_right(created, finish - TTL)
+            news = news >> live << live
+            if news:
+                y.inflight.append((finish, news))
         drop(y, news)
         y.receipts |= news
         y.refresh()
         for i in bits(news):
             if nodes[source[i]] is y:
                 informed.setdefault(i, now)
+                receipt_arrivals.setdefault(i, now if replay else finish)
         if now >= steady:
-            counts['receipts'] += n
+            counts['receipts'] += news.bit_count()
         return n * RECEIPT_BYTES
 
     def meet(a, b, now):
@@ -455,14 +513,17 @@ def simulate(town, design=Design(), seed=0, trace=None):
         counted = now >= steady
         counts['encounters'] += counted
         window = min(ENCOUNTER_SECONDS, x.until - now, y.until - now)
+        if not replay:
+            window = min(window, horizon - now)
         if chance() < design.fail or window <= design.connect:
-            end = now + design.connect
+            setup = design.connect if replay else min(window, design.connect)
+            end = now + setup
             pause(x, b, end, FAILED)
             x.links.append(end)
             counts['failed'] += counted
             if counted:
-                airtime[a] += design.connect
-                airtime[b] += design.connect
+                airtime[a] += setup
+                airtime[b] += setup
             arm(a, end + scan(x, now))
             return
         expired = bisect_right(created, now - TTL)
@@ -482,11 +543,14 @@ def simulate(town, design=Design(), seed=0, trace=None):
         cut = spent > budget
         if cut:
             spent = budget
+            if not replay:
+                control = min(control, int(budget))
+                listing = int(budget) - control
         elif difference:
             receipts = 0
             if x.receipts != y.receipts:
-                receipts = tell(x, y, now, (budget - spent) / 2, expired)
-                receipts += tell(y, x, now, budget - spent - receipts, expired)
+                receipts = tell(x, y, now, (budget - spent) / 2, expired, spent)
+                receipts += tell(y, x, now, budget - spent - receipts, expired, spent + receipts)
                 spent += receipts
                 if counted:
                     traffic['receipt'] += receipts
@@ -568,6 +632,8 @@ def simulate(town, design=Design(), seed=0, trace=None):
                 node.place = None
                 node.wake = float('inf')
         elif kind == _CREATE:
+            if not replay:
+                node.purge(now, bisect_right(created, now - TTL))
             if source[extra] == target[extra]:
                 delivered[extra], hops[extra] = now, 0
             elif node.create(extra, now):
@@ -598,11 +664,13 @@ def simulate(town, design=Design(), seed=0, trace=None):
                     peak_receipts = max(peak_receipts, each.receipts.bit_count())
 
     if trace is not None:
-        trace.update(delivered=delivered, hops=hops, informed=informed, held=[sorted(n.info) for n in nodes])
+        # Keep the original contact-start trace field for callers of the historical model.
+        trace.update(delivered=delivered, hops=hops, informed=informed, receipt_arrivals=receipt_arrivals,
+                     held=[sorted(n.info) for n in nodes])
     measured = [i for i, t in enumerate(created) if lo <= t < hi]
     waits = sorted(delivered[i] - created[i] for i in measured if i in delivered)
-    known = sorted(informed[i] - created[i] for i in measured if i in informed)
-    after = sorted(informed[i] - delivered[i] for i in measured if i in informed)
+    known = sorted(receipt_arrivals[i] - created[i] for i in measured if i in receipt_arrivals)
+    after = sorted(receipt_arrivals[i] - delivered[i] for i in measured if i in receipt_arrivals)
     steps = sorted(hops[i] for i in measured if i in delivered)
     node_days = max(phones * (horizon - steady) / DAY, 1e-9)
 

@@ -66,20 +66,24 @@ def sketch(tokens, b):
 
 
 class Encounter:
-    def __init__(self, node, initiator, hour, via=None, nonce=None, limits=Limits()):
+    def __init__(self, node, initiator, hour, via=None, nonce=None, limits=Limits(), *, live_snapshot=None):
         self.node, self.initiator, self.via, self.limits = node, initiator, via, limits
         self.outbox = deque()
         self.closed = None  # reason once the link must be closed; 'done' after a complete encounter
         self.peer = None
         self.received = 0  # DATA frames so far, to give back the rest of the room
-        self._inventory = {key: entry for key, entry in node.inventory().items()
-                           if hour < entry[1] <= hour + MAX_AHEAD_HOURS}
+        # A store can share an immutable snapshot already filtered for this hour.
+        if live_snapshot is None:
+            live_snapshot = {key: entry for key, entry in node.inventory().items()
+                             if hour < entry[1] <= hour + MAX_AHEAD_HOURS}
+        self._inventory = live_snapshot
         self._room = node.room(via)
         nonce = os.urandom(8) if nonce is None else nonce
         self._hello = Hello(nonce, hour, len(self._inventory).bit_length(), self._room, digest(nonce, self._inventory))
         self._waiting = Hello  # the only kind of frame that may arrive; None from the transfer on
         self._started = self._active = self._completed = None
         self._receipts_in = self._refusals = 0
+        self._queued = deque()
         self._unanswered = set()
         self._receipts, self._offers = deque(), deque()
         self._done_sent = self._done_received = False
@@ -116,7 +120,11 @@ class Encounter:
         if not self.outbox:
             self._list(now)
         self._active = now
-        return self.outbox.popleft()
+        frame = self.outbox.popleft()
+        if frame[0] == 6:
+            # Queued DATA occupies the window, but cannot be acknowledged until handed to the link.
+            self._unanswered.add(self._queued.popleft())
+        return frame
 
     @property
     def ready(self):
@@ -141,22 +149,29 @@ class Encounter:
             self._abandon('silence')
 
     def _abandon(self, reason):
+        self.release_comparison()
         self.closed = reason
         self.outbox.clear()
+        self._queued.clear()
 
     # Comparing inventories
+
+    def release_comparison(self):
+        """A transfer or a disconnected session no longer needs the two inventories."""
+        self._inventory = self._entries = self._listed = self._to_list = self._bitmap = None
 
     def _on_hello(self, hello):
         self.peer = hello
         if not self.initiator:
             self._send(self._hello)
-        if digest(hello.nonce, self._inventory) == hello.digest:
+        inventory, self._inventory = self._inventory, None
+        if digest(hello.nonce, inventory) == hello.digest:
             self._waiting = None
             return
         nonces = (self._hello.nonce, hello.nonce)
         self._salt = link_salt(*(nonces if self.initiator else reversed(nonces)))
         hours = (self._hello.hour, hello.hour)
-        self._entries = sorted((token(self._salt, tag, key), tag, key) for key, (tag, expires) in self._inventory.items()
+        self._entries = sorted((token(self._salt, tag, key), tag, key) for key, (tag, expires) in inventory.items()
                                if max(hours) < expires <= min(hours) + MAX_AHEAD_HOURS)
         if (self._hello.size, not self.initiator) < (hello.size, self.initiator):
             self._b = next(b for b in range(8) if b == 7 or len(self._entries) <= 16 << b)
@@ -199,28 +214,31 @@ class Encounter:
         if frame.end == GO_ON:
             return
         limit = self._listed[-1] if frame.end == CUT else 0xFFFFFFFF
-        listed, known, offers = set(self._listed), set(), []
+        listed, offers = set(self._listed), []
+        missing_tokens = listed.copy()
         for t, tag, key in self._entries:
-            known.add(t)
-            other = token(self._salt, ENVELOPE if tag == RECEIPT else RECEIPT, key)
-            if tag == RECEIPT:
-                known.add(other)
+            missing_tokens.discard(t)
+            if tag == RECEIPT and missing_tokens:
+                missing_tokens.discard(token(self._salt, ENVELOPE, key))
             if t in listed or t > limit or not self._differs[t >> (32 - self._b)]:
                 continue
             if tag == RECEIPT:
                 self._receipts.append(key)
-            elif other not in listed:
+            elif not listed or token(self._salt, RECEIPT, key) not in listed:
                 offers.append(key)
-        missing = bitmap([t not in known for t in self._listed])
+        missing = bitmap([t in missing_tokens for t in self._listed])
         for at in range(0, len(missing) or 1, BITMAP_BYTES):
             self._send(Missing(END if at + BITMAP_BYTES >= len(missing) else GO_ON, missing[at:at + BITMAP_BYTES]))
         self._transfer(offers)
 
     def _on_missing(self, frame):
         self._bitmap += frame.bits
-        if self._listed and not frame.bits or len(self._bitmap) > (len(self._listed) + 7) // 8:
+        size = (len(self._listed) + 7) // 8
+        if self._listed and not frame.bits or len(self._bitmap) > size:
             raise ValueError('MISSING')
         if frame.end == GO_ON:
+            if len(self._bitmap) == size:
+                raise ValueError('MISSING')
             return
         missing = {t for t, flag in zip(self._listed, bits(self._bitmap, len(self._listed))) if flag}
         wanted = [(tag, key) for t, tag, key in self._entries if t in missing]
@@ -230,6 +248,7 @@ class Encounter:
     # Transfer
 
     def _transfer(self, offers):
+        self.release_comparison()
         self._offers.extend(self.node.choose(offers, min(self.peer.room, MAX_ROOM)))
         self._waiting = None
 
@@ -273,12 +292,12 @@ class Encounter:
             self._receipts.clear()
             for at in range(0, len(held), RECEIPTS_PER_FRAME):
                 self._send(Receipts(tuple(held[at:at + RECEIPTS_PER_FRAME])))
-        while self._offers and len(self._unanswered) < WINDOW:
+        while self._offers and len(self._queued) + len(self._unanswered) < WINDOW:
             envelope = self.node.envelope(self._offers.popleft())
             if envelope is not None:
-                self._unanswered.add(envelope.id)
+                self._queued.append(envelope.id)
                 self._send(Data(envelope))
-        if not self._done_sent and not self._offers and not self._unanswered:
+        if not self._done_sent and not self._offers and not self._queued and not self._unanswered:
             self._send(Done())
             self._done_sent = True
         if self._done_sent and self._done_received and self._completed is None:

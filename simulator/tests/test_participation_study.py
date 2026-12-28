@@ -8,6 +8,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'scripts')]
 import participation_study as study
+import network_design as design
 
 
 class ParticipationStudyTest(unittest.TestCase):
@@ -23,6 +24,21 @@ class ParticipationStudyTest(unittest.TestCase):
 
     def test_tables_of_the_study_come_from_the_results(self):
         self.assertIn('\n'.join(study.tables(self.published)), (ROOT / 'PARTICIPATION_STUDY.md').read_text())
+
+    def test_differences_require_the_same_seed_ids(self):
+        rows = self.published.copy()
+        rows['share', 10, 11] = {**rows.pop(('share', 10, 1)), 'seed': 11}
+        with self.assertRaises(ValueError):
+            study.tables(rows)
+
+    def test_no_single_seed_interval_and_no_twenty_seed_limit(self):
+        self.assertIsNone(design.interval([1])[1])
+        self.assertNotIn('±', study.spread([3], 'h'))
+        self.assertGreater(design.interval(range(30))[1], 0)
+        self.assertIn('±', study.spread(range(30), 'h'))
+
+    def test_report_does_not_target_the_public_archive(self):
+        self.assertNotEqual(design.RESULTS, ROOT / 'NETWORK_DESIGN_RESULTS.json')
 
     def test_published_runs_can_be_repeated(self):
         for case in (('share', 10, 0), ('share', 20, 1), ('writing', 20, 2)):

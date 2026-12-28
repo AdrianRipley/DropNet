@@ -91,20 +91,28 @@ def local_addresses():
             for ip in adapter.ips:
                 host, scope = (ip.ip, 0) if ip.is_IPv4 else (ip.ip[0], ip.ip[2])
                 if _within(host, LOCAL):
+                    host = str(ipaddress.ip_address(host))
                     subnet = ipaddress.ip_network(f'{host}/{ip.network_prefix}', strict=False)
                     found[host + (f'%{scope}' if scope else '')] = subnet
     return dict(sorted(found.items()))
 
 
-def _source(address, subnets):
+def _source(address, subnets, own=()):
     """The listening address whose subnet holds this announced address, or None: it is not called."""
-    host, _, scope = address.partition('%')
     try:
+        key = _key(address)
+        host, _, scope = key.partition('%')
         ip = ipaddress.ip_address(host)
     except ValueError:
         return None
+    if not _within(ip, LOCAL + LOOPBACK):
+        return None
+    if not ip.is_loopback and (key in subnets or key in own):
+        return None
     for local, subnet in subnets.items():
         if ip.version == subnet.version and ip in subnet and local.partition('%')[2] == scope:
+            if ip.is_loopback != ipaddress.ip_address(local).is_loopback:
+                continue
             if subnet.num_addresses > 2 and ip in (subnet.network_address, subnet.broadcast_address):
                 return None
             return local
@@ -112,7 +120,7 @@ def _source(address, subnets):
 
 
 def _key(address):
-    return str(ipaddress.ip_address(address.partition('%')[0]))
+    return str(ipaddress.ip_address(address))
 
 
 async def _server(accept, address, port):
@@ -141,6 +149,8 @@ class _Meeting:
             if not 1 <= size <= MAX_FRAME_BYTES:
                 raise ValueError('frame size')
             frame = await self.reader.readexactly(size)
+            if self.session.closed is not None:
+                break
             self.received += 1
             self.bytes += 2 + size
             self.session.received(frame)
@@ -148,7 +158,8 @@ class _Meeting:
                 self.place.greeted = True
             self._ready.set()
             await asyncio.sleep(0)  # a full buffer must not keep the loop busy
-        await asyncio.Future()  # what is left to send decides the end
+        if self.session.closed == 'done':
+            await asyncio.Future()  # let the writer finish the last frame
 
     async def _write(self):
         self.writer.transport.set_write_buffer_limits(0)  # drain() waits until the frame has left
@@ -170,6 +181,8 @@ class _Meeting:
         while True:
             await asyncio.sleep(1)
             self.session.tick()
+            if self.session.closed not in (None, 'done'):
+                return
             self._ready.set()
 
     async def run(self):
@@ -241,7 +254,9 @@ class NetworkLink:
         self._tasks = []
         self._servers = {}
         self._subnets = {}
+        self._own = set()
         self._mdns = None
+        self._listening = None
         self._visible = False
         self._found = {}
         self._queue = {}
@@ -332,6 +347,7 @@ class NetworkLink:
 
     async def _listen(self, subnets):
         """Listens on exactly these addresses, all with one port; `_subnets` has those that work."""
+        self._own = set(subnets)  # includes local addresses where the port is taken
         for address in set(self._servers) - set(subnets):
             self._servers.pop(address).close()
         denied = None
@@ -355,15 +371,24 @@ class NetworkLink:
         self.name = f'{secrets.token_hex(8)}.{SERVICE}'
         info = AsyncServiceInfo(SERVICE, self.name, port=self.port, parsed_addresses=plain, properties={'v': '4'},
                                 server=f'{secrets.token_hex(8)}.local.')
-        AsyncServiceBrowser(self._mdns.zeroconf, SERVICE, handlers=[self._seen])
+        self._listening = self._mdns.zeroconf
+
+        def seen(zeroconf, service_type, name, state_change):
+            if self._listening is zeroconf:
+                self._seen(zeroconf, service_type, name, state_change)
+
+        AsyncServiceBrowser(self._mdns.zeroconf, SERVICE, handlers=[seen])
         await (await self._mdns.async_register_service(info))
 
     async def _silence(self):
         self._visible = False
+        self._listening = None
         self._found.clear()
         self._queue.clear()
-        for task in list(self._resolving.values()):
+        resolving = list(self._resolving.values())
+        for task in resolving:
             task.cancel()
+        await asyncio.gather(*resolving, return_exceptions=True)
         if self._mdns is not None:
             with suppress(Exception):
                 async with asyncio.timeout(3):
@@ -374,7 +399,9 @@ class NetworkLink:
         if state_change.name == 'Removed':
             self._found.pop(name, None)
             self._queue.pop(name, None)
-        elif name != self.name and name not in self._resolving and not self._whole(zeroconf, name):
+            if name in self._resolving:
+                self._resolving[name].cancel()
+        elif name != self.name and not self._whole(zeroconf, name) and name not in self._resolving:
             # Names that came without the rest wait for their turn to be asked about, the newest first:
             # a burst of false ones delays a true one that comes later, it does not make this node deaf.
             self._queue.pop(name, None)
@@ -390,6 +417,8 @@ class NetworkLink:
             info = AsyncServiceInfo(SERVICE, name)
             if info.load_from_cache(zeroconf):
                 self._queue.pop(name, None)
+                if name in self._resolving:
+                    self._resolving[name].cancel()
                 self._take(name, info)
                 return True
         return False
@@ -419,16 +448,17 @@ class NetworkLink:
             self._take(name, info)
 
     def _take(self, name, info):
-        if info.properties.get(b'v') != b'4' or not info.port or info.port < 1024:
+        old = self._found.pop(name, None)
+        if info.properties.get(b'v') != b'4' or not info.port or not 1024 <= info.port <= 65535:
             return
         # An announcement must not make this node talk to services of this computer, to other networks
         # that this computer reaches, or to Internet.
-        addresses = [(a, source) for a in info.parsed_scoped_addresses() if (source := _source(a, self._subnets))]
+        addresses = list(dict.fromkeys((a, source) for a in info.parsed_scoped_addresses()
+                                       if (source := _source(a, self._subnets, self._own))))
         if not addresses:
             return
         addresses.sort(key=lambda pair: ':' in pair[0])
         del addresses[MAX_ADDRESSES:]
-        old = self._found.pop(name, None)
         if old and (old.addresses, old.port) == (addresses, info.port):
             old.confirmed = time.monotonic()
             self._found[name] = old
@@ -450,7 +480,8 @@ class NetworkLink:
             if now - found.confirmed >= FORGET_SECONDS:
                 del self._found[name]
             elif (now - found.confirmed >= CONFIRM_SECONDS and now - found.asked >= ASK_SECONDS
-                  and self._mdns is not None and name not in self._resolving):
+                  and self._mdns is not None and name not in self._resolving
+                  and len(self._resolving) < MAX_RESOLVING):
                 found.asked = now
                 self._queue.pop(name, None)
                 self._ask(self._mdns.zeroconf, name, True)
@@ -473,7 +504,18 @@ class NetworkLink:
             self._confirm(time.monotonic())
             due = [f for f in (*self._peers, *self._found.values()) if self._due(f, time.monotonic())]
             random.shuffle(due)
-            for found in due[:MAX_CALLS - len(self._calls)]:
+            remaining = MAX_CALLS - len(self._calls)
+            used = set()
+            for found in due:
+                if remaining <= 0:
+                    break
+                if self._found.get(found.name) is not found and found not in self._peers:
+                    continue
+                keys = {_key(address) for address, _ in found.addresses}
+                if used.intersection(keys) or not self._due(found, time.monotonic()):
+                    continue
+                used.update(keys)
+                remaining -= 1
                 task = asyncio.create_task(self._reach(found))
                 self._calls.add(task)
                 task.add_done_callback(self._calls.discard)
@@ -483,6 +525,8 @@ class NetworkLink:
         revision = self._revision
         tried, outcome = False, None
         for address, source in found.addresses:
+            if source and not self.loopback and _source(address, self._subnets, self._own) != source:
+                continue  # the interface may have changed during the previous attempt
             key = _key(address)
             if self._busy(key):
                 break
@@ -511,12 +555,15 @@ class NetworkLink:
 
     async def _accept(self, reader, writer):
         try:
-            address = writer.get_extra_info('peername')[0]
+            peer = writer.get_extra_info('peername')
+            address = peer[0]
+            if len(peer) == 4 and peer[3] and '%' not in address:
+                address += f'%{peer[3]}'
             key = _key(address)
             if (not self._tasks or not _within(address, LOCAL + LOOPBACK) or key in self._active
                     or self._refused.blocked(key, time.monotonic())):
                 return
-            if len(self._active) >= MAX_LINKS and not (await self._make_room() and not self._busy(key)):
+            if len(self._active) >= MAX_LINKS and not (await self._make_room() and self._tasks and not self._busy(key)):
                 return
             place = self._active[key] = _Place(False)
             try:

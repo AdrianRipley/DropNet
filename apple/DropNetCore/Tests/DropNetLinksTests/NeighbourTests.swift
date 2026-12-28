@@ -47,6 +47,16 @@ final class NeighbourTests: XCTestCase {
 
     // MARK: Local network
 
+    func testWaitForVersionFourBeforeResolving() {
+        let peers = NetworkPeers(me: "self")
+        XCTAssertFalse(peers.accepts(name: "peer", version: nil))
+        XCTAssertFalse(peers.accepts(name: "peer", version: "3"))
+        XCTAssertFalse(peers.accepts(name: "self", version: "4"))
+        XCTAssertFalse(peers.accepts(name: "", version: "4"))
+        XCTAssertFalse(peers.accepts(name: String(repeating: "b", count: 64), version: "4"))
+        XCTAssertTrue(peers.accepts(name: "peer", version: "4"))
+    }
+
     private func due(_ peers: NetworkPeers, _ now: Int64, revision: Int64 = 1, busy: Set<String> = []) -> String? {
         peers.next(now: now, revision: revision, busy: busy)
     }
@@ -80,6 +90,27 @@ final class NeighbourTests: XCTestCase {
         XCTAssertFalse(peers.resolved("2", address: "A", now: 1_000, revision: 1, busy: []))
         XCTAssertNil(due(peers, 1_000))
         XCTAssertFalse(peers.resolved("gone", address: "C", now: 1_000, revision: 1, busy: []))
+    }
+
+    func testFailedAnnouncementCannotPauseAnAddressWithTheSameSpelling() {
+        var peers = NetworkPeers(me: "0")
+        peers.listed(["1","2"], now: 0)
+        peers.ended("1", address: nil, now: 0, revision: 1, outcome: .failed)
+        XCTAssertTrue(peers.resolved("2", address: "1", now: 0, revision: 1, busy: []))
+        XCTAssertFalse(peers.resolved("1", address: "other", now: 0, revision: 1, busy: []))
+    }
+
+    func testRotatingTheLocalNamePreservesRecentPauses() {
+        var peers = NetworkPeers(me: "0")
+        peers.listed(["2"], now: 0)
+        peers.ended("2", address: "A", now: 0, revision: 1, outcome: .idle)
+        peers.guestLeft("B", now: 0, outcome: .failed)
+        peers.announce(as: "1")
+        peers.listed(["1", "3"], now: 1_000)
+        XCTAssertEqual(peers.names, ["3"])
+        XCTAssertFalse(peers.resolved("3", address: "A", now: 1_000, revision: 1, busy: []))
+        XCTAssertFalse(peers.mayEnter("B", now: 1_000, busy: []))
+        XCTAssertEqual(due(peers, 900_000), "3")
     }
 
     func testNamesWhoseCallsFailAreForgotten() {
@@ -148,6 +179,14 @@ final class NeighbourTests: XCTestCase {
         XCTAssertTrue(peers.mayEnter("A", now: 21_000, busy: []))
     }
 
+    func testLocalTargetRequiresAnUnescapedDomainBoundary() {
+        XCTAssertTrue(localTarget("peer.LOCAL."))
+        XCTAssertTrue(localTarget("peer\\.name.local."))
+        XCTAssertFalse(localTarget("peer\\.local."))
+        XCTAssertFalse(localTarget(".local."))
+        XCTAssertFalse(localTarget("peer.local.example."))
+    }
+
     func testOnlyAddressesOfTheOwnSubnets() throws {
         let home = try XCTUnwrap(Subnet(interface: 4, address: [192, 168, 1, 7], mask: [255, 255, 255, 0]))
         let odd = try XCTUnwrap(Subnet(interface: 5, address: [10, 0, 20, 1], mask: [255, 255, 240, 0]))
@@ -155,6 +194,11 @@ final class NeighbourTests: XCTestCase {
         // The kernel of Apple can write the number of the interface inside a link-local address.
         let link = try XCTUnwrap(Subnet(interface: 4, address: [0xFE, 0x80, 0, 4] + [UInt8](repeating: 0, count: 11) + [7], mask: half))
         let all = [home, odd, link]
+        XCTAssertNil(Subnet(interface: 0, address: home.own, mask: [255,255,255,0]))
+        let mapped: [UInt8] = [0,0,0,0,0,0,0,0,0,0,255,255,192,168,1,8]
+        XCTAssertEqual(localDestination(mapped, interface: 4, all), [192,168,1,8])
+        XCTAssertNil(localDestination(mapped, interface: 4, [odd,link]), "the network changed during lookup")
+        XCTAssertNil(localDestination(mapped, interface: 0, all))
         XCTAssertTrue(isOnLink([192, 168, 1, 8], interface: 4, all))
         XCTAssertTrue(isOnLink([192, 168, 1, 8], interface: nil, all))
         XCTAssertFalse(isOnLink([192, 168, 1, 8], interface: 5, all), "seen on another interface")
@@ -162,6 +206,9 @@ final class NeighbourTests: XCTestCase {
         XCTAssertFalse(isOnLink([192, 168, 1, 7], interface: nil, all), "this device")
         XCTAssertTrue(isOnLink([10, 0, 31, 9], interface: 5, all)); XCTAssertFalse(isOnLink([10, 0, 32, 9], interface: 5, all))
         let other: [UInt8] = [0xFE, 0x80] + [UInt8](repeating: 0, count: 13) + [8]
+        var scoped = other
+        scoped[3] = 4
+        XCTAssertEqual(localDestination(scoped, interface: 4, all),other)
         XCTAssertTrue(isOnLink(other, interface: 4, all)); XCTAssertFalse(isOnLink(other, interface: 5, all))
         XCTAssertTrue(isOnLink([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 192, 168, 1, 8], interface: 4, all), "IPv4 inside IPv6")
         XCTAssertFalse(isOnLink([0x20, 1, 0xD, 0xB8] + [UInt8](repeating: 0, count: 12), interface: 4, all))

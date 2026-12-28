@@ -122,6 +122,15 @@ class AbuseLimitTests(unittest.TestCase):
         self.assertEqual(order(7), order(7))
         self.assertEqual(sorted(order(7)), [f'm{i}' for i in range(6)])
 
+    def test_delivery_after_relay_quota_is_exhausted(self):
+        for quota in (0, 1):
+            stores = {n: self.store(n) for n in 'ABC'}
+            sim = Simulator(stores, encounter_max_messages=quota)
+            msgs = [self.msg('a', source='A', hops=0), self.msg('b', source='A', dest='B', hops=0)]
+            counts = sim.run(msgs, [Contact(1, 'A', 'B', 5, 1000, 1000)])
+            self.assertEqual(counts['local_delivery'], 1)
+            self.assertEqual(counts['encounter_budget_rejected'], 1 - quota)
+
     def test_invalid_limits(self):
         for bad in (dict(max_messages=0), dict(max_ttl=0), dict(max_hop_limit=-1)):
             with self.assertRaises(ValueError):

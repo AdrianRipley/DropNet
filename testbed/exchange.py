@@ -29,7 +29,7 @@ async def close_exchange(link, android_role):
         for size in (1, 501):
             if await link.receive() != frame(size):
                 raise ValueError('lost a frame from the closing session')
-        if await link.fragments.get() != bytes([0x80]):
+        if await link.next_part() != bytes([0x80]):
             raise ValueError('expected a single 0x80')
         # Deliberately keep the connection to check the one-link rule.
         try:

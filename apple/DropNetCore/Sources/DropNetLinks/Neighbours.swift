@@ -132,10 +132,11 @@ public struct CallEnd {
 /// forgotten after three calls in a row that failed or ten minutes after it was last confirmed; what the system still
 /// lists can then come back. Addresses never leave the link.
 public struct NetworkPeers {
+    public static let version = "4"
     private struct Peer { let seen: Int64; var confirmed: Int64; var address: String?; var failures = 0 }
     private static let old: Int64 = 600_000
     public let capacity: Int
-    private let me: String
+    private var me: String
     private let yield: Int64
     private var peers: [String: Peer] = [:]
     /// Names whose calls failed, and until when they are not taken back.
@@ -146,6 +147,17 @@ public struct NetworkPeers {
     public init(me: String, capacity: Int = 64, yield: Int64 = 15_000) { self.me = me; self.capacity = capacity; self.yield = yield }
 
     public var names: Set<String> { Set(peers.keys) }
+
+    public func accepts(name: String, version: String?) -> Bool {
+        version == Self.version && name != me && !name.isEmpty && name.utf8.count <= 63
+    }
+
+    /// Rotate the local name when browsing resumes, keeping the pauses from recent calls.
+    public mutating func announce(as name: String) {
+        me = name
+        peers = [:]
+        forgotten = [:]
+    }
 
     /// What the system lists now, also when nothing has changed: names already known stay, new ones fill the places left.
     public mutating func listed(_ names: Set<String>, now: Int64) {
@@ -173,7 +185,9 @@ public struct NetworkPeers {
         guard let peer = peers[name], !busy.contains(peer.address ?? "") else { return false }
         // The side that waits lets the other call first after a pause too.
         let time = me < name ? now : now - yield
-        return time >= peer.seen && ![name, peer.address ?? name].contains { pause.blocked($0, now: time, revision: revision) }
+        guard time >= peer.seen, !pause.blocked("name:" + name, now: time, revision: revision) else { return false }
+        if let address = peer.address, pause.blocked("address:" + address, now: time, revision: revision) { return false }
+        return true
     }
 
     public func failures(_ name: String) -> Int { peers[name]?.failures ?? 0 }
@@ -181,11 +195,11 @@ public struct NetworkPeers {
     /// A call made here is over. A failure counts only against the name: anybody can announce the address of a good
     /// neighbour.
     public mutating func ended(_ name: String, address: String?, now: Int64, revision: Int64, outcome: Outcome, jitter: Int64 = 0) {
-        pause.record(name, now: now, revision: revision, outcome: outcome, jitter: jitter)
+        pause.record("name:" + name, now: now, revision: revision, outcome: outcome, jitter: jitter)
         if outcome != .failed {
             peers[name]?.failures = 0
             if let address {
-                pause.record(address, now: now, revision: revision, outcome: outcome, jitter: jitter)
+                pause.record("address:" + address, now: now, revision: revision, outcome: outcome, jitter: jitter)
                 refused.clear(address)
             }
         } else if let failures = peers[name]?.failures {

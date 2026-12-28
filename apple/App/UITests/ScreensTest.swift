@@ -124,6 +124,7 @@ final class ScreensTest: XCTestCase {
             message = field("message")
         }
         XCTAssertTrue(message.waitForExistence(timeout: 10), "the conversation did not open")
+        if language == "en" { XCTAssertTrue(showing("Travels for 3 days").waitForExistence(timeout: 10)) }
         picture("\(name)-2-conversation")
         press(message)
         message.typeText("On my way")

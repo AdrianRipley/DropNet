@@ -26,6 +26,7 @@ class AndroidVault(context: Context) : KeyVault {
         .encodeToString(MessageDigest.getInstance("SHA-256").digest(name.toByteArray()))
 
     override fun save(name: String, secret: ByteArray) {
+        require(secret.size == 32)
         val alias = alias(name)
         val file = AtomicFile(File(directory, alias))
         val key = keys.getKey(alias, null) as? SecretKey ?: KeyGenerator.getInstance("AES", "AndroidKeyStore").run {
@@ -58,8 +59,11 @@ class AndroidVault(context: Context) : KeyVault {
         val file = AtomicFile(File(directory, alias))
         if (!file.baseFile.exists() && !File(directory, "$alias.bak").exists()) return null
         val key = keys.getKey(alias, null) as? SecretKey ?: return null
-        val blob = file.readFully()
-        if (blob.size < 28) return null
+        val blob = ByteArray(12 + 32 + 16)
+        file.openRead().use {
+            try { java.io.DataInputStream(it).readFully(blob) } catch (_: java.io.EOFException) { return null }
+            if (it.read() != -1) return null
+        }
         return try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, blob, 0, 12))

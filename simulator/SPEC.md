@@ -166,7 +166,9 @@ Small flood scenario: `scripts/abuse_flood.py`, results in
 
 ## Encoded formats
 
-The simulator counts bytes with its own fixed header and does not import any codec used on the air.
+The historical reference core counts bytes with its own fixed header and uses no on-air codec.
+The separate [energy trial](ENERGY_TRIAL.md) imports the sibling Python encounter engine
+for an optional synthetic comparison. It has no role in the reference campaigns or UDP demo.
 The devices use protocol 4: [../protocol/SPEC.md](../protocol/SPEC.md). The codecs of the formats
 that it replaced were here until 0.7.0-dev; format 2, its vectors and its measuring script are in the
 tag `v0.5.0-demo`.

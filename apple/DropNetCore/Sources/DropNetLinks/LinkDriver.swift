@@ -39,11 +39,14 @@ public final class LinkDriver {
 
     public func start() { session.start() }
 
-    public func received(_ piece: Data) {
-        guard finished == nil else { return }
+    /// Only a completed frame or an error can give the session something to answer.
+    @discardableResult
+    public func received(_ piece: Data) -> Bool {
+        guard finished == nil else { return false }
         counts.bytes += piece.count
         do {
-            for frame in try framing.join(piece) where session.closed == nil {
+            let frames = try framing.join(piece)
+            for frame in frames where session.closed == nil {
                 switch frame.first {
                 case 6: counts.received += 1
                 case 8: counts.receipts += (frame.count - 1) / 53
@@ -52,7 +55,8 @@ public final class LinkDriver {
                 session.received(frame)
                 if session.closed == nil { greeted = true }
             }
-        } catch { broken = "bad framing" }
+            return !frames.isEmpty
+        } catch { broken = "bad framing"; return true }
     }
 
     public func tick(now: Int64) {
@@ -72,6 +76,11 @@ public final class LinkDriver {
             kind = frame[frame.startIndex]
             pieces = framing.cut(frame, limit: limit)
         }
+        // A transport can lose its usable value length, including while a frame is queued.
+        guard let piece = pieces.first, !(framing is ValueFraming) || piece.count <= limit else {
+            broken = "bad value length"
+            return nil
+        }
         sending = true
         waiting = waiting ?? now
         return pieces.removeFirst()
@@ -85,6 +94,19 @@ public final class LinkDriver {
         counts.bytes += piece.count
         waiting = nil
         if pieces.isEmpty, kind == 6 { counts.sent += 1 }
+    }
+
+    /// Hand off nonfinal Bluetooth values while the controller has room. The caller must write the
+    /// returned value with response and call sent only on confirmation, even for a one-value frame.
+    public func writeCommands(limit: Int, now: Int64, supported: Bool, ready: () -> Bool,
+                              write: (Data) -> Void) -> Data? {
+        while let value = next(limit: limit, now: now) {
+            guard supported, !pieces.isEmpty else { return value }
+            guard ready() else { sent(value, ok: false); return nil }
+            write(value)
+            sent(value)
+        }
+        return nil
     }
 
     /// The link broke by itself.

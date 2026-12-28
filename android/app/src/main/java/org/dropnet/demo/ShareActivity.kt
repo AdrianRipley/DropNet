@@ -9,8 +9,11 @@ import android.os.Build
 /** Receives a text or a .dropnet file from another app; the user still chooses what happens with it. */
 class ShareActivity : ScreenActivity() {
     override fun first(intent: Intent): List<Screen> {
-        val file = file(intent)
-        val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.take(MAX_TEXT)
+        // Extras come from another process and may not even be readable as a parcel.
+        val file = try { file(intent) } catch (_: RuntimeException) { null }
+        val text = try {
+            if (file == null) intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.take(MAX_TEXT) else null
+        } catch (_: RuntimeException) { null }
         return listOf(when {
             file != null -> make(Place.IMPORT, ImportScreen.args(file))
             !text.isNullOrBlank() -> make(Place.PICK, PickScreen.args(text))

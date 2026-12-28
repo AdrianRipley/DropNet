@@ -8,6 +8,10 @@ loss, long-running background operation and the verification UI remain untested.
 
 ## Run from the repository root
 
+For the in-process tests alone, install `testbed/requirements.txt` in a Python environment
+and run `python -m unittest discover -s testbed`. Two virtual Bumble controllers exchange
+frames in both directions at MTU 23, 185 and 517. This check needs no Android SDK.
+
 Use Linux x86_64 with working KVM, Bash, GNU timeout, Python 3.11+ with venv,
 JDK 17 and a build SDK in ANDROID_HOME. The SDK needs cmdline-tools/latest,
 platform-tools, the Android build components in the Android workflow and the
@@ -139,8 +143,9 @@ Ubuntu 24.04 with KVM, manually and for changes to the bench, Android or node.
 
 Pass a powered Bumble Device to Link in gatt_link.py. Await central() or
 peripheral(), then send(bytes) and receive() serially under a timeout.
-Call close() to initiate shutdown. The central disconnects after the last
-write response. The peripheral sends one 0x80 and waits for the central to
+Call close() to initiate shutdown. The central asks for a response on the last
+write of each frame and on every write if the peer lacks command support.
+It disconnects after the last response. The peripheral sends one 0x80 and waits for the central to
 disconnect (await link.disconnected.wait() under a timeout). Use a fresh
 device per encounter and close its HCI transport afterwards.
 The CLI accepts --service, --rx and --tx for matching Android builds.

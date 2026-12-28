@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: C carrier
+
+on:
+  push:
+    branches: [main, 'work/**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_name != 'main' }}
+
+jobs:
+  inputs:
+    uses: ./.github/workflows/changes.yml
+    with:
+      paths: carrier protocol
+
+  host:
+    needs: inputs
+    if: needs.inputs.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run C11 tests, shared vectors, ASan and UBSan
+        run: make -C carrier all test fuzz sizes
+      - name: Exercise another 30000 inputs with a reproducible daily seed
+        if: github.event_name == 'schedule'
+        run: |
+          seed=$(date -u +%Y%m%d)
+          echo "Seed $seed"
+          timeout 90 carrier/build/sanitize "$seed"
+
+  firmware:
+    needs: inputs
+    if: needs.inputs.outputs.run == 'true' && github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      # Zephyr's own 3.7.2 CI image, v0.26.18 with SDK 0.16.9.
+      image: ghcr.io/zephyrproject-rtos/ci@sha256:7cc007bb8002b223605d8bb876d9fc1fc651209736a70b95cf0ee8c1a83bdcb9
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: zephyrproject-rtos/zephyr
+          ref: bbbf8b30094dacd0d6830946ba206bcec8af6b0c # v3.7.2
+          path: sdk/zephyr
+          persist-credentials: false
+      - name: Fetch the board modules pinned in west.yml and compile
+        working-directory: sdk
+        env:
+          ZEPHYR_SDK_INSTALL_DIR: /opt/toolchains/zephyr-sdk-0.16.9
+        run: |
+          west init -l zephyr
+          west update --narrow -o=--depth=1 cmsis hal_nordic tinycrypt segger
+          app="$GITHUB_WORKSPACE/carrier"
+          west build -p always -b nrf52840dk/nrf52840 -s "$app/zephyr" -d "$app/build/zephyr"
+          test -s "$app/build/zephyr/zephyr/zephyr.elf"
+          west build -d "$app/build/zephyr" -t ram_report
+          west build -d "$app/build/zephyr" -t rom_report

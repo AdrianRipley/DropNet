@@ -32,6 +32,9 @@ final class OutsideTextTests: XCTestCase {
         try content.write(to: file)
         XCTAssertEqual(try readBundle(file), content)
         XCTAssertEqual(try readBundle(file, limit: 70_001), content.prefix(70_001))
+        XCTAssertTrue(try readBundlePrefix(file, limit: content.count-1).truncated)
+        XCTAssertFalse(try readBundlePrefix(file, limit: content.count).truncated)
+        XCTAssertFalse(try readBundlePrefix(file, limit: content.count+1).truncated)
         XCTAssertThrowsError(try readBundle(file.appendingPathExtension("missing")))
     }
 }

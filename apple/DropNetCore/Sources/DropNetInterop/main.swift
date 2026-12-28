@@ -63,6 +63,9 @@ typealias JSON = [String:Any]
 final class Driver {
     let node: NodeAPI
     var listener: (Int32,Int)?
+    // Socket I/O can overlap. All calls to the node and its sessions share one queue.
+    private let queue = DispatchQueue(label: "interop.node")
+    private let guests = DispatchGroup()
 
     init(_ directory: URL) throws {
         let files = Files(directory)
@@ -82,25 +85,33 @@ final class Driver {
     private final class Clock { var wall: Int64 = 0, elapsed: Int64 = 0 }
     private let clock: Clock
 
-    func meet(_ fd: Int32, _ initiator: Bool) throws -> JSON {
+    private func begin(_ fd: Int32, initiator: Bool) throws -> Session {
+        do {
+            return try queue.sync {
+                guard let session = try node.open(initiator: initiator, neighbour: UUID().uuidString, link: .network)
+                else { throw Failure.busy }
+                session.start()
+                return session
+            }
+        } catch { close(fd); throw error }
+    }
+
+    private func meet(_ fd: Int32, _ session: Session) throws -> JSON {
         defer { close(fd) }
-        guard let session = try node.open(initiator: initiator, neighbour: UUID().uuidString, link: .network)
-        else { throw Failure.busy }
-        session.start()
         var pending = Data()
         var buffer = [UInt8](repeating: 0, count: 4096)
         var timeout = timeval(tv_sec: 20,tv_usec: 0)
         _ = setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,socklen_t(MemoryLayout<timeval>.size))
         do {
             while true {
-                while let data = session.poll() {
+                while let data = queue.sync(execute: { session.poll() }) {
                     let prefix = Data([UInt8(data.count >> 8),UInt8(truncatingIfNeeded: data.count)])
                     try writeAll(prefix+data,fd)
                 }
-                if session.closed != nil { break }
+                if queue.sync(execute: { session.closed != nil }) { break }
                 var wait = pollfd(fd: fd,events: Int16(POLLIN),revents: 0)
                 let ready = poll(&wait,1,1000)
-                if ready == 0 { session.tick(); continue }
+                if ready == 0 { queue.sync { session.tick() }; continue }
                 if ready < 0 { throw Failure.io }
                 let n = read(fd,&buffer,buffer.count)
                 if n <= 0 { break }
@@ -109,15 +120,31 @@ final class Driver {
                     let size = Int(pending[0])*256 + Int(pending[1])
                     guard (1...1024).contains(size) else { throw Failure.input }
                     if pending.count < size+2 { break }
-                    session.received(pending[2..<(size+2)])
+                    queue.sync { session.received(pending[2..<(size+2)]) }
                     pending = Data(pending.dropFirst(size+2))
                 }
             }
-        } catch { _ = session.end(); throw error }
-        return ["closed":session.closed ?? "disconnected","outcome":String(describing:session.end())]
+        } catch { queue.sync { _ = session.end() }; throw error }
+        return queue.sync {
+            ["closed":session.closed ?? "disconnected","outcome":String(describing:session.end())]
+        }
     }
 
-    func command(_ input: JSON) throws -> JSON {
+    private func answer(_ input: JSON) throws -> JSON {
+        switch input["do"] as? String {
+        case "connect":
+            guard let number = input["port"] as? Int64, let port = UInt16(exactly: number), port > 0
+            else { throw Failure.input }
+            let fd = try socketAt(port).0
+            return try meet(fd,begin(fd,initiator: true))
+        case "settle":
+            guests.wait()
+            return [:]
+        default: return try queue.sync { try command(input) }
+        }
+    }
+
+    private func command(_ input: JSON) throws -> JSON {
         func int(_ key: String) throws -> Int64 {
             guard let n = input[key] as? Int64 else { throw Failure.input }
             return n
@@ -172,11 +199,7 @@ final class Driver {
         case "maintain": return ["next":try node.maintain()]
         case "listen":
             if listener == nil { listener = try socketAt(0) }
-            return ["port":listener?.1 ?? 0]
-        case "connect":
-            guard let port = UInt16(exactly: try int("port")), port > 0 else { throw Failure.input }
-            return try meet(socketAt(port).0,true)
-        case "settle": break
+            return ["port":listener?.1 ?? 0,"parallel":true]
         case "export":
             let (data,count) = try node.export()
             return ["data":data.base64EncodedString(),"items":count]
@@ -196,7 +219,10 @@ final class Driver {
             guard poll(&fds,2,-1) > 0 else { return }
             if fds[1].revents != 0 {
                 let fd = accept(fds[1].fd,nil,nil)
-                if fd >= 0 { _ = try? meet(fd,false) }
+                // Reserve before dispatch so the node's two-responder limit also bounds workers.
+                if fd >= 0, let session = try? begin(fd,initiator: false) {
+                    DispatchQueue.global().async(group: guests) { [self] in _ = try? meet(fd,session) }
+                }
             }
             if fds[0].revents == 0 { continue }
             guard let line = readLine() else { return }
@@ -204,7 +230,7 @@ final class Driver {
             do {
                 guard line.utf8.count <= 9_000_000,
                       let input = try JSONSerialization.jsonObject(with: Data(line.utf8)) as? JSON else { throw Failure.input }
-                reply = try command(input)
+                reply = try answer(input)
             } catch { reply = ["error":String(describing:error)] }
             try writeAll(JSONSerialization.data(withJSONObject:reply)+Data([10]),1)
         }

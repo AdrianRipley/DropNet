@@ -1,0 +1,11 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Standalone build only. Reserve the beginning of the unused update slot. */
+/delete-node/ &slot1_partition;
+&flash0 {
+    partitions {
+        carrier_partition: partition@82000 {
+            label = "carrier";
+            reg = <0x82000 0x1c000>;
+        };
+    };
+};

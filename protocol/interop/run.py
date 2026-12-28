@@ -1,16 +1,20 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Makes nodes of different languages meet over TCP on this computer; see README.md."""
 import argparse
+import base64
+import hashlib
 import itertools
 import json
 import os
 import shlex
+import socket
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 
 MINUTE = 60_000
 HOUR = 60 * MINUTE
@@ -23,33 +27,37 @@ class Node:
 
     def __init__(self, implementation, command, folder):
         self.implementation, self.command, self.folder = implementation, command, folder
-        self.errors = open(folder + '.err', 'ab')
         self.start()
 
     def start(self):
-        self.process = subprocess.Popen([*shlex.split(self.command), self.folder], stdin=subprocess.PIPE,
-                                        stdout=subprocess.PIPE, stderr=self.errors, text=True)
+        with open(self.folder + '.err', 'ab') as errors:
+            self.process = subprocess.Popen([*shlex.split(self.command), self.folder], stdin=subprocess.PIPE,
+                                            stdout=subprocess.PIPE, stderr=errors, encoding='utf-8')
 
-    def __call__(self, do, **fields):
+    def request(self, do, **fields):
         self.process.stdin.write(json.dumps({'do': do, **fields}) + '\n')
         self.process.stdin.flush()
         line = self.process.stdout.readline()
         if not line:
             raise AssertionError(f'{self.implementation} ended during {do}')
-        answer = json.loads(line)
+        return json.loads(line)
+
+    def __call__(self, do, **fields):
+        answer = self.request(do, **fields)
         if 'error' in answer:
             raise AssertionError(f'{self.implementation} {do}: {answer["error"]}')
         return answer
 
     def stop(self):
-        if self.process.poll() is None:
-            self.process.stdin.close()
-            try:
-                self.process.wait(20)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
-                raise AssertionError(f'{self.implementation} did not end') from None
+        self.process.stdin.close()
+        try:
+            status = self.process.wait(20)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            raise AssertionError(f'{self.implementation} did not end') from None
         self.process.stdout.close()
+        if status:
+            raise AssertionError(f'{self.implementation} exited with status {status}')
 
     def restart(self):
         self.stop()
@@ -67,11 +75,25 @@ def expect(value, wanted, what):
         raise AssertionError(f'{what}: {value!r} instead of {wanted!r}')
 
 
+def contact_code(node):
+    """Check both public representations of a fresh identity against section 2."""
+    identity = node('code')
+    code = identity['code']
+    prefix = 'dropnet:1:'
+    raw = base64.b64decode(code.removeprefix(prefix) + '==', altchars=b'-_', validate=True)
+    expect(len(raw), 64, 'public keys')
+    expect(code, prefix + base64.urlsafe_b64encode(raw).decode('ascii').rstrip('='), 'canonical code')
+    digest = hashlib.sha256(b'DropNet/contact/1' + raw).digest()
+    number = base64.b32encode(digest).decode('ascii').rstrip('=')
+    expect(identity['safety'], ' '.join(number[i:i+4] for i in range(0, len(number), 4)), 'safety number')
+    return code
+
+
 def friends(a, b, in_person=True):
     """Numbers under which each knows the other."""
     numbers = []
     for one, other in ((a, b), (b, a)):
-        added = one('add', name=f'friend {len(numbers)}', code=other('code')['code'], in_person=in_person)
+        added = one('add', name=f'friend {len(numbers)}', code=contact_code(other), in_person=in_person)
         expect(added['result'], 'added', 'new contact')
         numbers.append(added['contact'])
     expect(a('code')['safety'] == b('code')['safety'], False, 'safety numbers differ')
@@ -172,6 +194,31 @@ def by_file(a, c, b):
     expect(a.states(to_b)['in un file'], 'delivered', 'receipt in a file')
 
 
+def boundaries(a, b):
+    """The limit counts bytes. A damaged suffix preserves complete items, even across a restart."""
+    to_b, to_a = friends(a, b)
+    text = 'x' * 796 + '🌻'
+    expect(a('send', contact=to_b, text=text + 'x', days=3)['result'], 'too_long', '801 bytes')
+    expect(a('send', contact=to_b, text=text, days=3)['result'], 'saved', '800 bytes')
+    first = a('export')
+    expect(first['items'], 1, 'one item')
+    data = base64.b64decode(first['data'], validate=True)
+    expect(data[:10], b'DropNet4\x03\xf5', 'file header and long envelope length')
+    expect(len(data), 10 + 1013, 'long envelope')
+    # A complete unknown item, the original item and a partial length.
+    damaged = data[:8] + b'\x00\x01\x00' + data[8:] + b'\x00'
+    expect(b('import', data=base64.b64encode(damaged).decode('ascii')),
+           {'stored': 1, 'known': 0, 'refused': 0, 'damaged': True}, 'damaged suffix')
+    b.restart()
+    expect(b('import', data=first['data']),
+           {'stored': 0, 'known': 1, 'refused': 0, 'damaged': False}, 'known after restart')
+    expect(b.texts(to_a, 'received'), [text], 'received once')
+    message = b('messages', contact=to_a)['messages'][0]
+    expect(b('delete', message=message['id'])['ok'], True, 'delete received message')
+    expect(b('import', data=first['data'])['known'], 1, 'known after deletion')
+    expect(b.texts(to_a), [], 'reimport does not restore deleted text')
+
+
 def restarted(a, b):
     """Everything survives the end of the program."""
     to_b, to_a = friends(a, b)
@@ -261,7 +308,149 @@ def clocks(a, b):
     expect(b.texts(to_a), ['due ore'], 'texts')
 
 
-SCENARIOS = direct, carried, cancelled, by_file, restarted, many, weeks, held_back, without_receipts, clocks
+def key_exhaustion(a, b):
+    """Clock corrections fill all private slots. Recover without deleting a usable key."""
+    to_b, to_a = friends(a, b)
+    a('maintain')
+    for _ in range(63):
+        a('wall', ms=-7 * DAY)
+        a('maintain')
+    expect(a('send', contact=to_b, text='last slot', days=1)['result'], 'saved', 'last usable key')
+    a('wall', ms=-7 * DAY)
+    a('maintain')
+    failure = a.request('send', contact=to_b, text='no slot', days=1)
+    if failure not in ({'result': 'full'}, {'error': 'no room for a current receive key'}, {'error': 'tooManyRows'}):
+        raise AssertionError(f'expected receive key exhaustion, got {failure!r}')
+    expect(a.texts(to_b), ['last slot'], 'no partial send')
+    a.restart()
+    a('maintain')
+    expect(a('send', contact=to_b, text='recovered', days=1)['result'], 'saved', 'current key usable again')
+    meet(a, b, 'moved')
+    expect(b.texts(to_a), ['recovered'], 'delivery after recovery')
+
+
+def withdraw(a, b, c):
+    """Until publication, a queued confirmation follows permission and the original sender."""
+    to_b, to_a = friends(a, b)
+    for reason in ('disable', 'remove', 'replace'):
+        a('send', contact=to_b, text=reason, days=3)
+        expect(b('import', data=a('export')['data'])['stored'], 1, 'one new item')
+        message, = b('messages', contact=to_a)['messages']
+        expect(message['text'], reason, 'private arrival')
+        expect(b('delete', message=message['id'])['ok'], True, 'delete private text')
+        if reason == 'disable':
+            b('receipts', on=False)
+            b('receipts', on=True)
+        elif reason == 'remove':
+            b('remove', contact=to_a)
+            to_a = b('add', name='friend 1', code=contact_code(a), in_person=True)['contact']
+        else:
+            change = b('add', name='friend 1', code=contact_code(c), in_person=False)
+            expect(change['result'], 'key_changed', 'changed key')
+            expect(b('verify', contact=to_a)['ok'], True, 'replacement verified')
+        b.restart()
+        later(61 * MINUTE, b)
+        expect(b('counters')['receipts_released'], 0, 'unpublished after ' + reason)
+        a('import', data=b('export')['data'])
+        expect(a.states(to_b)[reason], 'waiting', 'no confirmation after ' + reason)
+
+
+def pack(raw):
+    return len(raw).to_bytes(2, 'big') + raw
+
+
+def import_items(node, data):
+    return node('import', data=base64.b64encode(b'DropNet4' + data).decode('ascii'))
+
+
+def inspection_cap(a, b):
+    """Skipped items count. The last inspected item fits, the suffix is never decoded."""
+    to_b, to_a = friends(a, b)
+    for text in ('left', 'right'):
+        a('send', contact=to_b, text=text, days=1)
+    data = base64.b64decode(a('export')['data'])[8:]
+    expect(len(data), 2 * 503, 'two small envelopes')
+    result = import_items(b, pack(b'x') * 99999 + data + b'\0')
+    expect([result[k] for k in ('stored', 'known', 'refused', 'damaged')], [1, 0, 0, False], 'inspection cap')
+    expect(len(b.texts(to_a)), 1, 'only the inspected prefix')
+    repeat = import_items(b, data)
+    expect((repeat['stored'], repeat['known']), (1, 1), 'import the suffix separately')
+    expect(sorted(b.texts(to_a)), ['left', 'right'], 'both texts')
+
+
+def full_store(a, b):
+    """Protect the smaller relay group, retain the displaced id and prefer a related receipt."""
+    to_b, to_a = friends(a, b)
+    b('receipts', on=False)
+    a('send', contact=to_b, text='small group', days=1)
+    first = base64.b64decode(a('export')['data'])[10:]
+    expiry = first[17:21]
+    meet(a, b, 'moved')
+    later(MINUTE, b)
+    group = [pack(b'\xd4' + i.to_bytes(16, 'big') + expiry + bytes(480)) for i in range(2047)]
+    expect(import_items(b, b''.join(group))['stored'], len(group), 'fill envelope store')
+    expect(b('send', contact=to_a, text='local', days=1)['result'], 'saved', 'local send at capacity')
+    b.restart()
+    data = base64.b64decode(b('export')['data'])[8:]
+    held = {data[i:i+503] for i in range(0, len(data), 503)}
+    expect(len(held), 2048, 'full after restart')
+    expect((pack(first) in held, group[0] in held, set(group[1:]) <= held), (True, False, True), 'oldest of largest')
+    expect(import_items(b, group[0])['known'], 1, 'evicted id retained')
+    receipts = [pack(b'\xa4' + expiry + i.to_bytes(32, 'big') + bytes(16)) for i in range(4096)]
+    expect(import_items(b, b''.join(receipts))['stored'], len(receipts), 'fill receipt store')
+    mid = a('messages', contact=to_b)['messages'][0]['id']
+    expect(a('cancel', message=mid)['ok'], True, 'cancel original')
+    replacement = base64.b64decode(a('export')['data'])[8:]
+    expect(import_items(b, replacement)['stored'], 1, 'related receipt admitted')
+    b.restart()
+    data = base64.b64decode(b('export')['data'])[8:]
+    expect(len(data), 2047 * 503 + 4096 * 55, 'receipt replaced the envelope')
+    held = {data[i:i+55] for i in range(2047 * 503, len(data), 55)}
+    expect(held == set(receipts[1:] + [replacement]), True, 'oldest receipt of equal priority and expiry')
+
+
+def simultaneous_known(a, b):
+    """Race repeated DATA before any ACK is read. Every copy but one must be known."""
+    to_b, to_a = friends(a, b)
+    a('send', contact=to_b, text='once', days=1)
+    env = base64.b64decode(a('export')['data'])[10:]
+    key = hashlib.sha256(b'DropNet/id/4' + env[:21] + hashlib.sha256(env[21:]).digest()).digest()[:16]
+    listener = b('listen')
+
+    def read(stream):
+        size = int.from_bytes(stream.read(2), 'big')
+        if not 1 <= size <= 1024:
+            raise AssertionError('missing or oversized frame')
+        frame = stream.read(size)
+        expect(len(frame), size, 'complete frame')
+        return frame
+
+    with ExitStack() as stack:
+        links = []
+        for i in range(2 if listener.get('parallel') else 1):
+            sock = stack.enter_context(socket.create_connection(('127.0.0.1', listener['port']), timeout=10))
+            stream = stack.enter_context(sock.makefile('rb'))
+            nonce = i.to_bytes(8, 'big')
+            digest = hashlib.sha256(b'DropNet/inv/4' + nonce).digest()[:8]
+            hour = int(time.time() // 3600).to_bytes(4, 'big')
+            sock.sendall(pack(b'\x01\x04\x00' + nonce + hour + b'\0\0\4' + digest))
+            expect(read(stream)[:2], b'\x01\x04', 'HELLO')
+            expect(read(stream), b'\x09', 'empty snapshot')
+            links.append((sock, stream))
+        for sock, _ in links:
+            sock.sendall(pack(b'\x06' + env) * 2)
+        replies = [read(stream) for _, stream in links for _ in range(2)]
+        expect(sorted(replies), [b'\x07' + key + b'\x01'] + [b'\x07' + key + b'\x02'] * (len(replies) - 1),
+               'one stored ACK and all others known')
+        for sock, _ in links:
+            sock.sendall(pack(b'\x09'))
+    b('settle')
+    expect(b.texts(to_a), ['once'], 'opened once')
+    expect(b('counters')['envelopes_known'], len(replies) - 1, 'known copies')
+
+
+SCENARIOS = (direct, carried, cancelled, by_file, boundaries, restarted, many, weeks, held_back, without_receipts,
+             clocks, key_exhaustion, simultaneous_known, full_store, withdraw, inspection_cap)
 
 
 def run(scenario, commands, names):
@@ -278,19 +467,25 @@ def run(scenario, commands, names):
             scenario(*nodes)
             for node in nodes:
                 node.stop()
-        except (AssertionError, OSError, ValueError, KeyError) as exc:
+        except (AssertionError, OSError, ValueError, KeyError, TypeError) as exc:
             error = f'{type(exc).__name__}: {exc}'
         finally:
             watchdog.cancel()
+            watchdog.join()
             for node in nodes:
                 if node.process.poll() is None:
                     node.process.kill()
                 node.process.wait()
-                node.errors.close()
+                node.process.stdout.close()
+                try:
+                    node.process.stdin.close()
+                except BrokenPipeError:
+                    pass  # The failed process may have closed its input.
         if error:
             for node in nodes:
-                with open(node.folder + '.err', errors='replace') as log:
-                    if tail := log.read()[-1500:].strip():
+                with open(node.folder + '.err', 'rb') as log:
+                    log.seek(max(0, log.seek(0, os.SEEK_END) - 6000))
+                    if tail := log.read().decode('utf-8', errors='replace')[-1500:].strip():
                         error += f'\n    {node.implementation}: ' + tail.replace('\n', '\n    ')
         return scenario, names, time.monotonic() - started, error
 
@@ -301,10 +496,22 @@ def main():
     parser.add_argument('--only', help='comma separated names of scenarios')
     parser.add_argument('--jobs', type=int, default=4)
     args = parser.parse_args()
-    commands = dict(p.split('=', 1) for p in args.programs)
-    chosen = [s for s in SCENARIOS if not args.only or s.__name__ in args.only.split(',')]
-    if not chosen:
-        parser.error('no such scenario')
+    commands = {}
+    for program in args.programs:
+        name, _, command = program.partition('=')
+        name = name.strip()
+        if not name or not command.strip():
+            parser.error('each program needs NAME=COMMAND')
+        if name in commands:
+            parser.error(f'duplicate program name: {name}')
+        commands[name] = command
+    if args.jobs < 1:
+        parser.error('--jobs must be positive')
+    wanted = {s.__name__ for s in SCENARIOS} if args.only is None else set(args.only.split(','))
+    unknown = wanted.difference(s.__name__ for s in SCENARIOS)
+    if unknown:
+        parser.error(f'unknown scenario(s): {sorted(unknown)}')
+    chosen = [s for s in SCENARIOS if s.__name__ in wanted]
     jobs = []
     for scenario in chosen:
         for names in itertools.product(commands, repeat=scenario.__code__.co_argcount):

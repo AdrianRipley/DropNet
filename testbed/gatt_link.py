@@ -20,6 +20,7 @@ class Link:
         self.device = device
         self.profile = profile
         self.fragments = asyncio.Queue(maxsize=256)
+        self.overflow = False
         self.mtu = mtu
         self.sequence = 0
         self.expected = 0
@@ -61,8 +62,25 @@ class Link:
                 await self.write(bytes([0x80]))
 
     def notified(self, data):
-        if not self.closed:
-            self.fragments.put_nowait(data)
+        if not self.closed and not self.overflow:
+            if self.fragments.full():
+                self.overflow = True
+            else:
+                self.fragments.put_nowait(data)
+
+    async def next_part(self):
+        if self.overflow:
+            await self.close()
+            raise ValueError('notification queue overflow')
+        # A full queue had no room for an end marker. Deliver its last value first.
+        if self.closed and self.fragments.empty():
+            return None
+        return await self.fragments.get()
+
+    @staticmethod
+    def central_writer(rx):
+        commands = rx.properties & gatt.Characteristic.Properties.WRITE_WITHOUT_RESPONSE
+        return lambda data: rx.write_value(data, with_response=not commands or bool(data[0] & 0x80))
 
     async def central(self):
         p = self.profile
@@ -74,11 +92,14 @@ class Link:
                 found.set_result(ad.address)
 
         self.device.on('advertisement', scan)
-        await self.device.start_scanning(active=False)
         try:
-            address = await found
+            await self.device.start_scanning(active=False)
+            try:
+                address = await found
+            finally:
+                await self.device.stop_scanning()
         finally:
-            await self.device.stop_scanning()
+            found.cancel()
             self.device.remove_listener('advertisement', scan)
         print('Bumble found advertised service', p.service)
         self.bind(await self.device.connect(address), True)
@@ -92,7 +113,7 @@ class Link:
         tx, = service.get_characteristics_by_uuid(UUID(p.tx))
         self.tx = tx
         await tx.subscribe(self.notified)
-        self.write = lambda data: rx.write_value(data, with_response=True)
+        self.write = self.central_writer(rx)
 
     async def peripheral(self):
         p = self.profile
@@ -153,7 +174,7 @@ class Link:
     async def receive(self):
         frame = bytearray()
         while True:
-            part = await self.fragments.get()
+            part = await self.next_part()
             if part is None:
                 raise ConnectionError('link closed')
             if (not 2 <= len(part) <= 512 or part[0] & 127 != self.expected

@@ -6,6 +6,14 @@ measurements.** They are useful for comparing choices; they do not predict what 
 
 ## Answers
 
+These are historical 0.6.0-dev results. The campaign explicitly selects
+`replay=True` to reproduce them. Near expiry and the observation boundary,
+the original model can credit a late transfer, count an entire truncated
+inventory or start a receipt delay early. The default town simulation now
+checks those boundaries. A link can still reserve storage before completion.
+Latency is conditional on delivery. The intervals describe individual
+comparisons without adjustment for testing many variants.
+
 "Data" is message bytes; "total" adds receipts, inventories and control bytes. Traffic is sent per phone per day.
 ± is a 95 % interval over 10 seeds. "pt" is percentage points.
 
@@ -148,7 +156,7 @@ From `simulator/`, Python 3.11 or newer:
 python3 -m unittest tests.test_netdesign             # hand-worked cases
 python3 scripts/network_design.py run --group rules  # one comparison
 python3 scripts/network_design.py run                # everything missing, 3 processes
-python3 scripts/network_design.py report             # tables and NETWORK_DESIGN_RESULTS.json
+python3 scripts/network_design.py report             # tables and a fresh timestamped JSON file
 ```
 
 Runs are appended to `scripts/outputs/network-design/` (ignored by Git); an interrupted campaign resumes.

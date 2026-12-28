@@ -27,6 +27,8 @@ class SqlTest {
     /** Null if SQLite 3.18 on Android runs [sql] and it cannot return rows without bound; otherwise what is wrong. */
     private fun fault(sql: String): String? {
         if (sql in pragmas) return null
+        // The only migration. SQLite 3.18 supports adding a nullable column, not dropping or renaming one.
+        if (sql == "ALTER TABLE due ADD COLUMN contact INTEGER") return null
         val tokens = ArrayList<String>()
         var at = 0
         while (at < sql.length) {

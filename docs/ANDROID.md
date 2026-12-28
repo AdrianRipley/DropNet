@@ -1,26 +1,26 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # DropNet for Android · 0.7.0-dev
 
-This build supports Android 8+ (API 26) and targets API 36.
-**No physical phone results are available.** Try it first on a phone without conversations that matter to
-you. See the [protocol](../protocol/SPEC.md) and [architecture](ARCHITECTURE.md).
+This build supports Android 8+ (API 26) and targets API 36. Use invented messages.
+See the [guide](GUIDE.md), [protocol](../protocol/SPEC.md) and [architecture](ARCHITECTURE.md).
 
 ## Build and install
 
 Set `JAVA_HOME` to JDK 17 and `ANDROID_HOME` to an SDK with `android-36.1`, Build Tools `36.1.0`
 and platform-tools (`adb` on PATH). SDK auto-download is off. The wrapper fetches Gradle and
-dependencies on first use. Start at the repository root.
+dependencies on first use. Start at the repository root on Linux.
 
 ```sh
+sha256sum --check .github/actions/android/wrapper.sha256
 cd android
-sh gradlew :core:test :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:assembleRelease
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+sh gradlew :core:test :app:testDebugUnitTest :app:lintDebug \
+  :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
 ```
 
-Test with **app-debug.apk**, signed with the local debug key. **v0.5.0-demo** has the same
-package name (`org.dropnet.demo`) and a different signature. Android rejects the update.
-Uninstall the demo first. **This erases its local data.** The release build uses R8
-and resource shrinking (`app/proguard-rules.pro`). Sign the resulting
+The debug APK uses the local debug key. Install it on a fresh disposable emulator
+[as shown below](#run-the-checks). Android rejects an update to the same package
+(`org.dropnet.demo`) signed with an unrelated key. Uninstalling erases app data.
+The release build uses R8 and resource shrinking (`app/proguard-rules.pro`). Sign the resulting
 `app/build/outputs/apk/release/app-release-unsigned.apk` before installation.
 
 ## Permissions and participation
@@ -49,21 +49,57 @@ On Android 11 open DropNet if scanning fails after reboot. If Android refuses a 
 the choice is kept and DropNet retries on opening. Some manufacturers stop services to save
 power. If interruptions recur, check the battery restrictions for DropNet.
 
+While the background service runs, DropNet asks Android to keep a filtered
+[PendingIntent scan](https://developer.android.com/develop/connectivity/bluetooth/ble/background).
+A matching advert can wake the process again. The app checks participation before using the result.
+On Android 8–11 it asks to restart the visible service. On Android 10–11 the app has no background
+location permission, so detection may stop when foreground location access ends.
+From Android 12 a match alone does not authorise starting that service. When the service is absent, DropNet
+requests a short [expedited job](https://developer.android.com/reference/android/app/job/JobInfo.Builder#setExpedited(boolean))
+for one call with the **Stop** notification. This needs notifications enabled. The candidate stays
+in memory and expires after 15 seconds. The app limits job requests to one per 30 seconds per process.
+Android may refuse or interrupt the job. A sticky service restart or reopening the app can restore
+ordinary participation. Turning background use off cancels the scan. **Stop** also ends participation.
+
+The running service listens for Bluetooth changes and starts discovery again when Bluetooth comes
+back. An adapter reset loses system scan registrations. If the service is gone too, reopen DropNet.
+Force stop, app standby, Doze, permission changes and power restrictions can delay or prevent work.
+Boot and update restarts depend on Android delivering the broadcast.
+
 ## Radio timing
 
-Both modes filter on the DropNet service. Actual timing can vary from [these settings](../android/app/src/main/java/org/dropnet/demo/BlePolicy.kt).
+All scans filter on the DropNet service UUID. Actual timing can vary from
+[these settings](../android/app/src/main/java/org/dropnet/demo/BlePolicy.kt).
 
-* **Screen on** — request low-latency scanning for 1.2 seconds every 10 seconds when no
-  outgoing link is open. New offers can advance a window. Limit starts to four per 30 seconds.
-* **Screen off** — keep one low-power scan registered and renew it after 7 minutes.
-  Android can listen intermittently even with the scan registered. One inexact wakeup alarm
+* **App visible and screen on** — request low-latency scanning for 1.2 seconds every 10 seconds
+  while there is room to call. A new offer can advance a window. Limit all starts together to four
+  per 30 seconds. On reported throttling or uncertain history after a process was lost, wait
+  30 seconds before a fresh start. An already registered scan can still deliver results.
+* **Background enabled** — keep a low-power scan registered across screen changes. If the controller
+  supports both filtering and batching, request batches every 5 seconds. On registration failure
+  other than throttling, try without batching, then fall back to callbacks while the process runs.
+  Ignore nonconnectable results and results older than 15 seconds. The callback fallback uses
+  the fast windows with the screen on and renews its low-power scan every 7 minutes with the
+  screen off.
+* Android can listen intermittently even with a scan registered. One inexact wakeup alarm
   (`setAndAllowWhileIdle`) covers radio deadlines and node maintenance during participation.
-  It needs no exact-alarm permission. Doze can delay it, so renewals and maintenance can be late.
+  It needs no exact-alarm permission. [Doze](https://developer.android.com/training/monitoring-device-state/doze-standby)
+  can space these alarms at least 9 minutes apart. The persistent scan needs no renewal alarm.
 * Advertise without the device name in balanced mode (nominally every 250 ms). Renew hourly.
   Retry advertising failures after 10 seconds, doubling to 5 minutes. Retry server failure after 10 seconds.
-* Allow one outgoing and two incoming links. A TX subscription can defer a call by 2 seconds.
+  If advertising is unavailable or unsupported, keep calling others and check again on radio restart.
+  Only legacy connectable adverts are used. A second advertising set needs another controller slot
+  and shares airtime, so retaining legacy reach with extended advertising and Coded PHY is uncertain.
+* Allow three links in total, up to two incoming and two outgoing. Android 8–9 allows one
+  outgoing request at a time. Low-RAM devices use one slot each way. A TX subscription can
+  defer a call by 2 seconds.
   Allow 15 seconds for setup and 10 seconds per GATT operation. Request MTU 517 and proceed
-  after 3 seconds without a reply, initially using 23. The MTU limits the data per Bluetooth operation.
+  after 3 seconds without a reply, initially using 23 if the size is unknown. The MTU limits
+  the data per Bluetooth operation.
+  The caller requests high connection priority during exchange and restores balanced priority on close.
+  If supported, it asks for 2M PHY with 1M also allowed. Android chooses the PHY. For a peer supporting
+  both write modes, use write commands for intermediate fragments. Wait for each local callback
+  and require a write response on the final fragment of every frame.
 * Only the caller pauses before calling again. Allow 10 seconds after a transfer, 15 minutes
   after an idle meeting (5 if advertising is down), plus less than 3 seconds of random delay.
   A new offer shortens the idle pause to 10 seconds plus that delay. Repeated failures back off
@@ -77,74 +113,77 @@ one key per secret. An unreadable identity is never silently replaced. Backup is
 Cloud backup and device transfer rules exclude app files, databases and preferences.
 Files exported elsewhere are outside these rules.
 
+The current `dropnet4.sqlite` uses schema 3. On upgrade from schemas 1 and 2, the node
+checks unpublished confirmations once in a transaction. If confirmations are off, it
+clears the queue. Otherwise it keeps only valid entries tied to the current sender key
+and a matching delivery record. This drops stale entries after a verified key replacement
+even if the text was deleted. A failed upgrade rolls back for retry. This local version
+is separate from protocol 4.
+
 For **0.6.0-dev**, an in-place update with the same signing key keeps the identity. The importer
 reads `dropnet.sqlite`, preserves contact verification and pending key changes, and numbers
 colliding names. Sent and received sealed-message history is archived only for known contacts.
 Old plaintext and the forwarding queue are skipped. After import the old file becomes
 `dropnet-old.sqlite`. A failed import keeps the source for retry. Erasing everything removes
-both old database names. This path has been checked with a constructed database and a test node.
+both old database names. The migration check uses a constructed database and a test node.
 
 ## Run the checks
 
-`:core:test` above runs the JVM suite without a device. For Android checks use a disposable
-emulator, still in `android/`. The screens group changes preferences.
+`:core:test` runs the core JVM suite. `:app:lintDebug` also runs `:app:testDebugUnitTest`
+for the radio decisions and failed call report. For the following commands, use a fresh disposable API 35
+emulator, still in `android/`. Set `serial` to its emulator serial. The screens group changes preferences.
 
 ```sh
-adb install -r -g app/build/outputs/apk/debug/app-debug.apk
-adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb shell am instrument -w -r -e only platform org.dropnet.demo.test/org.dropnet.demo.SelfTestInstrumentation
+(
+  set -e
+  case "$serial" in emulator-*) ;; *) echo "Select a disposable emulator"; exit 1 ;; esac
+  adb -s "$serial" install -r -g app/build/outputs/apk/debug/app-debug.apk
+  adb -s "$serial" install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+  adb -s "$serial" shell am instrument -w -r -e only platform \
+    org.dropnet.demo.test/org.dropnet.demo.SelfTestInstrumentation
+)
 ```
 
-Look for `dropnet_status=passed`. Replace `platform` with `node` (Android SQLite and rollback)
-or `screens` (UI with invented data), or omit `-e only platform` for all three. `platform` checks
-radio policy, reports, QR decoding, APK sharing, Keystore, vault and migration. Adding
-`-e disposable true` before the component also tests the service and radio, **toggles Bluetooth,
-replaces the identity and erases app data**.
+Check for both `dropnet_status=passed` and `INSTRUMENTATION_CODE: -1`.
+Replace `platform` with `node` (Android SQLite and rollback) or `screens` (UI with invented
+data), or omit `-e only platform` for all three. The `platform` group checks
+radio policy, reports, QR decoding, APK sharing, Keystore, vault and migration. See
+[automated checks](../TESTING.md#automated-checks) for the separate upgrade and file
+provider checks. Some CI checks erase app data and replace the identity.
 
-For the [virtual radio bench](../testbed/README.md) use Linux x86-64 with KVM, Bash and Python
-3.11+ with venv. With both debug APKs built, run `testbed/prepare.sh` then `testbed/run.sh`
-from the repository root. Six virtual encounters have passed against Bumble over netsim.
-They cover echo in both roles at MTUs 23 and 517 (screen off for the Android central at 517)
-and closure both ways at 517. The synthetic node tests transport only. Message delivery,
-range, battery life and sustained operation in Doze remain unverified.
+The [virtual radio bench](../testbed/README.md) connects an API 35 emulator to Bumble
+over netsim. Its echo and close probes check transport in both roles. The short
+relay check covers encrypted messages and receipts. Interruption, resumption and load
+are separate checks. None establishes range, battery life or sustained operation
+in Doze. Discovery between Android and Linux remains an open question.
 
-## What to measure on two phones
+## Reading the report
 
-These are open questions for real hardware. Follow [the general setup](../TESTING.md) and enable background use.
-Read **Network → Test report** on both. `central` called, `peripheral` answered. Subtract `ms=` (link duration)
+Read **Network → Test report** in the app. `central` called, `peripheral` answered. Subtract `ms=` (link duration)
 from the line's elapsed milliseconds to estimate the start. Only 200 lines are kept in memory. Consecutive
 matches share one line with a count and the first and last times. Save reports before restarting.
-For 1–2, start out of range. Between trials turn participation off and back on, restore background
-use and wait at least 30 seconds. Send a new test message before each approach. Time from bringing
-the phones together to the first alert. This includes transfer time. Record missed attempts too.
 
-1. **In pockets.** Unplug both phones, turn screens off and meet 10 times. Aim for discovery
-   usually within 20 seconds. Also leave them apart for an hour. Note the times and count of `ble scan continuous`
-   starts. Divide the time from first to last by the count minus one. Expect about 7 minutes on average.
-2. **Screens on.** Meet 20 times with both apps visible. Sort the times and average the middle two for
-   the median if all succeed. Compare with the old 25-second estimate. Aim for discovery within 10 seconds.
-3. **Silent caller.** In a BLE test app on phone two, connect to the [service](../protocol/SPEC.md#9-links-and-files),
-   enable TX notifications and send nothing. Time from `0x80` to disconnection. Expect an attempt after 5 seconds.
-   Repeat without enabling TX for 16 seconds. Enabling it now should fail. Note whether either link drops.
-4. **Stationary pair.** Leave them together and idle for 30 minutes. Count calls each way in one report and flag
-   overlapping times. Expect long quiet periods after `IDLE` unless an address changes.
-5. **Changing addresses.** For 1 hour per model, ask a helper with a third BLE device to watch the test phone
-   advertise and call that device. Compare the two addresses each minute. Note only whether they differ and
-   the minutes between changes. Either address can change. Mark any hidden by the tool as unknown.
-6. **Restarts.** On Android 11, 12 and 14 or later, enable both background options. Once per version, have a
-   helper end the process as under memory pressure (avoid Force stop), then separately reboot and unlock.
-   Look for the notification before reopening. Note delay, warnings and whether both settings survived as expected.
-7. **Visibility.** For 8 hours, look for the service UUID hourly in a second phone’s BLE scanner. Repeat with
-   another app already advertising on the first phone at startup. Record missed hours and time to recover.
-   Expect continued visibility or retries if advertising slots fill up.
-8. **Mixed phones.** Use different brands, one on Android 14+, one on 12 or earlier. Over 50 connections send
-   one fresh text of 400 plain letters each time (a 1,013-byte envelope). Record `mtu=`, `ms=` and outcome.
-   Expect `MOVED`. Ask a helper to count status 133 in private Android diagnostics or mark it unknown.
-   `FAILED` alone cannot identify 133.
-9. **Linux.** Run [DropNet](../node/README.md) with `dropnet run --no-network`. Meet until each device has called
-   20 times, then start both together 20 times. Count matching Android `FAILED` and Linux `failed`
-   events using `dropnet status --report`. Expect few. Count `bluetoothctl devices` entries before and
-   after. Expect no pairing prompt or steady list growth.
-10. **Battery.** Run three unplugged 8-hour pocket trials from the same charge, alone, beside a quiet phone,
-    then beside a test device that keeps reconnecting. Record percentage points lost and link counts. Expect
-    more drain with repeated connections. Check whether the phone can still call another neighbour.
+Failed outgoing calls add the time spent in each setup stage reached, in order, before `FAILED`.
+For example, the following caller connected in 420 ms. Service search was still unfinished
+10 seconds later.
+
+```text
++10420 ms ble central mtu=23 sent=0 received=0 bytes=0 ms=10420 connect_ms=420 search_ms=10000 FAILED
+```
+
+| Field | Interval on the app worker |
+|---|---|
+| `connect_ms` | Start of call to connection |
+| `search_ms` | Service search through finding RX and TX |
+| `size_ms` | MTU request or reuse of the negotiated size |
+| `subscribe_ms` | Enabling TX through descriptor write response |
+| `first_frame_ms` | Subscription to first complete inbound frame |
+
+The last stage runs until failure if unfinished. A failure later in the exchange keeps the first
+frame time. A zero can mean that the step completed in the same millisecond. Times include
+callback queueing. They cannot identify an unanswered radio packet or prove a platform fault.
+Stage fields contain no addresses, names or error messages. Successful calls omit stage times.
+
+A failed service search does not tell you which side stopped responding. Report the last
+stage reached and the software versions. Review diagnostics for private details before
+sharing them.

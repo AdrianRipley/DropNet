@@ -33,6 +33,29 @@ class LimitsTest {
         assertTrue(delays.min() in 600_000..660_000 && delays.max() in 3_540_000 until 3_600_000)
     }
 
+    @Test fun aSenderRetriesAnAllZeroReceiptSecret() {
+        val source = object : java.security.SecureRandom() {
+            var draws = 0
+            override fun nextBytes(bytes: ByteArray) {
+                check(++draws <= 3)
+                bytes.fill(0)
+                if (draws == 3) bytes[15] = 1
+            }
+        }
+        assertArrayEquals(ByteArray(15) + 1.toByte(), Limits.secret(source))
+        assertEquals(3, source.draws)
+    }
+
+    @Test fun expiryOffsetsIncludeBothEndsBeforeRounding() {
+        for ((days, hours) in listOf(1 to 6, 3 to 12, 7 to 12)) {
+            val middle = now / HOUR_MILLIS + 24 * days
+            assertEquals(middle - hours, Limits.expires(now, days, object : Random() { override fun nextDouble() = 0.0 }))
+            assertEquals(middle + hours + 1, Limits.expires(now + 1, days, object : Random() {
+                override fun nextDouble() = Math.nextDown(1.0)
+            }))
+        }
+    }
+
     @Test fun offersAreChosenAtRandomAndGoInRandomOrder() {
         val ids = items(Random(1), 100).map { it.first.id }
         val orders = HashSet<List<Id>>()

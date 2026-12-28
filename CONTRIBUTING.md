@@ -1,50 +1,41 @@
 # Contributing to DropNet
 
-DropNet is an experimental source release under GPL-3.0-or-later. Contributions
-to original project files use the same license; identify the provenance and license
-of third-party material. See COPYING.md and THIRD_PARTY_NOTICES.md.
+## Start with one check
 
-## Start with a concrete question
+From the repository root with Python 3.11 or later, run either command offline.
 
-Read the [manifesto](MANIFESTO.md) and [roadmap](ROADMAP.md). Open an issue describing
-the problem, who encounters it, possible alternatives and a way to compare them.
-Technical criticism and suggestions to reuse existing projects are welcome.
+```sh
+python3 -m unittest discover -s protocol/interop
+(cd simulator && python3 -m unittest discover -s tests -p test_policy_trial.py)
+```
 
-Useful contributions include experiments on real Android, Apple and computer
-devices, review of the protocol and threat model, independent reproduction of the
-checks, interface proposals and documentation. Start with [TESTING.md](TESTING.md)
-for a bounded task and report format. The implementations exist; behaviour between
-real devices still needs evidence.
+The first tests the [interop runner](protocol/interop/README.md) itself. The second checks
+the [simulation of local policies](simulator/ENERGY_TRIAL.md#local-policy-comparisons).
+Neither requires a radio. For builds and longer checks see [TESTING.md](TESTING.md).
 
-A change of behaviour must keep [protocol/SPEC.md](protocol/SPEC.md), the shared
-[vectors](protocol/vectors/README.md) and all implementations in agreement;
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) says how a node is built.
+If something fails, give the revision, operating system, runtime, exact steps and what you
+expected and saw. Use invented messages. Remove private content, identifiers, paths and
+credentials from any report. Send security findings [privately](SECURITY.md).
 
-## Propose changes
+## Choose a question
 
-Keep each pull request focused. Explain the problem, the change, supporting evidence
-and any effect on protocol behaviour or interpretation of results. Distinguish
-what you tested from what remains hypothetical.
+A confusing instruction, an unexpected refusal or a message lost on restart is a good
+starting point. Open an issue explaining who is affected and how to compare fixes.
+Keep security reports private. Technical criticism, reviews and suggestions to reuse
+existing work are welcome. See the
+[manifesto](MANIFESTO.md), [roadmap](ROADMAP.md) and [architecture](docs/ARCHITECTURE.md).
 
-Do not silently change units, expiry rules, traffic limits, message selection,
-loss assumptions or delivery criteria. Preserve original experimental inputs and
-outputs. Implementation contributions must include reproducible validation instructions
-and relevant regression tests. Run the commands in [README.md](README.md) before proposing a release.
+## Propose a change
 
-## Report an experiment
-
-Record the exact version, devices or runtime, steps, expected outcome and observed
-result. Use synthetic messages. Remove personal paths, identifiers and private
-content from diagnostic material before posting it.
-
-A neighbour taking a message does not demonstrate delivery to the recipient.
-Simulation outcomes do not establish radio range, battery life or real-world safety.
-
-## Collaboration
-
-Discuss ideas respectfully, credit other people's work and explain assumptions.
-See the [governance proposal](GOVERNANCE.md) for how decisions and responsibilities
-could be shared as the project grows.
-
-Do not post credentials or exploitable vulnerability details in a public issue.
-Follow SECURITY.md for the private reporting channel and current scope.
+- Keep each pull request focused. Include a regression test and reproducible commands.
+  Say what failed before, what passed afterwards and what you could not check.
+- Keep the [specification](protocol/SPEC.md), [vectors](protocol/vectors/README.md)
+  and implementations in agreement, including the [C carrier](carrier/README.md)
+  where it handles the same traffic.
+- Preserve experimental inputs and outputs. Explain any change in units, expiry, traffic
+  limits, selection, loss assumptions or delivery criteria. Give roles and elapsed times.
+  Separate simulations, loopback and emulator evidence. A neighbour storing a copy does
+  not establish delivery.
+- Credit others and discuss ideas respectfully. Original contributions use GPL-3.0-or-later.
+  Identify the origin and licence of third-party material. See [COPYING.md](COPYING.md),
+  the [notices](THIRD_PARTY_NOTICES.md) and the [governance proposal](GOVERNANCE.md).

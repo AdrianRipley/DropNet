@@ -108,6 +108,8 @@ internal class Encounter(private val node: Carrier, val initiator: Boolean, hour
     private val bitmapIn = ByteArrayOutputStream()
     private var receiptsIn = 0
     private var refusals = 0
+    // At most WINDOW encoded DATA frames, keyed by their actual buffer in outbox.
+    private val queued = HashMap<ByteArray, Id>()
     private val unanswered = HashSet<Id>()
     private val receipts = ArrayDeque<Id>()
     private val offers = ArrayDeque<Id>()
@@ -151,7 +153,9 @@ internal class Encounter(private val node: Carrier, val initiator: Boolean, hour
         if (!ready) return null
         if (outbox.isEmpty()) list(now)
         active = now
-        return outbox.removeFirst()
+        val frame = outbox.removeFirst()
+        queued.remove(frame)?.let { unanswered += it }
+        return frame
     }
 
     /** The envelope that [poll] has just given does not leave after all: it is not a refusal, and another may go. */
@@ -171,6 +175,7 @@ internal class Encounter(private val node: Carrier, val initiator: Boolean, hour
 
     fun abandon(reason: String) {
         closed = reason
+        queued.clear()
         outbox.clear()
     }
 
@@ -270,7 +275,9 @@ internal class Encounter(private val node: Carrier, val initiator: Boolean, hour
 
     private fun onMissing(frame: Frame.Missing) {
         bitmapIn.write(frame.bits)
-        require(!(listed.isNotEmpty() && frame.bits.isEmpty()) && bitmapIn.size() <= (listed.size + 7) / 8) { "MISSING" }
+        val needed = (listed.size + 7) / 8
+        require(!(listed.isNotEmpty() && frame.bits.isEmpty()) && bitmapIn.size() <= needed) { "MISSING" }
+        require(frame.end != GO_ON || bitmapIn.size() < needed) { "MISSING" }
         if (frame.end == GO_ON) return
         val flags = bits(bitmapIn.toByteArray(), listed.size)
         val wanted = entries.filter { entry -> Arrays.binarySearch(listed, entry.token).let { it >= 0 && flags[it] } }
@@ -297,6 +304,7 @@ internal class Encounter(private val node: Carrier, val initiator: Boolean, hour
     private fun onAck(frame: Frame.Ack) {
         require(unanswered.remove(frame.id)) { "ACK" }
         refusals = if (frame.status == REFUSED) refusals + 1 else 0
+        // The current window is already offered (the "no space" vector). Never refill it after four refusals.
         if (refusals >= REFUSALS) offers.clear()
         if (frame.status == STORED) node.taken(frame.id)
     }
@@ -320,13 +328,14 @@ internal class Encounter(private val node: Carrier, val initiator: Boolean, hour
             receipts.clear()
             held.chunked(RECEIPTS_PER_FRAME).forEach { send(Frame.Receipts(it)) }
         }
-        while (offers.isNotEmpty() && unanswered.size < WINDOW) {
+        while (offers.isNotEmpty() && queued.size + unanswered.size < WINDOW) {
             // Checked again before sending: it may have expired or been closed meanwhile.
             val envelope = node.envelope(offers.removeFirst()) ?: continue
-            unanswered += envelope.id
-            send(Frame.Data(envelope))
+            val frame = Frame.Data(envelope).encode()
+            queued[frame] = envelope.id
+            outbox.addLast(frame)
         }
-        if (!doneSent && offers.isEmpty() && unanswered.isEmpty()) {
+        if (!doneSent && offers.isEmpty() && queued.isEmpty() && unanswered.isEmpty()) {
             send(Frame.Done)
             doneSent = true
         }

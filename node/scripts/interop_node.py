@@ -101,7 +101,7 @@ class Driver:
         elif do == 'listen':
             if self.server is None:
                 self.server = await asyncio.start_server(self.meet, HOST, 0)
-            return dict(port=self.server.sockets[0].getsockname()[1])
+            return dict(port=self.server.sockets[0].getsockname()[1], parallel=True)
         elif do == 'connect':
             return await self.meet(*await asyncio.open_connection(HOST, args['port']), initiator=True)
         elif do == 'settle':

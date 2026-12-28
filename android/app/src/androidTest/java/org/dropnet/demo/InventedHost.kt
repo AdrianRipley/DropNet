@@ -183,12 +183,12 @@ class InventedHost(var node: InventedNode = InventedNode()) : Host {
     override fun participate(on: Boolean, background: Boolean) { participating = on; this.background = background; changed() }
     override fun missingPermissions() = missing
 
-    override fun replaceIdentity(): Boolean {
-        check(identityProblem == Host.IdentityProblem.LOST) { "only lost keys may be replaced" }
-        identityProblem = null
-        node.me = LocalIdentity.generate().public
-        changed()
-        return true
+    override fun replaceIdentity(done: (Boolean) -> Unit) {
+        worker.post {
+            check(identityProblem == Host.IdentityProblem.LOST) { "only lost keys may be replaced" }
+            node.me = LocalIdentity.generate().public
+            main.post { identityProblem = null; changed(); done(true) }
+        }
     }
 
     override fun eraseEverything(done: (Boolean) -> Unit) {

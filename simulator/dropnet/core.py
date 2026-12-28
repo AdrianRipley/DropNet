@@ -13,7 +13,15 @@ METADATA_BYTES = 96  # Assumed constant, not a measured or serialized BLE header
 
 
 def finite(value):
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    try:
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def valid_time(value):
+    # SQLite binds Python integers as signed int64 even for REAL columns.
+    return finite(value) and value >= 0 and (not isinstance(value, int) or value < 2**63)
 
 
 @dataclass(frozen=True)
@@ -39,9 +47,9 @@ class Message:
             raise ValueError('malformed UTF-8 text') from exc
         if size > 512:
             raise ValueError('text exceeds 512 UTF-8 bytes')
-        if not finite(self.created) or not finite(self.expires) or self.created < 0 or self.expires <= self.created:
+        if not valid_time(self.created) or not valid_time(self.expires) or float(self.expires) <= float(self.created):
             raise ValueError('require finite 0 <= creation < expiry')
-        if any(type(v) is not int or v < 0 for v in (self.hops, self.hop_limit)) or self.hops > self.hop_limit:
+        if any(type(v) is not int or not 0 <= v < 2**63 for v in (self.hops, self.hop_limit)) or self.hops > self.hop_limit:
             raise ValueError('invalid hop count/limit')
 
     @property
@@ -79,7 +87,8 @@ class Store:
     """
     def __init__(self, path, node, capacity=65536, dedup_capacity=2048, limits=None):
         self.limits = limits or StoreLimits()
-        if type(capacity) is not int or capacity < 0 or type(dedup_capacity) is not int or dedup_capacity < 1:
+        if (type(capacity) is not int or not 0 <= capacity < 2**63
+                or type(dedup_capacity) is not int or not 1 <= dedup_capacity < 2**63):
             raise ValueError('invalid storage limits')
         self.node, self.capacity, self.dedup_capacity = node, capacity, dedup_capacity
         self.db = sqlite3.connect(str(path))
@@ -94,6 +103,7 @@ class Store:
             INSERT OR IGNORE INTO state VALUES('peak',0);
             INSERT OR IGNORE INTO state VALUES('ordinal',0);
         ''')
+        self.db.execute('BEGIN IMMEDIATE')
         config = self.db.execute('SELECT * FROM config').fetchone()
         if config is None:
             self.db.execute('INSERT INTO config VALUES(?,?,?)', (node, capacity, dedup_capacity))
@@ -113,10 +123,15 @@ class Store:
     def peak(self):
         return self.db.execute("SELECT value FROM state WHERE key='peak'").fetchone()[0]
 
+    def _expire(self, now):
+        if not valid_time(now):
+            raise ValueError('invalid store time')
+        self.db.execute('DELETE FROM queue WHERE expires <= ?', (now,))
+        self.db.execute('DELETE FROM seen WHERE expires <= ?', (now,))
+
     def expire(self, now):
         with self.db:
-            self.db.execute('DELETE FROM queue WHERE expires <= ?', (now,))
-            self.db.execute('DELETE FROM seen WHERE expires <= ?', (now,))
+            self._expire(now)
 
     def messages(self, now):
         self.expire(now)
@@ -130,10 +145,11 @@ class Store:
             'SELECT id FROM queue UNION SELECT id FROM seen'))
 
     def accept(self, message, now):
-        if now < message.created:
+        if not valid_time(now) or now < message.created:
             raise ValueError('cannot admit before creation')
-        self.expire(now)
         with self.db:
+            # The first DELETE takes the write lock before dedup and capacity checks.
+            self._expire(now)
             if now >= message.expires:
                 return 'ttl_rejected'
             if self.db.execute('SELECT 1 FROM seen WHERE id=? UNION SELECT 1 FROM queue WHERE id=?',
@@ -227,7 +243,8 @@ class Contact:
 
     def __post_init__(self):
         if (not all(finite(v) for v in (self.start, self.duration, self.rate, self.loss))
-                or self.start < 0 or self.duration < 0 or self.rate <= 0
+                or not valid_time(self.start) or self.duration < 0 or not valid_time(self.start + self.duration)
+                or self.rate <= 0
                 or type(self.budget) is not int or self.budget < 0 or not 0 <= self.loss <= 1
                 or self.a == self.b):
             raise ValueError('invalid contact')
@@ -247,7 +264,7 @@ class Simulator:
         if encounter_max_messages is not None and (type(encounter_max_messages) is not int or encounter_max_messages < 0):
             raise ValueError('invalid encounter_max_messages')
         # Receiver-side per-contact quota of newly stored relay copies (v0.6, None = off).
-        # Checked at planning: a receiver at quota gets no further offers this contact.
+        # Destination deliveries are exempt even after the relay quota is full.
         self.encounter_max_messages = encounter_max_messages
         # Optional per-contact random offer order from a separate RNG (loss RNG untouched).
         # Creation order lets a flooder that backdates `created` always go first.
@@ -268,18 +285,26 @@ class Simulator:
         heapq.heappush(self.events, (time, priority, self.serial, kind, data))
 
     def run(self, messages=(), contacts=(), horizon=math.inf):
+        if horizon != math.inf and not valid_time(horizon):
+            raise ValueError('invalid horizon')
         if horizon < self.now:
             raise ValueError('time cannot run backwards')
+        # Reject the entire input batch before changing a paused simulation.
+        messages, contacts = tuple(messages), tuple(contacts)
+        new_ids = set()
         for message in messages:
-            if message.id in self.message_ids or message.created < self.now:
+            if message.id in self.message_ids or message.id in new_ids or message.created < self.now:
                 raise ValueError('duplicate message ID or past creation')
             if message.source not in self.stores or message.destination not in self.stores:
                 raise ValueError('unknown message endpoint')
-            self.message_ids.add(message.id)
-            self.push(message.created, 1, 'generate', message)
+            new_ids.add(message.id)
         for contact in contacts:
             if contact.start < self.now or contact.a not in self.stores or contact.b not in self.stores:
                 raise ValueError('past contact or unknown endpoint')
+        self.message_ids.update(new_ids)
+        for message in messages:
+            self.push(message.created, 1, 'generate', message)
+        for contact in contacts:
             self.push(contact.start, 2, 'contact', contact)
         while self.events and self.events[0][0] <= horizon:
             self.now, _, _, kind, data = heapq.heappop(self.events)
@@ -471,6 +496,7 @@ class Simulator:
                 self.counters['hop_rejected'] += 1
                 continue
             if (self.encounter_max_messages is not None
+                    and message.destination != receiver
                     and state['received'][receiver] >= self.encounter_max_messages):
                 self.counters['encounter_budget_rejected'] += 1
                 continue

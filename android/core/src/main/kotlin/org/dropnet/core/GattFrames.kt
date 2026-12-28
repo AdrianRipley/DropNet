@@ -50,6 +50,9 @@ class GattSender(private val codec: GattFrames) {
 
     fun drain(session: Session, mtu: Int, send: (ByteArray) -> Unit, close: () -> Unit) {
         if (pending != null) return
+        // A normal end must flush the last frame. An abort also discards its unsent fragments.
+        val reason = session.closed
+        if (reason != null && reason != "done") return close()
         if (!values.hasNext()) {
             val frame = session.poll()
             if (frame == null) {

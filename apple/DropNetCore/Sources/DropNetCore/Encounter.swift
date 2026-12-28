@@ -226,7 +226,9 @@ final class Encounter {
 
     private func checkMissing(_ end: UInt8, _ bytes: Data) throws {
         missing += bytes
-        guard listed.isEmpty || !bytes.isEmpty, missing.count <= (listed.count+7)/8 else { throw Rejection.MALFORMED }
+        let needed = (listed.count+7)/8
+        guard listed.isEmpty || !bytes.isEmpty, missing.count <= needed,
+              end != 0 || missing.count < needed else { throw Rejection.MALFORMED }
         if end == 0 { return }
         let flags = try bits(missing, listed.count)
         let wanted = Set(listed.indices.filter { flags[$0] }.map { listed[$0] })
