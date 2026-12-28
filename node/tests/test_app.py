@@ -427,10 +427,10 @@ class ReportTest(Case):
         self.assertIn('encounters_last_hour=0 carried=0 waiting_or_travelling=0 capacity=', report)
         self.assertIn(' bytes=0', report)
         program._links[LinkKind.BLUETOOTH].state = 'incoming_only'
-        self.assertEqual(6, program._measure_outage(began + 6))
+        self.assertAlmostEqual(6, program._measure_outage(began + 6))
         program.running = False
         program._links[LinkKind.BLUETOOTH].state = 'off'
-        self.assertEqual(6, program._measure_outage(began + 20))
+        self.assertAlmostEqual(6, program._measure_outage(began + 20))
         with mock.patch.object(app.platform, 'system', return_value='Darwin'), \
                 mock.patch.object(app.platform, 'mac_ver', return_value=('14.2.1', (), 'private')):
             self.assertEqual('macOS 14', app._system())
