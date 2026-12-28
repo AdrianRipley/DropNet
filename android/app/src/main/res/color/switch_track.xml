@@ -2,5 +2,5 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_checked="true" android:color="@color/rain_switch_on" />
-    <item android:color="@color/rain_edge" />
+    <item android:color="@android:color/transparent" />
 </selector>

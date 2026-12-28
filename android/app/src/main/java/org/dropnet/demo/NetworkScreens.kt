@@ -248,6 +248,7 @@ class ReportScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
                 typeface = Typeface.MONOSPACE
                 setTextIsSelectable(true)
                 setBackgroundResource(R.drawable.panel)
+                highlightColor = ui.getColor(R.color.rain_canvas)
                 setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12))
             }
         }

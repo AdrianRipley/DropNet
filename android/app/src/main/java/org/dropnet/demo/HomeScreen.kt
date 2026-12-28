@@ -57,8 +57,8 @@ class HomeScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             minimumHeight = ui.dp(64)
-            setPadding(ui.dp(8), ui.dp(6), ui.dp(8), ui.dp(6))
             setBackgroundResource(R.drawable.nav_pill)
+            setPadding(ui.dp(8), ui.dp(6), ui.dp(8), ui.dp(6))
             addView(ImageView(ui).apply {
                 isDuplicateParentStateEnabled = true
                 setImageResource(icon)
