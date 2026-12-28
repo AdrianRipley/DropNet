@@ -1,8 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # DropNet guide
 
-DropNet is a **test version**: no outside expert has examined it and it has not yet been tried on real
-devices. This guide says how it is meant to work.
+DropNet is a **test version** awaiting independent security review. Use invented messages only.
 
 ## What it does and what it does not
 
@@ -30,13 +29,14 @@ Do all of this while you still have Internet and, better, while the people are t
 
 At the first start DropNet explains which permissions it needs and why. If you refuse one, you can use the rest.
 
-The four places are the same everywhere: **Chats**, **Conversation**, **Contacts** with **My code**, and
+In the apps, look for **Chats**, **Conversation**, **Contacts** with **My code**, and
 **Network**.
 
 ## Adding a person
 
 **You have to add each other.** The other person sees your messages only if your code is among their
-verified contacts. Until then your messages may reach the other person's device, but they stay hidden there.
+verified contacts. Until then messages can reach the device and stay hidden. After verification the
+device can try again if it still carries a live copy.
 
 ### In person
 1. The other person opens **My code**.
@@ -51,59 +51,63 @@ The contact shows as **Verified**.
 2. The other person pastes it into DropNet and sends you theirs.
 3. The contact is **To be verified**: you cannot write to it yet. Have a call in which you recognise each
    other's voice, or use another channel you already trust.
-4. Compare the **safety number**: all 13 groups. If they match, confirm. If a single group differs, do not
-   confirm.
+4. Read all 13 groups of the **safety number** under **My code**. The other person compares them
+   with the number in their saved contact for you. Then swap roles. Each number belongs to one code,
+   so the two **My code** screens should show different numbers. Confirm only an exact match for each code.
 
 The computer program does not scan codes: there you paste the code and compare the number.
 
 If a contact shows **Code changed**, the other person may have changed device or reinstalled the app, or
-someone may be pretending to be them. Until you verify again no messages are sent to that contact, and
-those that arrive in its name are held back.
+someone may be pretending to be them. Check the new code before writing again. Earlier copies may still travel.
 
 ## Writing
 
 Open a verified contact, write and send. A text can take up to 800 bytes: about 800 plain letters, fewer
 with accents and emoji.
 
-Choose how long the message may travel: **1, 3 or 7 days** (3 by default). It expires at a random moment up to
-12 hours before or after that, so that the expiry does not tell when you wrote. With 1 day it is up to 6
-hours before or after: 18 to 30 hours in all.
+Choose **1, 3 or 7 days** (3 by default). DropNet shifts the expiry by up to 6 hours either way for
+one day, or 12 hours for the other choices. It then rounds up to a whole hour. A one-day message
+can travel for 18 to just under 31 hours. The expiry still gives a clue about when you wrote.
 
 ### What the states mean
 
 | State | Meaning |
 |---|---|
-| Waiting | no other device has taken it yet |
-| Travelling · taken by N | at least one other device has taken it; it does not mean it has arrived |
-| Delivered | it reached the other person's device; it does not mean it was seen or read |
+| Waiting | no neighbour has reported storing it yet. Exporting a file does not count |
+| Travelling · taken by N | N replies reported storage. They can come from the same device and do not prove delivery |
+| Delivered | a matching receipt came back. Normally the other device opened it. A person may never have seen it |
 | Expired | the time is over without a confirmation; it may still have arrived |
 | Cancelled | you cancelled sending it; it may have arrived already |
 
-**Delivery confirmations.** When a message arrives, the device of the person who gets it waits 10 to 60
-minutes and then sends a confirmation. The confirmation has to travel back to you, possibly through other
-devices: that can take hours or days, like the message. Whoever receives can turn confirmations off under
-**Network**: messages still reach them, but those who wrote see "Travelling" and then "Expired".
+**Delivery confirmations.** If enabled, a requested confirmation is due 10 to 60 minutes after the
+recipient’s device opens the message. The app must run again while the message is live, and the
+confirmation needs a route back. It can be delayed or lost. Turn off confirmations under **Network**
+to stop publishing them for messages you receive. This does not recall confirmations already sent,
+stop cancellations or stop the device carrying other people’s confirmations. Leave confirmations
+off if you want to suppress one that may already be waiting. Removing a contact alone is unreliable
+for this purpose.
 
 **Cancel sending** asks the devices that carry the message to discard it. Each does so when it learns of it,
 so it is no guarantee. **Delete** removes it from your device only.
 
 ## What happens in your pocket
 
-- **Android:** with "Take part in the network" and "Keep running in the background" on, DropNet works with the
-  screen off and shows a permanent notification. With "Start with the phone" it begins again by itself after a
-  restart. How far different phones allow this is untested.
-- **iPhone and iPad:** when the app is not on the screen, Android phones and computers cannot find the iPhone
-  over Bluetooth; only other Apple devices can. The iPhone still looks for all of them, but less often. Do not
+- **Android:** with "Take part in the network" and "Keep running in the background" on, DropNet asks to run
+  with the screen off. With "Start with the phone" it also tries to restart after a reboot. Permissions,
+  battery settings and the operating system can interrupt it.
+- **iPhone and iPad:** in ordinary background operation, iOS hides the Bluetooth service from
+  non-iOS scanners and can slow down discovery in both directions. Do not
   count on anything happening with the app closed. If you can, keep it open when you are among people.
-- **Computer:** the program takes part while it runs. On Linux and Raspberry Pi, Bluetooth works both ways. On
+- **Python computer program:** it takes part while it runs. On Linux and Raspberry Pi, Bluetooth works both ways. On
   Windows and Mac the program finds nearby devices over Bluetooth, but no device can find the computer. So two
-  computers with Windows or macOS never meet over Bluetooth: only on the local network.
+  such programs need a local network or a file. The native Mac app is separate.
 
-A new message notifies you without showing the text or the sender.
+Where supported and allowed, new-message notifications omit the text and sender.
 
 ## Carrying messages in a file
 
-A `.dropnet` file holds only encrypted messages and confirmations, other people's included.
+A `.dropnet` file can hold encrypted messages, confirmations and cancellations, including other
+people’s. Anyone who copies it can recognise those same items elsewhere and see their expiry.
 
 1. Under **Network** choose **Export a file**.
 2. Move it on a USB stick, a memory card or any other way.
@@ -120,14 +124,15 @@ It can run **without an identity**. Then it only keeps and carries other people'
 read them and has no code of its own, so it does not write and nobody can write to it.
 [Its guide](../node/README.md) says how to set it up.
 
-It is not a server: it does not know who writes to whom, and people need do nothing but pass nearby.
+Its operator may still observe when devices meet and which copies pass through.
 
 ## Saving battery
 
-How much DropNet uses has not been measured. You can:
-- turn off "Take part in the network" under **Network** when you do not need it. While it is off nothing leaves and nothing
-  arrives; what you write waits until you turn it on again;
-- on Android, turn off "Keep running in the background": DropNet then takes part only while you use it.
+Battery use varies with settings and nearby traffic.
+
+- Turn off "Take part in the network" under **Network** when you do not need it. This stops automatic
+  encounters. You can still exchange files manually.
+- On Android, turn off "Keep running in the background" to limit participation to foreground use.
 
 ## Lost or changed phone
 
@@ -137,8 +142,8 @@ DropNet makes no backups and does not move your identity or conversations to ano
 - **Lost phone:** whoever unlocks it can read the messages and write in your name. It cannot be erased from a
   distance. Ask your contacts, by another route, to remove that contact.
 - **Before giving a device away, or removing the app:** under **Network** choose **Erase everything**. Removing
-  the app alone is not enough: on iPhone and iPad the keys can stay in the system. Copies already sent out stay
-  on other devices until they expire.
+  the app alone is not enough: on iPhone and iPad the keys can stay in the system. You cannot erase copies on other devices. Expiry stops forwarding
+  but does not erase saved conversations or exported files.
 - **Computer:** do not copy the data folder elsewhere. It holds the keys: whoever has the copy can read the
   messages. Putting an old copy back also loses messages written for newer keys.
 
@@ -147,7 +152,7 @@ DropNet makes no backups and does not move your identity or conversations to ano
 | Problem | What to check |
 |---|---|
 | Stays "Waiting" | taking part on? Bluetooth on? permissions given? another device nearby, with DropNet open? |
-| Stays "Travelling" | that is normal: it still has to pass through someone who meets the recipient, and then the confirmation has to come back |
+| Stays "Travelling" | the message may still be travelling or the confirmation may be delayed, lost or disabled |
 | "Expired" but it had arrived | the confirmation was lost, or the recipient turned them off |
 | I cannot write | the contact is not verified |
 | I do not see the messages of a person | is their code among your verified contacts? Under **Network** look for messages held back |

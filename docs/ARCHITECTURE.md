@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Architecture of the DropNet apps
 
-`protocol/SPEC.md` says what travels between devices. This document says how a node is built, so
-that Android, Apple and computer versions behave alike where the protocol leaves a choice. The three
+[The protocol](../protocol/SPEC.md) defines what travels between devices. This document describes the
+shared design and intended local policies. Scheduling, storage and platform services can differ. The three
 are written separately in the language of each platform and checked against `protocol/vectors/`.
 
 | Folder | What | Language |
@@ -22,7 +22,7 @@ are written separately in the language of each platform and checked against `pro
                       |- crypto      identity, seal, open
                       `- encounters  one pure state machine per link
 
-- Everything that changes the state of the node runs on **one serial queue**. No locks elsewhere.
+- Each node serializes changes to its state. Platform adapters handle their own concurrency.
 - A link only carries frames. It reports *opened*, *frame received* and *closed*, and asks for the next
   frame to send only when the previous one has left: that is how an encounter sees that a slow link is
   alive. When the encounter is closed the link sends what is left and then ends. It knows nothing about
@@ -39,7 +39,7 @@ Logical tables; names may differ.
 
 | Table | Content |
 |---|---|
-| `envelope` | id, raw bytes (empty when only remembered), expiry, written here or not, neighbour label, time of arrival, opening state, number of neighbours that took it |
+| `envelope` | id, raw bytes (empty when only remembered), expiry, written here or not, neighbour label, time of arrival, opening state, count of positive storage replies |
 | `receipt` | id, raw bytes, expiry, whether this node had the envelope |
 | `due` | receipts of this user that wait for their release time: id, raw bytes, time |
 | `delivered` | contact ID of the sender and `commit` of the message (unique together), time until which it must not be shown again (24 hours after expiry) |
@@ -48,7 +48,9 @@ Logical tables; names may differ.
 | `receive key` | own weekly keys; the private part is protected like the identity |
 | `meta` | schema version, highest clock seen, preferences |
 
-- An envelope and its message row are written in the same transaction, for sending and for receiving.
+- Sending stores the envelope and outgoing message together. Receiving first commits the relay
+  decision. Private opening and the received message use a separate step, even for a live envelope
+  refused relay space.
 - **Opening state** of an envelope: *not tried*, *not for us*, *unknown sender*, *delivered*, and *waiting*
   when it is for us but there is no room for the message or its key cannot be read now. After a restart
   the node resumes those not tried; when a contact is verified it retries the unknown senders, when room
@@ -79,24 +81,28 @@ Logical tables; names may differ.
 ## 3. What happens to an envelope that arrives
 
 1. Known or closed by a receipt: answer *known*.
-2. Not live, over a quota or no place for it: answer *refused*. If it is live it is still opened once;
-   a small list in memory avoids trying the same refused envelope again.
+2. Answer *refused* if the envelope is outside its lifetime, over quota or cannot be stored.
+   On a node with an identity, even a refused live envelope can be tried privately. A bounded cache
+   suppresses repeated attempts while the id remains in memory.
 3. Otherwise store it, commit, answer *stored*.
-4. Only now open it, after the answer has gone to the link. The number of tries was reserved with the
-   `room` announced in HELLO. If it is for this user and valid, and the pair of its sender and `commit` is new:
-   write the message, schedule the receipt, tell the interface. Nothing of this is visible to the neighbour.
+4. Queue the ACK independently of private opening. The `room` announced in HELLO reserves
+   admission attempts. Each attempt can involve several keys. For a valid message from a verified
+   sender, check the private record of sender and `commit`. If the pair is new and there is room,
+   save the message and pair together. Schedule a receipt only for supported text that requests one
+   when confirmations are enabled. Notify the interface. These private results must not affect the
+   ACK or relay choices. Timing can still vary.
 
 ## 4. States shown to the user
 
 | State | When | Italian | English |
 |---|---|---|---|
-| waiting | no neighbour has taken it | In attesa | Waiting |
-| travelling | at least one neighbour stored it | In viaggio · preso da N | Travelling · taken by N |
+| waiting | no ACK 1 received | In attesa | Waiting |
+| travelling | N ACK 1 replies received, possibly from the same neighbour | In viaggio · preso da N | Travelling · taken by N |
 | delivered | its receipt came back | Consegnato | Delivered |
 | expired | the time is over without a receipt | Scaduto | Expired |
 | cancelled | the user cancelled it | Annullato | Cancelled |
 
-"Delivered" means that it reached the recipient's device, not that somebody read it. "Expired" does
+"Delivered" normally means the recipient device opened it. The receipt does not identify its author. "Expired" does
 not mean that it did not arrive: the receipt may have been lost or turned off. A cancelled message stays
 cancelled, whatever receipt arrives; it may have been read before.
 
@@ -131,16 +137,14 @@ shown for a received message is the earlier of its `created` and its arrival.
   envelopes, and receipts go both ways.
 - `add_contact` removes spaces, tabs and line ends around the code and nothing else.
 - `add_contact` with a name that exists means the same person; `rename` answers *name taken* instead.
-- Reading a file can take long. `import_steps` works in steps of at most 16 items and gives the totals so far;
-  who calls it serves the links between one step and the next. `Imported.refused` counts all items left out,
-  also those after the limit; importing the same file again goes on with them. `export` writes in the order of
-  section 9 of the specification.
+- File readers may report progress in batches. Count stored, known and refused items separately and
+  flag a damaged suffix. A reader may stop early. Reimport starts at the beginning, so progress
+  depends on what is still remembered. `export` follows section 9 of the specification.
 - `end` answers *moved* if in this encounter an envelope was stored on either side or a receipt was sent or
   learned; *idle* if both sides said DONE and nothing of this happened; otherwise *failed*.
 - `on_change`: *arrived* once for each message shown for the first time; *offer* when an envelope or a
   receipt that neighbours may lack has been added; *other* for the rest.
-- The envelopes written on this node are never opened here. All others are, including those that arrive
-  from a file.
+- Nodes with an identity try new live envelopes from neighbours and files, excluding their own.
 - `carried` counts all envelopes not written here, also those opened here: the user is told how much this
   device does for others, and a message for the user goes on travelling until its receipt is out.
 - `travelling` counts own messages that are waiting or travelling. `bytes` counts envelopes and receipts.
@@ -193,18 +197,17 @@ text or sender.
 ## 8. Test report
 
 For tests with real devices the app can produce a text file that the user reads and shares by choice.
-It holds model of the device, system and app version, counters and the last 200 events with relative
-times, for example `+12.4 s ble central mtu=517 sent=2 received=1 receipts=3 bytes=1720 4.1 s done`.
-It never holds names, texts, keys, ids, addresses, places or absolute times.
+It can include device details, versions, counters and recent events with relative times. Review and
+redact identifying information before sharing extracts as described in [TESTING.md](../TESTING.md#report).
 
-## 9. Rules for all versions
+## 9. Design and review requirements
 
-- No server, account, telemetry, advertising or remote configuration. The Android app has no Internet
+- No central server, account, telemetry, commercial advertising or remote configuration. The Android app has no Internet
   permission.
 - Only maintained libraries for cryptography. No key, token or text in logs.
 - Everything that comes from outside has a limit: size, number, time and memory.
 - Texts in English, Italian, French, Spanish, German and Portuguese, large text and screen readers supported, colours never the only sign.
-- A test that fails when the rule is removed accompanies every rule of the protocol and of this page.
+- For each rule, aim for a regression test that fails when the rule is removed.
 
 ## 10. Whom to call and when
 
@@ -220,8 +223,8 @@ started here, the same address is not called again before a pause:
 - Up to 3 s more, at random.
 - After *idle* the pause is only 10 s once this node has something to offer that it did not have at the
   **start** of that encounter.
-- The pause is kept by address and forgotten with it. Bluetooth addresses change by themselves, about every
-  15 minutes on phones; a node never tries to recognise a device behind a new address.
+- The pause is kept by address and forgotten with it. Bluetooth addresses can change on a schedule
+  controlled by the platform. Do not try to link a new address to an old one.
 - An encounter started by the other side sets no pause here. While its link is open the same address is not
   called.
 

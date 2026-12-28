@@ -13,8 +13,7 @@ Technical criticism and suggestions to reuse existing projects are welcome.
 Useful contributions include experiments on real Android, Apple and computer
 devices, review of the protocol and threat model, independent reproduction of the
 checks, interface proposals and documentation. Start with [TESTING.md](TESTING.md)
-for a bounded task and report format. The implementations exist; behaviour between
-real devices still needs evidence.
+for a bounded task and report format. Separate loopback, emulator and device results.
 
 A change of behaviour must keep [protocol/SPEC.md](protocol/SPEC.md), the shared
 [vectors](protocol/vectors/README.md) and all implementations in agreement;
@@ -33,8 +32,8 @@ and relevant regression tests. Run the commands in [README.md](README.md) before
 
 ## Report an experiment
 
-Record the exact version, devices or runtime, steps, expected outcome and observed
-result. Use synthetic messages. Remove personal paths, identifiers and private
+Record the revision, operating systems or runtime, roles, steps, elapsed times,
+expected outcome and observed result. Use synthetic messages. Remove personal paths, identifiers and private
 content from diagnostic material before posting it.
 
 A neighbour taking a message does not demonstrate delivery to the recipient.

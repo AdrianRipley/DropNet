@@ -4,7 +4,7 @@ DropNet sends encrypted text messages from device to device, without Internet, s
 devices meet, over Bluetooth, a local network or a file, they pass on what the other lacks, including other
 people's messages, which they cannot read. A message can take hours or days, and may never arrive.
 
-> **Test version 0.7.0-dev: unreleased, never tried on real devices, not reviewed by outside experts.**
+> **Test version 0.7.0-dev: unreleased and awaiting independent security review.**
 
 **It may help** people who meet or cross paths and can wait: a neighbourhood, a campus, a group in a place
 with poor or no coverage, or where the Internet is down for days, or anyone who wants to study or test this
@@ -25,19 +25,19 @@ everyone. Two ideas guide it:
   purpose. People still meet, and messages can move with them. This suits news that can wait, such as "we are
   all fine here", never a call for help.
 
-The more people take part, the more messages arrive, and the sooner. In a
-[model of a town](simulator/PARTICIPATION_STUDY.md) 34 of 100 arrive within three days if nobody carries for
-others, and 99 if everybody does.
+In a [simulation](simulator/PARTICIPATION_STUDY.md) with 400 participants, about 34% of messages arrived
+within three days when nobody carried for others. When everybody carried, more than 99% arrived.
+Results depend on movement, participation, load and how often devices can exchange data.
 
 **None of this means that nothing can stop it.** Bluetooth can be jammed, devices can be taken or switched
 off, a carrier can throw copies away, a store can refuse the app, and anyone nearby can see that a device takes
-part. The two people must have verified each other beforehand. It has never been tried in a real outage. See
+part. Nearby observers can also recognise copies of the same envelope. See
 [what DropNet does not protect against](docs/THREAT_MODEL.md#explicitly-absent-protections).
 
 ## Versions
 
-All versions speak [protocol 4](protocol/SPEC.md). Both people must add and verify each other before they
-can write.
+All 0.7.0-dev programs speak [protocol 4](protocol/SPEC.md). To write to someone, add and verify their code.
+They must also add and verify yours to see the message while a copy is still available.
 
 | Version | Guide |
 |---|---|
@@ -60,18 +60,20 @@ Android only**, and it cannot talk to 0.7.0-dev.
 | Tests of this code on a computer | the protocol against [shared vectors](protocol/vectors/README.md), rules of the implementations, the local page |
 | Simulated radio | the real Android app and the real computer node exchanging messages and receipts over virtual Bluetooth, also cut and resumed ([testbed](testbed/README.md)); one emulator with Android 15 only |
 | Whole nodes together | nodes over TCP on one computer ([interop](protocol/interop/README.md)) |
-| Simulator | networks of up to 400 people in a model of the current rules, without radio or encryption ([network design](simulator/NETWORK_DESIGN_STUDY.md), [participation](simulator/PARTICIPATION_STUDY.md)) |
-| **Never tried** | real phones, computers or radios: discovery, range, battery, background and screen-off operation. GitHub's Macs build the Apple app with Xcode; nobody has used it yet |
+| Simulator | networks of up to 400 simulated participants under different forwarding policies, without radio or encryption ([network design](simulator/NETWORK_DESIGN_STUDY.md), [participation](simulator/PARTICIPATION_STUDY.md)) |
+| [Device test plan](TESTING.md) | discovery, range, battery, background and screen-off operation require separate measurements |
 
-In that model one area carries about 1,500 short messages a day in total with about 97 % delivered in three days: for
-example 400 people writing 4 a day, or 60 writing 25. Delivery usually takes most of a day. No phone has
-confirmed these numbers.
+In the [load study](simulator/NETWORK_DESIGN_STUDY.md), 60 simulated participants each wrote 25 short
+messages a day. About 97% arrived within three days. This figure describes that workload and model only.
 
 To repeat the checks, from the repository root:
 
 ```sh
-# Computer program (Python 3.11+, package cryptography==51.0.1)
+# Computer program (Python 3.11+, install dependencies as in node/README.md)
 (cd node && python3 -m unittest discover -s tests)
+# Interop runner and Python-to-Python scenarios on loopback
+python3 -m unittest discover -s protocol/interop
+python3 protocol/interop/run.py python='python3 node/scripts/interop_node.py'
 # Android core and app (JDK 17, Android SDK)
 (cd android && sh gradlew :core:test :app:assembleDebug)
 # Apple core (Swift toolchain)

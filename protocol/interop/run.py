@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Makes nodes of different languages meet over TCP on this computer; see README.md."""
 import argparse
+import base64
+import hashlib
 import itertools
 import json
 import os
@@ -23,12 +25,12 @@ class Node:
 
     def __init__(self, implementation, command, folder):
         self.implementation, self.command, self.folder = implementation, command, folder
-        self.errors = open(folder + '.err', 'ab')
         self.start()
 
     def start(self):
-        self.process = subprocess.Popen([*shlex.split(self.command), self.folder], stdin=subprocess.PIPE,
-                                        stdout=subprocess.PIPE, stderr=self.errors, text=True)
+        with open(self.folder + '.err', 'ab') as errors:
+            self.process = subprocess.Popen([*shlex.split(self.command), self.folder], stdin=subprocess.PIPE,
+                                            stdout=subprocess.PIPE, stderr=errors, encoding='utf-8')
 
     def __call__(self, do, **fields):
         self.process.stdin.write(json.dumps({'do': do, **fields}) + '\n')
@@ -42,14 +44,15 @@ class Node:
         return answer
 
     def stop(self):
-        if self.process.poll() is None:
-            self.process.stdin.close()
-            try:
-                self.process.wait(20)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
-                raise AssertionError(f'{self.implementation} did not end') from None
+        self.process.stdin.close()
+        try:
+            status = self.process.wait(20)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            raise AssertionError(f'{self.implementation} did not end') from None
         self.process.stdout.close()
+        if status:
+            raise AssertionError(f'{self.implementation} exited with status {status}')
 
     def restart(self):
         self.stop()
@@ -67,11 +70,25 @@ def expect(value, wanted, what):
         raise AssertionError(f'{what}: {value!r} instead of {wanted!r}')
 
 
+def contact_code(node):
+    """Check both public representations of a fresh identity against section 2."""
+    identity = node('code')
+    code = identity['code']
+    prefix = 'dropnet:1:'
+    raw = base64.b64decode(code.removeprefix(prefix) + '==', altchars=b'-_', validate=True)
+    expect(len(raw), 64, 'public keys')
+    expect(code, prefix + base64.urlsafe_b64encode(raw).decode('ascii').rstrip('='), 'canonical code')
+    digest = hashlib.sha256(b'DropNet/contact/1' + raw).digest()
+    number = base64.b32encode(digest).decode('ascii').rstrip('=')
+    expect(identity['safety'], ' '.join(number[i:i+4] for i in range(0, len(number), 4)), 'safety number')
+    return code
+
+
 def friends(a, b, in_person=True):
     """Numbers under which each knows the other."""
     numbers = []
     for one, other in ((a, b), (b, a)):
-        added = one('add', name=f'friend {len(numbers)}', code=other('code')['code'], in_person=in_person)
+        added = one('add', name=f'friend {len(numbers)}', code=contact_code(other), in_person=in_person)
         expect(added['result'], 'added', 'new contact')
         numbers.append(added['contact'])
     expect(a('code')['safety'] == b('code')['safety'], False, 'safety numbers differ')
@@ -172,6 +189,31 @@ def by_file(a, c, b):
     expect(a.states(to_b)['in un file'], 'delivered', 'receipt in a file')
 
 
+def boundaries(a, b):
+    """The limit counts bytes. A damaged suffix preserves complete items, even across a restart."""
+    to_b, to_a = friends(a, b)
+    text = 'x' * 796 + '🌻'
+    expect(a('send', contact=to_b, text=text + 'x', days=3)['result'], 'too_long', '801 bytes')
+    expect(a('send', contact=to_b, text=text, days=3)['result'], 'saved', '800 bytes')
+    first = a('export')
+    expect(first['items'], 1, 'one item')
+    data = base64.b64decode(first['data'], validate=True)
+    expect(data[:10], b'DropNet4\x03\xf5', 'file header and long envelope length')
+    expect(len(data), 10 + 1013, 'long envelope')
+    # A complete unknown item, the original item and a partial length.
+    damaged = data[:8] + b'\x00\x01\x00' + data[8:] + b'\x00'
+    expect(b('import', data=base64.b64encode(damaged).decode('ascii')),
+           {'stored': 1, 'known': 0, 'refused': 0, 'damaged': True}, 'damaged suffix')
+    b.restart()
+    expect(b('import', data=first['data']),
+           {'stored': 0, 'known': 1, 'refused': 0, 'damaged': False}, 'known after restart')
+    expect(b.texts(to_a, 'received'), [text], 'received once')
+    message = b('messages', contact=to_a)['messages'][0]
+    expect(b('delete', message=message['id'])['ok'], True, 'delete received message')
+    expect(b('import', data=first['data'])['known'], 1, 'known after deletion')
+    expect(b.texts(to_a), [], 'reimport does not restore deleted text')
+
+
 def restarted(a, b):
     """Everything survives the end of the program."""
     to_b, to_a = friends(a, b)
@@ -261,7 +303,7 @@ def clocks(a, b):
     expect(b.texts(to_a), ['due ore'], 'texts')
 
 
-SCENARIOS = direct, carried, cancelled, by_file, restarted, many, weeks, held_back, without_receipts, clocks
+SCENARIOS = direct, carried, cancelled, by_file, boundaries, restarted, many, weeks, held_back, without_receipts, clocks
 
 
 def run(scenario, commands, names):
@@ -278,19 +320,25 @@ def run(scenario, commands, names):
             scenario(*nodes)
             for node in nodes:
                 node.stop()
-        except (AssertionError, OSError, ValueError, KeyError) as exc:
+        except (AssertionError, OSError, ValueError, KeyError, TypeError) as exc:
             error = f'{type(exc).__name__}: {exc}'
         finally:
             watchdog.cancel()
+            watchdog.join()
             for node in nodes:
                 if node.process.poll() is None:
                     node.process.kill()
                 node.process.wait()
-                node.errors.close()
+                node.process.stdout.close()
+                try:
+                    node.process.stdin.close()
+                except BrokenPipeError:
+                    pass  # The failed process may have closed its input.
         if error:
             for node in nodes:
-                with open(node.folder + '.err', errors='replace') as log:
-                    if tail := log.read()[-1500:].strip():
+                with open(node.folder + '.err', 'rb') as log:
+                    log.seek(max(0, log.seek(0, os.SEEK_END) - 6000))
+                    if tail := log.read().decode('utf-8', errors='replace')[-1500:].strip():
                         error += f'\n    {node.implementation}: ' + tail.replace('\n', '\n    ')
         return scenario, names, time.monotonic() - started, error
 
@@ -301,10 +349,22 @@ def main():
     parser.add_argument('--only', help='comma separated names of scenarios')
     parser.add_argument('--jobs', type=int, default=4)
     args = parser.parse_args()
-    commands = dict(p.split('=', 1) for p in args.programs)
-    chosen = [s for s in SCENARIOS if not args.only or s.__name__ in args.only.split(',')]
-    if not chosen:
-        parser.error('no such scenario')
+    commands = {}
+    for program in args.programs:
+        name, _, command = program.partition('=')
+        name = name.strip()
+        if not name or not command.strip():
+            parser.error('each program needs NAME=COMMAND')
+        if name in commands:
+            parser.error(f'duplicate program name: {name}')
+        commands[name] = command
+    if args.jobs < 1:
+        parser.error('--jobs must be positive')
+    wanted = {s.__name__ for s in SCENARIOS} if args.only is None else set(args.only.split(','))
+    unknown = wanted.difference(s.__name__ for s in SCENARIOS)
+    if unknown:
+        parser.error(f'unknown scenario(s): {sorted(unknown)}')
+    chosen = [s for s in SCENARIOS if s.__name__ in wanted]
     jobs = []
     for scenario in chosen:
         for names in itertools.product(commands, repeat=scenario.__code__.co_argcount):

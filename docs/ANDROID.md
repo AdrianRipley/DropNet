@@ -2,7 +2,7 @@
 # DropNet for Android · 0.7.0-dev
 
 This build supports Android 8+ (API 26) and targets API 36.
-**No physical phone results are available.** Try it first on a phone without conversations that matter to
+Try it first on a phone without conversations that matter to
 you. See the [protocol](../protocol/SPEC.md) and [architecture](ARCHITECTURE.md).
 
 ## Build and install
@@ -105,12 +105,13 @@ For the [virtual radio bench](../testbed/README.md) use Linux x86-64 with KVM, B
 3.11+ with venv. With both debug APKs built, run `testbed/prepare.sh` then `testbed/run.sh`
 from the repository root. Six virtual encounters have passed against Bumble over netsim.
 They cover echo in both roles at MTUs 23 and 517 (screen off for the Android central at 517)
-and closure both ways at 517. The synthetic node tests transport only. Message delivery,
-range, battery life and sustained operation in Doze remain unverified.
+and closure both ways at 517. These six probes check transport. For encrypted message delivery, interruption,
+resumption and receipts run `testbed/run.sh relay` separately. The bench cannot measure physical range,
+battery life or sustained operation in Doze.
 
 ## What to measure on two phones
 
-These are open questions for real hardware. Follow [the general setup](../TESTING.md) and enable background use.
+Follow [the general setup](../TESTING.md) and enable background use.
 Read **Network → Test report** on both. `central` called, `peripheral` answered. Subtract `ms=` (link duration)
 from the line's elapsed milliseconds to estimate the start. Only 200 lines are kept in memory. Consecutive
 matches share one line with a count and the first and last times. Save reports before restarting.
@@ -120,7 +121,7 @@ the phones together to the first alert. This includes transfer time. Record miss
 
 1. **In pockets.** Unplug both phones, turn screens off and meet 10 times. Aim for discovery
    usually within 20 seconds. Also leave them apart for an hour. Note the times and count of `ble scan continuous`
-   starts. Divide the time from first to last by the count minus one. Expect about 7 minutes on average.
+   starts. With at least two starts, divide the time from first to last by the count minus one. Expect about 7 minutes on average.
 2. **Screens on.** Meet 20 times with both apps visible. Sort the times and average the middle two for
    the median if all succeed. Compare with the old 25-second estimate. Aim for discovery within 10 seconds.
 3. **Silent caller.** In a BLE test app on phone two, connect to the [service](../protocol/SPEC.md#9-links-and-files),
@@ -128,7 +129,7 @@ the phones together to the first alert. This includes transfer time. Record miss
    Repeat without enabling TX for 16 seconds. Enabling it now should fail. Note whether either link drops.
 4. **Stationary pair.** Leave them together and idle for 30 minutes. Count calls each way in one report and flag
    overlapping times. Expect long quiet periods after `IDLE` unless an address changes.
-5. **Changing addresses.** For 1 hour per model, ask a helper with a third BLE device to watch the test phone
+5. **Changing addresses.** For 1 hour per configuration, ask a helper with a third BLE device to watch the test phone
    advertise and call that device. Compare the two addresses each minute. Note only whether they differ and
    the minutes between changes. Either address can change. Mark any hidden by the tool as unknown.
 6. **Restarts.** On Android 11, 12 and 14 or later, enable both background options. Once per version, have a

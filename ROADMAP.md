@@ -5,12 +5,12 @@ Milestones describe results to work toward, not release dates or completed work.
 ## Current priorities
 
 The development version 0.7.0-dev has an Android app, an Apple app and a computer program that speak
-[protocol 4](protocol/SPEC.md). None of them has been tried on real devices. The published release is
+[protocol 4](protocol/SPEC.md). The published release is
 still [v0.5.0-demo](https://github.com/AdrianRipley/DropNet/releases/tag/v0.5.0-demo), plaintext and
 Android only.
 
 1. Run the [real-device tests](TESTING.md) on Android, Apple and computers, and publish failures too.
-2. Install the Apple app on devices: so far it has only been built, on GitHub's Macs.
+2. Check Apple installation, permissions and discovery with each supported peer platform.
 3. Obtain an external review of the [security design](docs/SECURITY_DESIGN.md) and the code.
 4. Measure background operation, range and energy.
 5. Obtain independent reproduction of the documented checks.

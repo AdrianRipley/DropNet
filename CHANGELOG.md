@@ -38,6 +38,19 @@ it has been checked on a computer, on emulators and, for Android and the compute
 - CI builds the Android, Apple and computer versions, opens the Android app on emulators and lets nodes
   written in three languages meet.
 
+### Fixed
+- Turning confirmations off, or removing a contact, now drops the confirmations still waiting at once, on
+  every platform.
+- Limits on imported files, stored copies, receive keys and full storage now follow the same rules in the
+  three implementations. A new envelope is always tried for opening before it can be evicted.
+- Bluetooth and local network links end cleanly after timeouts, refusals and lost connections. A computer
+  whose system refuses a scan keeps answering calls, and local announcements cannot redirect calls.
+- The local page of the computer program checks its session again before acting.
+- The computer program needs much less memory when several meetings run together.
+- Interoperability runs fail on invalid selections and on nodes that do not stop properly.
+- Simulator: corrected timing, receipts and quotas, and a new [energy trial](simulator/ENERGY_TRIAL.md).
+- Android stores its data in a newer private format: an older build cannot open it afterwards.
+
 ### Removed
 - Plaintext messages, including carrying those of older versions, and wire formats 1, 2 and 3.
   Messages of the released demo are not carried over.

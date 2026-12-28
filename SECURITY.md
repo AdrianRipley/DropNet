@@ -18,5 +18,6 @@ What DropNet does not protect is listed in the [threat model](docs/THREAT_MODEL.
 limitations. Useful findings include: reading or forging a message without the keys, a neighbour
 learning who the recipient is from what a device does, exceeding a
 [documented limit](protocol/SPEC.md#11-local-limits-policy), crashes on input from outside, lost or
-repeated messages after a restart and a false "Delivered". Limits per device bound what one neighbour
-can consume; they do not stop an attacker with many devices.
+repeated messages after a restart and a false "Delivered". Neighbour limits apply to temporary labels such as radio addresses. A label can change or
+be shared. Global quotas limit some work across links, but cannot guarantee space or airtime for a
+particular sender.

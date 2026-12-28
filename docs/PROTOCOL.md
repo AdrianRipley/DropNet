@@ -2,7 +2,9 @@
 # DropNet protocol
 
 The current protocol is version 4: [protocol/SPEC.md](../protocol/SPEC.md). Its shared test vectors
-are in [protocol/vectors/](../protocol/vectors/README.md).
+are in [protocol/vectors/](../protocol/vectors/README.md). The [interop runner](../protocol/interop/README.md)
+also checks whole nodes on loopback. The `1` in a `dropnet:1:` contact code versions the code only.
+Network links require a version 4 HELLO. There is no fallback to a plaintext protocol.
 
 ## Earlier formats
 
