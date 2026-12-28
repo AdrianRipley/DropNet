@@ -39,7 +39,13 @@ private fun View.limitWidth(widthSpec: Int, margin: Int) {
 
 @SuppressLint("ViewConstructor")
 class WideScroll(context: Context) : ScrollView(context) {
-    init { clipToPadding = false; scrollBarStyle = SCROLLBARS_OUTSIDE_OVERLAY; isFillViewport = true }
+    init {
+        clipToPadding = false
+        scrollBarStyle = SCROLLBARS_OUTSIDE_OVERLAY
+        isFillViewport = true
+        // With a keyboard the system would lay its colour over the whole page and its words.
+        defaultFocusHighlightEnabled = false
+    }
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         limitWidth(widthMeasureSpec, context.dp(20))
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
@@ -53,6 +59,7 @@ class WideList(context: Context) : ListView(context) {
         scrollBarStyle = SCROLLBARS_OUTSIDE_OVERLAY
         divider = null
         setSelector(R.drawable.pressable)
+        defaultFocusHighlightEnabled = false // The row has its own sign.
         setHeaderDividersEnabled(false)
     }
 
