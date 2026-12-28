@@ -6,7 +6,7 @@ title: ''
 
 ## Version and environment
 
-Give the commit or release, platform, system version and role of each participant.
+Give the commit or release, OS name and major version, and roles.
 Include the test number from TESTING.md if applicable.
 
 ## Procedure and synthetic inputs
@@ -15,7 +15,9 @@ Include the test number from TESTING.md if applicable.
 
 ## Observed result and evidence
 
-Give elapsed times. Omit exact timestamps, device identifiers, model details and locations.
+Give elapsed times, link states and counts. Check the report preview first.
+Omit exact times and OS builds, makers, models, locations, addresses, identifiers,
+contact codes, names and messages.
 
 ## Limitations and untested assumptions
 

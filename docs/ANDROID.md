@@ -4,24 +4,51 @@
 This build supports Android 8+ (API 26) and targets API 36. Use invented messages.
 See the [guide](GUIDE.md), [protocol](../protocol/SPEC.md) and [architecture](ARCHITECTURE.md).
 
+## Install or update from a file
+
+There is no signed public APK of this version yet. **If you have the plaintext
+demo, stop it and [read this warning](ANDROID_RELEASE.md#the-plaintext-demo)
+before installing anything.** A demo update can leave old plaintext behind.
+
+1. Use a single signed APK from a trusted source. Check the [checksum list's
+   signature](ANDROID_RELEASE.md#check-the-update-and-publish) against an
+   independently confirmed key, then the APK checksum and
+   [signing certificate](ANDROID_RELEASE.md#sign-the-compared-bytes). A copy
+   shared from an app needs the same checks. Sharing is unavailable for split installs.
+2. Open the file. On Android 8+ the system may ask you to allow
+   [installation from this source](https://developer.android.com/distribute/marketing-tools/alternative-distribution).
+   Grant that permission only to the trusted file opener, then revoke it in
+   **Install unknown apps**. Leave security checks on. If blocked, stop and
+   check the [developer verification rules](ANDROID_RELEASE.md#decide-how-to-distribute).
+3. For an update of protocol 4, use the same package and signing certificate
+   with a higher version code. Choose **Update**. This keeps local app data
+   in place. If Android refuses, stop. Uninstalling or clearing data deletes
+   the identity, contacts and chats. A `.dropnet` file cannot restore them.
+   Reopen and check **My code**, contacts and the saved participation setting.
+4. To withdraw, turn participation off in **Network**. Earlier copies may
+   still circulate. See [lost or changed device](GUIDE.md#lost-or-changed-device)
+   before deleting anything.
+
 ## Build and install
 
 Set `JAVA_HOME` to JDK 17 and `ANDROID_HOME` to an SDK with `android-36.1`, Build Tools `36.1.0`
 and platform-tools (`adb` on PATH). SDK auto-download is off. The wrapper fetches Gradle and
-dependencies on first use. Start at the repository root on Linux.
+dependencies on first use. Start at the repository root on Linux without signing inputs.
 
 ```sh
 sha256sum --check .github/actions/android/wrapper.sha256
+cp .github/actions/android/verification-metadata.xml android/gradle/
 cd android
-sh gradlew :core:test :app:testDebugUnitTest :app:lintDebug \
+sh gradlew --dependency-verification=strict :core:test :app:testDebugUnitTest :app:lintDebug \
   :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
 ```
 
 The debug APK uses the local debug key. Install it on a fresh disposable emulator
 [as shown below](#run-the-checks). Android rejects an update to the same package
 (`org.dropnet.demo`) signed with an unrelated key. Uninstalling erases app data.
-The release build uses R8 and resource shrinking (`app/proguard-rules.pro`). Sign the resulting
-`app/build/outputs/apk/release/app-release-unsigned.apk` before installation.
+The release build uses R8 and resource shrinking (`app/proguard-rules.pro`).
+By default it produces `app/build/outputs/apk/release/app-release-unsigned.apk`.
+See the [owner checklist](ANDROID_RELEASE.md) for signing and independent comparison.
 
 ## Permissions and participation
 
@@ -41,6 +68,8 @@ broad storage access. Bluetooth Low Energy (BLE) and the camera are optional.
 * `RECEIVE_BOOT_COMPLETED` allows an optional restart. `WAKE_LOCK` lets each open link
   hold the CPU awake until it ends, for at most 100 seconds per link.
 
+The app waits for an explicit choice and keeps a saved choice after an update.
+Missing or damaged settings leave participation paused.
 In **Network**, turn on **Take part in the network**. For use away from the app also enable
 **Keep running in the background**. This starts a foreground service with a **Stop** button.
 With background use enabled and radio permissions granted, DropNet tries to restart it after an
@@ -57,7 +86,7 @@ location permission, so detection may stop when foreground location access ends.
 From Android 12 a match alone does not authorise starting that service. When the service is absent, DropNet
 requests a short [expedited job](https://developer.android.com/reference/android/app/job/JobInfo.Builder#setExpedited(boolean))
 for one call with the **Stop** notification. This needs notifications enabled. The candidate stays
-in memory and expires after 15 seconds. The app limits job requests to one per 30 seconds per process.
+in memory for a limited time. The app limits job requests to one per 30 seconds per process.
 Android may refuse or interrupt the job. A sticky service restart or reopening the app can restore
 ordinary participation. Turning background use off cancels the scan. **Stop** also ends participation.
 
@@ -78,8 +107,9 @@ All scans filter on the DropNet service UUID. Actual timing can vary from
 * **Background enabled** — keep a low-power scan registered across screen changes. If the controller
   supports both filtering and batching, request batches every 5 seconds. On registration failure
   other than throttling, try without batching, then fall back to callbacks while the process runs.
-  Ignore nonconnectable results and results older than 15 seconds. The callback fallback uses
-  the fast windows with the screen on and renews its low-power scan every 7 minutes with the
+  Ignore nonconnectable and stale results. A delayed batch can arrive after the peer has left.
+  The callback fallback uses the fast windows with the screen on and renews
+  its low-power scan every 7 minutes with the
   screen off.
 * Android can listen intermittently even with a scan registered. One inexact wakeup alarm
   (`setAndAllowWhileIdle`) covers radio deadlines and node maintenance during participation.
@@ -113,7 +143,7 @@ one key per secret. An unreadable identity is never silently replaced. Backup is
 Cloud backup and device transfer rules exclude app files, databases and preferences.
 Files exported elsewhere are outside these rules.
 
-The current `dropnet4.sqlite` uses schema 3. On upgrade from schemas 1 and 2, the node
+Schema 3 of `dropnet4.sqlite` added checks for pending confirmations. On upgrade from schemas 1 and 2, the node
 checks unpublished confirmations once in a transaction. If confirmations are off, it
 clears the queue. Otherwise it keeps only valid entries tied to the current sender key
 and a matching delivery record. This drops stale entries after a verified key replacement
@@ -182,8 +212,8 @@ For example, the following caller connected in 420 ms. Service search was still 
 The last stage runs until failure if unfinished. A failure later in the exchange keeps the first
 frame time. A zero can mean that the step completed in the same millisecond. Times include
 callback queueing. They cannot identify an unanswered radio packet or prove a platform fault.
-Stage fields contain no addresses, names or error messages. Successful calls omit stage times.
+Stage fields contain no addresses, names or error messages.
 
 A failed service search does not tell you which side stopped responding. Report the last
-stage reached and the software versions. Review diagnostics for private details before
-sharing them.
+stage reached and the app and major OS versions. Preview the [test report](../TESTING.md#report)
+before sharing it.

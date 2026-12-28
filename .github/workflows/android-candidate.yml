@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Unsigned Android candidate
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/android
+      - name: Build without signing and record the inputs
+        shell: bash
+        run: |
+          unset DROPNET_KEYSTORE DROPNET_KEY_ALIAS DROPNET_STORE_PASSWORD DROPNET_KEY_PASSWORD
+          cd android
+          sh gradlew --no-daemon --no-build-cache --dependency-verification=strict :app:assembleRelease
+          tools="$ANDROID_HOME/build-tools/36.1.0"
+          mkdir "$RUNNER_TEMP/candidate"
+          cp app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/candidate/"
+          cd "$RUNNER_TEMP/candidate"
+          apk=app-release-unsigned.apk
+          "$tools/zipalign" -c 4 "$apk"
+          test -x "$tools/apksigner"
+          if "$tools/apksigner" verify "$apk" >/dev/null 2>&1; then
+            echo "Unexpected signature" >&2
+            exit 1
+          fi
+          "$tools/aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging"
+          grep -F "package: name='org.dropnet.demo'" "$RUNNER_TEMP/badging"
+          if grep -F 'android.permission.INTERNET' "$RUNNER_TEMP/badging"; then exit 1; fi
+          (
+            echo "Unsigned candidate from $GITHUB_SHA"
+            java --version
+            grep '^Pkg.Revision' "$tools/source.properties"
+            grep -E '^(package|minSdkVersion|targetSdkVersion):' "$RUNNER_TEMP/badging"
+            cd "$GITHUB_WORKSPACE"
+            sha256sum .github/actions/android/{wrapper.sha256,verification-metadata.xml}
+          ) > BUILD.txt
+          sha256sum "$apk" BUILD.txt > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-android-${{ github.sha }}
+          path: ${{ runner.temp }}/candidate/
+          if-no-files-found: error
+          retention-days: 14

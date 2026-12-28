@@ -1,51 +1,65 @@
 # Proposed roadmap
 
-These are goals. There are no release dates.
+The apps and computer program use [protocol 4](protocol/SPEC.md) in
+**0.7.0-dev**. The [plaintext demo](docs/ANDROID_RELEASE.md#the-plaintext-demo)
+cannot join. These priorities depend on evidence. Record the revision,
+steps, failures and limitations at each stage. Keep the [private reporting
+channel](SECURITY.md) available.
 
-## Current priorities
+## 1. Make choices and status clear
 
-The apps and computer program use [protocol 4](protocol/SPEC.md) in **0.7.0-dev**.
-The [v0.5.0-demo Android release](https://github.com/AdrianRipley/DropNet/releases/tag/v0.5.0-demo)
-uses plaintext and cannot join this network.
+- Start participation only by choice. Preserve an explicit choice on update.
+  Check pause and restart on every platform.
+- Distinguish storage reports from returned receipts. Show the limits of
+  background discovery on iPhone. Explain when old copies can still travel.
+  Require confirmation even to keep a previous contact code after a change.
+  Let the sender stop pending messages to that code together.
+- Check delayed discovery on Android 16, diagnose connection stages and
+  remove identifying details from shared reports. Check dark mode on iPhone
+  and keep all six languages and accessibility checks in step.
 
-1. Make the [checks](TESTING.md) easy to repeat independently. Publish failures too.
-2. Check installation, permissions, discovery in both directions and recovery after
-   interruptions. Keep background operation, range and energy as open questions.
-3. Seek an outside review of the [security design](docs/SECURITY_DESIGN.md) and code.
-4. Check whether a few carriers can connect groups that rarely meet. The
-   [policy simulation](docs/ARCHITECTURE.md#where-a-carrier-helps) suggests a benefit
-   from movement and a cost in unwanted traffic. Keep the current defaults while
-   comparing alternatives. The [small carrier](carrier/README.md) still needs a
-   trusted clock at boot and dedicated flash. Its firmware has never run on hardware.
+## 2. Establish one repeatable path
 
-## 1. Reproducible source release
+Follow [stage A](TESTING.md#staged-plan). Make ten passes per direction
+with screens awake and locked. Restart the carrier, turn off the writer
+and keep the endpoints apart. Measure arrival and return separately.
+Check interruptions, denied permissions and battery loss against a paused
+baseline. Investigate missed targets before expanding.
 
-Include the simulator, specification, tests, historical synthetic fixtures, source
-provenance and third-party notices. Record the revision, commands and results for each
-build and experiment. Seek independent reproduction from the public source alone.
-Keep a [private reporting channel](SECURITY.md) available.
+## 3. Prepare one maintainable Android package
 
-## 2. Compare existing approaches
+[Build independently](docs/ANDROID_RELEASE.md), compare unsigned bytes,
+protect and back up the signing key, sign one APK and rehearse an update
+that preserves contacts. Include matching source, build instructions,
+tests, provenance and notices. Request [independent review](docs/REVIEW_BRIEF.md)
+of the design and implementations before wider use. Resolve critical findings.
 
-Identify reusable components. Compare discovery, delayed forwarding, persistence,
-trust assumptions and Internet dependencies. Cite versions and distinguish published
-claims from reproduced behaviour. Explain the choices and remaining questions.
+## 4. Compare moving and fixed carriers
 
-## 3. Demonstrate a persistent relay
+First try [two-minute visits](TESTING.md#11-two-minute-visits) on a regular
+journey with a spare phone or a [small Linux computer](docs/LINUX_CARRIER.md).
+Then try [a charging station](TESTING.md#12-charging-station-for-72-hours).
+Compare extra arrivals, delays, energy and unwanted traffic. Keep
+[model results](docs/ARCHITECTURE.md#where-a-carrier-helps) separate.
 
-A writes to C while only B is reachable. B saves a copy, A goes offline and B restarts.
-Later C gets the message from B. A matching receipt returns to A. Repeat with the link
-cut short. Record the roles, permissions, bytes and times. Distinguish storage by B,
-delivery at C, confirmation at A and expiry. Use invented messages.
+## 5. Grow a closed group
 
-## 4. Review the protections
+Follow [stages B and C](TESTING.md#staged-plan). Start with ten newcomers,
+then 20–50 people with overlapping routines. Measure unaided setup, recovery,
+return participation and delivery with and without extra carriers. Check
+that one text to several verified contacts makes separate messages with
+independent states and no group.
 
-Review contact verification, encryption, metadata exposure, abuse limits and recovery
-after loss. Document failures and the risks that remain. Keep diagnostic units explicit
-and evidence separate from simulation results.
+## 6. Protect capacity before opening participation widely
 
-## 5. Organize small local pilots
+Measure how much useful traffic survives when unwanted copies occupy the
+store. Compare safeguards under scarce space, including their cost to a
+single useful carrier. Require evidence before inviting a wider public.
 
-When the software and protections are ready, help groups organise themselves.
-Explain how to take part, pause and choose whether to share diagnostics. Look for
-repeatable reports from independent groups, including failures and limitations.
+## 7. Let measurements guide new links
+
+Consider a [small Bluetooth board](carrier/README.md) with reliable time and
+power-loss recovery only after measuring the cheaper options. Then compare
+long-range Bluetooth between stations and, only for a remaining gap, LoRa.
+Keep the existing protocol compatible. Measure encounter durations before
+changing how much inventory a short meeting compares.
