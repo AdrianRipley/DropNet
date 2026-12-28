@@ -105,18 +105,20 @@ All scans filter on the DropNet service UUID. Actual timing can vary from
   per 30 seconds. On reported throttling or uncertain history after a process was lost, wait
   30 seconds before a fresh start. An already registered scan can still deliver results.
 * **Background enabled** — keep a low-power scan registered across screen changes. If the controller
-  supports both filtering and batching, request batches every 5 seconds. On registration failure
+  supports both filtering and batching, request batches every 5 seconds up to Android 15. From
+  Android 16 ask for immediate results, because the system can hold a batch longer than a
+  sighting stays fresh. A batch with only stale results also switches to immediate delivery. On registration failure
   other than throttling, try without batching, then fall back to callbacks while the process runs.
   Ignore nonconnectable and stale results. A delayed batch can arrive after the peer has left.
-  The callback fallback uses the fast windows with the screen on and renews
-  its low-power scan every 7 minutes with the
-  screen off.
+  The callback fallback uses the fast windows with the screen on and renews its low-power scan
+  every 7 minutes with the screen off. Up to Android 11 scanning stops while Location is off and
+  registers again when it returns.
 * Android can listen intermittently even with a scan registered. One inexact wakeup alarm
   (`setAndAllowWhileIdle`) covers radio deadlines and node maintenance during participation.
   It needs no exact-alarm permission. [Doze](https://developer.android.com/training/monitoring-device-state/doze-standby)
   can space these alarms at least 9 minutes apart. The persistent scan needs no renewal alarm.
 * Advertise without the device name in balanced mode (nominally every 250 ms). Renew hourly.
-  Retry advertising failures after 10 seconds, doubling to 5 minutes. Retry server failure after 10 seconds.
+  Retry advertising failures after 10 seconds, doubling to 5 minutes. Server failures follow the same delays.
   If advertising is unavailable or unsupported, keep calling others and check again on radio restart.
   Only legacy connectable adverts are used. A second advertising set needs another controller slot
   and shares airtime, so retaining legacy reach with extended advertising and Coded PHY is uncertain.
@@ -143,7 +145,8 @@ one key per secret. An unreadable identity is never silently replaced. Backup is
 Cloud backup and device transfer rules exclude app files, databases and preferences.
 Files exported elsewhere are outside these rules.
 
-Schema 3 of `dropnet4.sqlite` added checks for pending confirmations. On upgrade from schemas 1 and 2, the node
+Schema 4 of `dropnet4.sqlite` records which messages belong to an earlier code of a contact. Messages
+from older schemas show an unknown code. Schema 3 added checks for pending confirmations. On upgrade from schemas 1 and 2, the node
 checks unpublished confirmations once in a transaction. If confirmations are off, it
 clears the queue. Otherwise it keeps only valid entries tied to the current sender key
 and a matching delivery record. This drops stale entries after a verified key replacement
@@ -194,11 +197,12 @@ from the line's elapsed milliseconds to estimate the start. Only 200 lines are k
 matches share one line with a count and the first and last times. Save reports before restarting.
 
 Failed outgoing calls add the time spent in each setup stage reached, in order, before `FAILED`.
+`stage` and `reason` name where and why the call ended.
 For example, the following caller connected in 420 ms. Service search was still unfinished
 10 seconds later.
 
 ```text
-+10420 ms ble central mtu=23 sent=0 received=0 bytes=0 ms=10420 connect_ms=420 search_ms=10000 FAILED
++10420 ms ble central mtu=23 sent=0 received=0 bytes=0 ms=10420 connect_ms=420 search_ms=10000 stage=search reason=stage_timeout FAILED
 ```
 
 | Field | Interval on the app worker |

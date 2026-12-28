@@ -50,6 +50,8 @@
         <item quantity="many">Activa · %d encuentros en la última hora</item>
     </plurals>
     <string name="status_scan_only">Activa, pero solo este teléfono puede buscar a los demás. Ellos no pueden encontrarlo.</string>
+    <string name="status_advertise_only">La búsqueda falló. Los demás teléfonos aún pueden encontrar este.</string>
+    <string name="status_scan_failed">La búsqueda falló. Los demás teléfonos tampoco pueden encontrar este.</string>
     <string name="status_stopped">En pausa en este teléfono. Las copias ya compartidas pueden seguir viajando.</string>
     <string name="status_bluetooth">Bluetooth está desactivado.</string>
     <string name="status_location">La ubicación está desactivada. Esta versión de Android la necesita para encontrar otros teléfonos.</string>

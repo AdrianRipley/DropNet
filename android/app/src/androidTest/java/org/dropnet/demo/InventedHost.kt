@@ -206,7 +206,7 @@ class InventedHost(var node: InventedNode = InventedNode()) : Host {
         main.post { done(true) }
     }
 
-    val sampleReport = "DropNet 0.7.0-dev Android 15\nrole carrier\nencounters 3\n+12.4 s connected sent=2 received=1"
+    val sampleReport = "DropNet 0.7.0-dev Android 15\nrole=phone mode=OPEN radio=ON\nencounters 3\n+12.4 s connected sent=2 received=1"
     override fun report(done: (String) -> Unit) { main.post { done(sampleReport) } }
 
     companion object { val BLUETOOTH = listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT) }

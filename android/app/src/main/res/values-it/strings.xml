@@ -58,6 +58,8 @@
         <item quantity="other">Attiva · %d incontri nell’ultima ora</item>
     </plurals>
     <string name="status_scan_only">Attiva, ma solo questo telefono può cercare gli altri: loro non possono trovarlo.</string>
+    <string name="status_advertise_only">Ricerca non riuscita. Gli altri telefoni possono ancora trovare questo.</string>
+    <string name="status_scan_failed">Ricerca non riuscita. Nemmeno gli altri telefoni possono trovare questo.</string>
     <string name="status_stopped">In pausa su questo telefono. Le copie già passate ad altri possono ancora viaggiare.</string>
     <string name="status_bluetooth">Il Bluetooth è spento.</string>
     <string name="status_location">La posizione è spenta. A questa versione di Android serve per trovare altri telefoni.</string>

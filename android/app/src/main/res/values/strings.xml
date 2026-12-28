@@ -58,6 +58,8 @@
         <item quantity="other">Active · %d encounters in the last hour</item>
     </plurals>
     <string name="status_scan_only">Active, but only this phone can look for others: they cannot find it.</string>
+    <string name="status_advertise_only">Search failed. Other phones can still find this one.</string>
+    <string name="status_scan_failed">Search failed. Other phones cannot find this one either.</string>
     <string name="status_stopped">Paused on this phone. Copies already shared may still travel.</string>
     <string name="status_bluetooth">Bluetooth is off.</string>
     <string name="status_location">Location is off. This version of Android needs it to find other phones.</string>

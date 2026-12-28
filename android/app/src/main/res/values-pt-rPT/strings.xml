@@ -50,6 +50,8 @@
         <item quantity="many">Ativa · %d encontros na última hora</item>
     </plurals>
     <string name="status_scan_only">Ativa, mas só este telemóvel consegue procurar outros. Os outros não o conseguem encontrar.</string>
+    <string name="status_advertise_only">A pesquisa falhou. Os outros telemóveis ainda podem encontrar este.</string>
+    <string name="status_scan_failed">A pesquisa falhou. Os outros telemóveis também não conseguem encontrar este.</string>
     <string name="status_stopped">Em pausa neste telemóvel. As cópias já partilhadas podem continuar a circular.</string>
     <string name="status_bluetooth">O Bluetooth está desligado.</string>
     <string name="status_location">A localização está desligada. Esta versão do Android precisa dela para encontrar outros telemóveis.</string>

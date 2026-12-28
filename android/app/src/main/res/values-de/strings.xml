@@ -48,6 +48,8 @@
         <item quantity="other">Aktiv · %d Begegnungen in der letzten Stunde</item>
     </plurals>
     <string name="status_scan_only">Aktiv, aber nur dieses Handy kann nach anderen suchen. Sie können es nicht finden.</string>
+    <string name="status_advertise_only">Suche fehlgeschlagen. Andere Handys können dieses noch finden.</string>
+    <string name="status_scan_failed">Suche fehlgeschlagen. Andere Handys können dieses auch nicht finden.</string>
     <string name="status_stopped">Auf diesem Telefon pausiert. Bereits weitergegebene Kopien können noch unterwegs sein.</string>
     <string name="status_bluetooth">Bluetooth ist aus.</string>
     <string name="status_location">Der Standort ist aus. Diese Android-Version braucht ihn, um andere Handys zu finden.</string>

@@ -50,6 +50,8 @@
         <item quantity="many">Actif · %d rencontres depuis une heure</item>
     </plurals>
     <string name="status_scan_only">Actif, mais seul ce téléphone peut chercher les autres. Ils ne peuvent pas le trouver.</string>
+    <string name="status_advertise_only">Échec de la recherche. Les autres téléphones peuvent encore trouver celui-ci.</string>
+    <string name="status_scan_failed">Échec de la recherche. Les autres téléphones ne peuvent pas trouver celui-ci non plus.</string>
     <string name="status_stopped">En pause sur ce téléphone. Les copies déjà transmises peuvent encore circuler.</string>
     <string name="status_bluetooth">Le Bluetooth est désactivé.</string>
     <string name="status_location">La localisation est désactivée. Cette version d’Android en a besoin pour trouver d’autres téléphones.</string>
