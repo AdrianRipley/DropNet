@@ -10,6 +10,52 @@ from probe import verify_log
 
 
 class FramingTest(unittest.IsolatedAsyncioTestCase):
+    async def test_duplex_over_virtual_controllers(self):
+        from bumble.controller import Controller
+        from bumble.device import Device
+        from bumble.hci import Address
+        from bumble.link import LocalLink
+
+        def endpoint(index):
+            address = Address(f'C0:00:00:00:00:{index:02X}')
+            controller = Controller(str(index), link=air, public_address=address)
+            return Link(Device.with_hci(str(index), address, controller, controller), mtu=mtu)
+
+        for mtu, count in ((23, 54), (185, 6), (517, 2)):
+            air = LocalLink()
+            a, b = endpoint(1), endpoint(2)
+            async with asyncio.timeout(10):
+                await asyncio.gather(a.device.power_on(), b.device.power_on())
+                try:
+                    await asyncio.gather(a.central(), b.peripheral())
+                    client = a.connection.gatt_client
+                    with patch.object(client, 'write_value', wraps=client.write_value) as write:
+                        for n in range(3):  # wraps the seven-bit counters at MTU 23
+                            x, y = bytes([n]) * 1014, bytes([n + 3]) * 1014
+                            self.assertEqual(await asyncio.gather(a.send(x), b.send(y)), [count, count])
+                            self.assertEqual(await asyncio.gather(a.receive(), b.receive()), [y, x])
+                        confirmed = [call.args[2] for call in write.await_args_list]
+                        self.assertEqual(confirmed, ([False] * (count - 1) + [True]) * 3)
+                finally:
+                    if a.connection:
+                        await a.close()
+                        await b.disconnected.wait()
+                    await asyncio.gather(a.device.power_off(), b.device.power_off())
+
+    async def test_central_write_responses_follow_frame_boundaries(self):
+        from bumble import gatt
+        rx = MagicMock(write_value=AsyncMock(), properties=gatt.Characteristic.Properties.WRITE_WITHOUT_RESPONSE)
+        link = Link(None)
+        link.write = link.central_writer(rx)
+        await link.send(bytes(1014))
+        calls = rx.write_value.await_args_list
+        self.assertEqual(len(calls), 54)
+        self.assertEqual([call.kwargs['with_response'] for call in calls], [False] * 53 + [True])
+        rx.properties = gatt.Characteristic.Properties.WRITE
+        link.write = link.central_writer(rx)
+        await link.send(bytes(26))
+        self.assertTrue(all(call.kwargs['with_response'] for call in calls[-2:]))
+
     async def test_disconnect_with_a_full_queue_finishes_after_the_last_value(self):
         link = Link(None)
         link.fragments = asyncio.Queue(1)

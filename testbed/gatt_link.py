@@ -77,6 +77,11 @@ class Link:
             return None
         return await self.fragments.get()
 
+    @staticmethod
+    def central_writer(rx):
+        commands = rx.properties & gatt.Characteristic.Properties.WRITE_WITHOUT_RESPONSE
+        return lambda data: rx.write_value(data, with_response=not commands or bool(data[0] & 0x80))
+
     async def central(self):
         p = self.profile
         found = asyncio.get_running_loop().create_future()
@@ -108,7 +113,7 @@ class Link:
         tx, = service.get_characteristics_by_uuid(UUID(p.tx))
         self.tx = tx
         await tx.subscribe(self.notified)
-        self.write = lambda data: rx.write_value(data, with_response=True)
+        self.write = self.central_writer(rx)
 
     async def peripheral(self):
         p = self.profile

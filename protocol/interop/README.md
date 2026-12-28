@@ -29,6 +29,10 @@ varies with the first two, so this is a sample of triples. Give each program a d
 The runner independently checks both the contact code encoding and safety number when making friends.
 Use `--only direct,boundaries` for direct delivery, the UTF-8 limit, file damage and reimport after
 restart and local deletion.
+Use `--only key_exhaustion,simultaneous_known,full_store,withdraw,inspection_cap` to check the 64th
+receive key and recovery, repeated DATA before the first ACK, both kinds of eviction, withdrawal
+before publication and the 100,000-item inspection boundary. The DATA test uses two overlapping
+connections on drivers that support them. A serial driver gets both copies on one connection.
 A nonzero process exit fails the scenario, including at shutdown.
 
 ## The program
@@ -56,7 +60,7 @@ every run.
 | `advance` | `ms` | both clocks go forward by so much |
 | `wall` | `ms` | only the clock of the day moves, forward or back |
 | `maintain` | | `next` |
-| `listen` | | `port`: from now on whoever connects to it on 127.0.0.1 is met as responder |
+| `listen` | | `port` on 127.0.0.1 for incoming connections, optional `parallel` true for two concurrent responders |
 | `connect` | `port` | `closed`, `outcome`, once the encounter as initiator is over |
 | `settle` | | answered when no link of this node is open |
 | `export` | | `data` (base64), `items` |
