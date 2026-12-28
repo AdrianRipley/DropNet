@@ -435,7 +435,7 @@ object ScreenCheck {
         on.until("the text survives the background") { on.written() == text }
         on.tap(R.string.contact_details)
         on.see(R.string.number_title)
-        on.back()
+        on.backFrom(R.string.number_title)
         on.until("the text survives another screen") { on.written() == text }
         host.live { letter(people.first { it.name == "Marta" }, "Sono già qui", 0, MessageState.RECEIVED) }
         on.seePart("Sono già qui")
