@@ -1,16 +1,21 @@
 # DropNet
 
-DropNet sends encrypted text messages from device to device, without Internet, server or account. When two
-devices meet, over Bluetooth, a local network or a file, they pass on what the other lacks, including other
-people's messages, which they cannot read. A message can take hours or days, and may never arrive.
+DropNet carries end-to-end encrypted text messages from device to device. It needs no Internet
+connection, central server or account. Devices that meet can exchange messages by Bluetooth,
+over a local network or in a file. They carry other people's messages without reading them.
 
-> **Test version 0.7.0-dev: unreleased and awaiting independent security review.**
+**0.7.0-dev is an unreleased test version.** Use invented messages only. The design and code
+await independent security review. A message can take hours or days and may never arrive.
+Do not rely on DropNet for emergencies, sensitive messages or anonymity.
 
-**It may help** people who meet or cross paths and can wait: a neighbourhood, a campus, a group in a place
-with poor or no coverage, or where the Internet is down for days, or anyone who wants to study or test this
-kind of network.
-**It is not for** emergencies, urgent or sensitive messages, anonymity, or reaching someone when no chain
-of devices moves between you.
+## Start here
+
+1. Choose a [program](#versions) for each person. Use **[protocol 4](protocol/SPEC.md)** on both ends.
+2. Follow the [guide](docs/GUIDE.md#first-message) to add and verify each other. Check both clocks.
+3. Send a test message. Look for it in the other person's chat. **Travelling** only means a
+   neighbour reported storing a copy. [What the states mean](docs/GUIDE.md#what-the-states-mean)
+
+To help without installing an app, [run a short offline check](CONTRIBUTING.md#start-with-one-check).
 
 ## Why it exists
 
@@ -25,9 +30,13 @@ everyone. Two ideas guide it:
   purpose. People still meet, and messages can move with them. This suits news that can wait, such as "we are
   all fine here", never a call for help.
 
-In a [simulation](simulator/PARTICIPATION_STUDY.md) with 400 participants, about 34% of messages arrived
-within three days when nobody carried for others. When everybody carried, more than 99% arrived.
-Results depend on movement, participation, load and how often devices can exchange data.
+In a [simulation](simulator/PARTICIPATION_STUDY.md) with 400 participants under earlier rules, about 34% of
+messages arrived within three days when nobody carried for others. When everybody carried, more than 99%
+arrived. Results depend on movement, participation, load and how often devices can exchange data.
+
+It can help people whose paths cross and who can wait: a neighbourhood, a campus, a place with poor or no
+coverage, or where the Internet is down for days. If there is no chain of encounters or
+file transfers between two people, no message can get through.
 
 **None of this means that nothing can stop it.** Bluetooth can be jammed, devices can be taken or switched
 off, a carrier can throw copies away, a store can refuse the app, and anyone nearby can see that a device takes
@@ -36,59 +45,58 @@ part. Nearby observers can also recognise copies of the same envelope. See
 
 ## Versions
 
-All 0.7.0-dev programs speak [protocol 4](protocol/SPEC.md). To write to someone, add and verify their code.
-They must also add and verify yours to see the message while a copy is still available.
+The Python package uses `0.7.0.dev0`. The Apple project uses `0.7.0` build 4.
 
-| Version | Guide |
+| Program and guide | Ways to meet |
 |---|---|
-| Android 8 or later (Bluetooth and files) | [docs/ANDROID.md](docs/ANDROID.md) |
-| iPhone, iPad and Mac | [apple/README.md](apple/README.md) |
-| Computer and Raspberry Pi: Linux, macOS, Windows | [node/README.md](node/README.md) |
-| Windows and Linux, one program without Python | [Windows and Linux executable](node/README.md#windows-and-linux-executable) |
-| Linux carrier only, one file for Python 3.11+ | [Standalone carrier](node/README.md#standalone-carrier) |
+| [Android 8 or later](docs/ANDROID.md) | Bluetooth Low Energy (BLE) and files. No Internet permission |
+| [iOS and iPadOS 17 or later, macOS 14 or later](apple/README.md) | BLE, local network and files |
+| [Linux, macOS and Windows](node/README.md), Python 3.11+ | Files, optional local network and BLE. On macOS and Windows this program can only initiate BLE links |
+| [Windows and Linux executable](node/README.md#windows-and-linux-executable), Python included | Windows x64, Linux x86_64 or ARM64 (glibc 2.35+). Same links as the computer program |
+| [Linux carrier](node/README.md#standalone-carrier), one file for Python 3.11+ | BLE, local network and files, without an identity |
 
-How to use them, for everyone: [user guide](docs/GUIDE.md).
+For Linux BLE use **BlueZ 5.69 or later**. Older versions can share notifications with other
+subscribers. See the [computer guide](node/README.md#use) for limitations and how to turn BLE off.
 
-The published release is still
-[v0.5.0-demo](https://github.com/AdrianRipley/DropNet/releases/tag/v0.5.0-demo): **plaintext messages,
-Android only**, and it cannot talk to 0.7.0-dev.
+There is also a [small carrier in C](carrier/README.md). It can pass on envelopes and receipts
+but has no identity or message keys. **Its Zephyr firmware has never run on hardware.** It
+needs trusted time at every boot and 112 KiB of dedicated data flash for the 32-envelope build.
+
+The [v0.5.0-demo release](https://github.com/AdrianRipley/DropNet/releases/tag/v0.5.0-demo)
+sends **plaintext** on Android and cannot talk to this version.
+
+## What a few carriers can do in a simulation
+
+In one [protocol 4 simulation](simulator/ENERGY_TRIAL.md#local-policy-comparisons), 20 phones
+had few chances to meet. On average **14.83%** of 40 messages arrived within an hour.
+Replacing two phones with mains-powered computers and adding two moving carriers with
+60 extra visits raised that to **40.08%**. Most messages still missed the hour.
+
+That comparison used 60 paired runs, a fixed estimated radio energy budget and a 20% chance
+of setup failure on top of late discovery. It changed both the devices and who met whom.
+In a separate comparison with unwanted traffic, the extra contacts also spread more junk.
+Replacing two phones with mains-powered writers alone showed no clear gain at medium density.
+These are model results. They cannot predict delivery or battery life.
+[What movement alone changed](docs/ARCHITECTURE.md#where-a-carrier-helps)
 
 ## What is checked and what is not
 
-| Level | What it covers |
+| Evidence | What it covers |
 |---|---|
-| Tests of this code on a computer | the protocol against [shared vectors](protocol/vectors/README.md), rules of the implementations, the local page |
-| Simulated radio | the real Android app and the real computer node exchanging messages and receipts over virtual Bluetooth, also cut and resumed ([testbed](testbed/README.md)); one emulator with Android 15 only |
-| Whole nodes together | nodes over TCP on one computer ([interop](protocol/interop/README.md)) |
-| Simulator | networks of up to 400 simulated participants under different forwarding policies, without radio or encryption ([network design](simulator/NETWORK_DESIGN_STUDY.md), [participation](simulator/PARTICIPATION_STUDY.md)) |
-| [Device test plan](TESTING.md) | discovery, range, battery, background and screen-off operation require separate measurements |
+| [Shared vectors](protocol/vectors/README.md) and unit tests | Selected protocol, storage and error cases in Kotlin, Swift and Python. The C tests cover the carrier's part |
+| [Whole nodes](protocol/interop/README.md) | Loopback and files between pairs of implementations, including restarts and withdrawal of pending confirmations. The [C host tests](carrier/README.md#try-it-on-linux) also relay between Python and Kotlin |
+| [Virtual Bluetooth](testbed/README.md) | In-process frame tests. The Android emulator bench uses API 35. Its short relay check omits the separate cut-and-resume and load cases |
+| [Historical simulations](simulator/PARTICIPATION_STUDY.md) | Participation and [load](simulator/NETWORK_DESIGN_STUDY.md) under earlier timing and forwarding rules |
 
-In the [load study](simulator/NETWORK_DESIGN_STUDY.md), 60 simulated participants each wrote 25 short
-messages a day. About 97% arrived within three days. This figure describes that workload and model only.
-
-To repeat the checks, from the repository root:
-
-```sh
-# Computer program (Python 3.11+, install dependencies as in node/README.md)
-(cd node && python3 -m unittest discover -s tests)
-# Interop runner and Python-to-Python scenarios on loopback
-python3 -m unittest discover -s protocol/interop
-python3 protocol/interop/run.py python='python3 node/scripts/interop_node.py'
-# Android core and app (JDK 17, Android SDK)
-(cd android && sh gradlew :core:test :app:assembleDebug)
-# Apple core (Swift toolchain)
-(cd apple/DropNetCore && swift test)
-# Simulator
-(cd simulator && python3 -m unittest discover -s tests)
-```
+Check results against the revision tested. Host tests do not validate operating-system callbacks,
+discovery, range, screen-off operation, flash endurance or power use.
 
 ## Take part
 
-The most useful help now is [testing on real devices](TESTING.md) and reviewing the
-[security design](docs/SECURITY_DESIGN.md) and [threat model](docs/THREAT_MODEL.md). Failed attempts and
-unclear instructions are useful reports too. See the [contribution guide](CONTRIBUTING.md),
-[roadmap](ROADMAP.md), [manifesto](MANIFESTO.md) and [governance proposal](GOVERNANCE.md). Report
-vulnerabilities as described in [SECURITY.md](SECURITY.md).
+[Contribute](CONTRIBUTING.md) a check, a correction or a review of the
+[security design](docs/SECURITY_DESIGN.md). Failed checks and unclear instructions help too.
+Report vulnerabilities [privately](SECURITY.md). See the [roadmap](ROADMAP.md),
+[manifesto](MANIFESTO.md) and [project origins and governance](GOVERNANCE.md).
 
-DropNet was initiated by Adrian Ripley. Code, tests and documentation are **GPL-3.0-or-later**: see
-[COPYING.md](COPYING.md), [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
+DropNet was initiated by Adrian Ripley. Original code, tests and documentation are **GPL-3.0-or-later**. See [COPYING.md](COPYING.md),
+[LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
