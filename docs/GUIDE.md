@@ -108,7 +108,11 @@ to that contact. No action erases the other person's chat.
 - **iOS and iPadOS.** Ordinary background use can slow discovery and hide the
   service from other platforms. Keep the app open when you can. The optional
   [Live Activity](../apple/README.md#live-activity-a-separate-step) is a separate build.
-- **Computer program.** Keep it running. Linux can call and answer over Bluetooth
+  A swiped-away app stops until you open it again.
+- **Mac app.** It works with the window closed while the app runs and the Mac is
+  awake. **Open DropNet at login** under **Network** is off at first and leaves
+  your participation choice unchanged.
+- **Computer program.** Keep it running. It asks once whether to take part. Linux can call and answer over Bluetooth
   with a suitable adapter. Use **BlueZ 5.69 or later** for separate notifications.
   On macOS and Windows the Python program can only call. Two such programs need
   a local network or a file. The native Mac app is separate. If the Python
@@ -118,7 +122,8 @@ to that contact. No action erases the other person's chat.
 In the apps, turn participation off to stop automatic encounters. An explicit
 choice survives updates. Missing or damaged settings leave the apps paused.
 Starting a carrier explicitly from the command line or as a service also counts
-as choosing to participate. File exchange remains available while paused.
+as choosing to participate. File exchange remains available while paused,
+except on a Linux carrier that is waiting for a plausible clock.
 New-message alerts, where available, omit the text and sender.
 
 ## Carrying messages in a file

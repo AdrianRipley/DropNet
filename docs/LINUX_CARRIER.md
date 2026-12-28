@@ -24,7 +24,9 @@ Use invented messages. Never depend on it for emergencies.
   power loss. An incorrect clock can discard live messages or keep expired
   ones. A neighbour cannot set it for you. For automatic start offline use
   a reliable battery-backed clock and verify it after a cold start. If time
-  is uncertain, keep the service off until someone checks it.
+  is uncertain, keep the service off until someone checks it. The program
+  [waits on some wrong clocks](../node/README.md#a-computer-that-is-always-on),
+  such as one well behind its last recorded time. It cannot notice them all.
 
 ## Start with one link
 

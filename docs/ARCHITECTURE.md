@@ -50,6 +50,11 @@ live ranges. The clock warning needs a difference of at least two hours from
 a majority of recent neighbour labels, at least two, over the last 24 hours.
 A neighbour cannot set the clock.
 
+A Python carrier on Linux is stricter. It stops exchanges and expiry while the
+clock is before the date of its version or over an hour behind the highest saved
+time. After 24 hours of running behind, it accepts a clock that is past the
+version date, so one wrong jump ahead cannot stop it for good.
+
 ### Small carrier
 
 The Zephyr firmware **has never run on hardware**. It handles one link at a time.

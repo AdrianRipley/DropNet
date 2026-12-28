@@ -125,6 +125,7 @@ Bluetooth:
 ## A computer that is always on
 
 A computer without a screen can carry other people's messages without an identity of its own.
+The [carrier guide](../docs/LINUX_CARRIER.md) covers equipment, a first check and costs.
 
 ```sh
 dropnet service install --carrier --always-on

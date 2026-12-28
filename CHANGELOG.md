@@ -21,6 +21,9 @@ computers, emulators and a virtual radio. The cryptography has had
 - One text to up to ten verified contacts as separate messages in separate chats.
 - [Android release procedure](docs/ANDROID_RELEASE.md), optional external signing and
   a manual workflow for unsigned candidates. Application ID unchanged, version code 5.
+- A Linux carrier waits when its clock is clearly wrong. Optional Bluetooth searches every
+  4 seconds for a powered carrier that moves.
+- Optional opening at login on Mac, off at first.
 - Identities and verified contacts, contact codes scanned with the camera or pasted, safety numbers.
 - Texts in English, Italian, French, Spanish, German and European Portuguese (machine-written translations,
   not yet checked by native speakers); a test report that the user shares by choice.
@@ -35,7 +38,8 @@ computers, emulators and a virtual radio. The cryptography has had
   fewer people carry for others and when many phones go silent.
 
 ### Changed
-- The apps wait for a participation choice. Reports for sharing use major OS versions
+- The apps and the computer program wait for a participation choice. The computer program
+  asks once after updating, because earlier builds saved "on" without asking. Reports for sharing use major OS versions
   and elapsed times and omit device model and maker.
 - A changed contact code needs confirmation even to keep the previous one.
   Outstanding sends to the earlier code can be stopped together. Copies already
@@ -70,7 +74,7 @@ computers, emulators and a virtual radio. The cryptography has had
 - The computer program needs much less memory when several meetings run together.
 - Interoperability runs fail on invalid selections and on nodes that do not stop properly.
 - Simulator: corrected timing, receipts and quotas, and a new [energy trial](simulator/ENERGY_TRIAL.md).
-- Android upgrades its private database at first start. An older build may no
+- Android and Apple apps upgrade their private database at first start. An older build may no
   longer open it afterwards.
 
 ### Removed
