@@ -22,7 +22,7 @@ defaults:
 
 # Free Macs are few, those with Apple silicon most of all, and a job that finds none is cancelled after some minutes:
 # the app is built on both kinds, the tests and the screens use Intel,
-# and the pictures of the screens wait until the app has been built.
+# and the pictures of the screens wait for the tests, not for a Mac with Apple silicon.
 jobs:
   inputs:
     uses: ./.github/workflows/changes.yml
@@ -112,8 +112,7 @@ jobs:
     name: Every screen on ${{ matrix.name }}
     # The first click on a Mac window fails on GitHub's machines and the reason is not known yet: shown, not blocking.
     continue-on-error: ${{ matrix.name == 'mac' }}
-    needs: app
-    if: ${{ !cancelled() && needs.app.result != 'failure' && needs.app.result != 'skipped' }} # also when only one kind of Mac was free
+    needs: core
     runs-on: macos-26-intel
     timeout-minutes: 60
     strategy:
