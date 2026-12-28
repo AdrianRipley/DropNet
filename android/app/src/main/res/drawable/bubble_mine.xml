@@ -2,5 +2,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
     <solid android:color="@color/rain_outgoing" />
-    <corners android:radius="18dp" />
+    <corners android:topLeftRadius="20dp" android:topRightRadius="20dp"
+        android:bottomLeftRadius="20dp" android:bottomRightRadius="6dp" />
 </shape>

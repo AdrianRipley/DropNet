@@ -13,11 +13,13 @@ These notes cover 0.7.0-dev. For v0.5.0-demo see the notices in that tag. Do not
 
 The APK uses the following libraries. Licence texts are in [the app assets](android/app/src/main/assets/).
 
-| Library | Licence | Used for |
+| Component | Licence | Used for |
 | --- | --- | --- |
 | Bouncy Castle `org.bouncycastle:bcprov-jdk18on` 1.87 | Bouncy Castle Licence (MIT style) | HPKE, Ed25519, hashes |
 | ZXing `com.google.zxing:core` 3.5.4 | Apache-2.0 | writing and reading QR codes |
 | Kotlin standard library 2.2.10 with `org.jetbrains:annotations` 13.0 | Apache-2.0 | language runtime |
+| Rethink Sans 1.001, variable font | SIL OFL 1.1 | what is read, titles and buttons |
+| Spline Sans Mono 1.004, variable font | SIL OFL 1.1 | times, states and the safety number |
 
 Build and test dependencies include the Android SDK, Android Gradle plugin 9.1.1,
 Kotlin compiler, JUnit 4.13.2 (EPL-1.0), Hamcrest (BSD-3-Clause) and

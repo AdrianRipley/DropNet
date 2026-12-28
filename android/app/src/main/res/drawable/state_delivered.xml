@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- The tick is a hole: what is behind shows through in either look. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="18dp" android:height="18dp"
+    android:viewportWidth="18" android:viewportHeight="18">
+    <path android:fillColor="@color/rain_state" android:fillType="evenOdd"
+        android:pathData="M9,0a9,9 0,1 1,0 18a9,9 0,1 1,0 -18Z
+            M3.636,8.364L7,11.727L14.364,4.364A0.9,0.9 0,0 1,15.636 5.636L7.636,13.636A0.9,0.9 0,0 1,6.364 13.636L2.364,9.636A0.9,0.9 0,0 1,3.636 8.364Z" />
+</vector>

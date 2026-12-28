@@ -80,7 +80,7 @@
     <string name="begin_3">Write to each other, with DropNet open on both phones. It can take a few minutes.</string>
     <string name="empty_no_chats_title">No messages yet</string>
     <string name="empty_no_chats_text">Write to one of your contacts: the message leaves as soon as another phone with DropNet comes near.</string>
-    <string name="preview_mine">You: %1$s · %2$s</string>
+    <string name="preview_mine">You: %1$s</string>
     <plurals name="unread">
         <item quantity="one">%d unread message</item>
         <item quantity="other">%d unread messages</item>
@@ -357,4 +357,7 @@
     <string name="licence_zxing_detail">QR codes · Apache License 2.0</string>
     <string name="licence_kotlin" translatable="false">Kotlin</string>
     <string name="licence_kotlin_detail">Programming language · Apache License 2.0</string>
+    <string name="licence_rethink" translatable="false">Rethink Sans</string>
+    <string name="licence_spline" translatable="false">Spline Sans Mono</string>
+    <string name="licence_font_detail">Typeface · SIL Open Font License 1.1</string>
 </resources>

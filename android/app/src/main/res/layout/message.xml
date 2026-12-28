@@ -1,18 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- What was written in a bubble; below it, on the ground, the time and what became of it. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
-    android:paddingHorizontal="12dp" android:paddingVertical="3dp">
-    <TextView android:id="@+id/day" android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:layout_gravity="center_horizontal" android:layout_marginTop="12dp" android:layout_marginBottom="8dp"
-        android:gravity="center" android:textAppearance="@style/Words.Soft" android:textSize="13sp" tools:text="Oggi" />
-    <LinearLayout android:id="@+id/bubble" android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:minHeight="48dp" android:orientation="vertical" android:paddingHorizontal="14dp" android:paddingVertical="8dp"
-        tools:background="@drawable/bubble_mine">
-        <TextView android:id="@+id/text" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:textAppearance="@style/Words" tools:text="Ci vediamo al parco?" />
-        <TextView android:id="@+id/state" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_gravity="end" android:layout_marginTop="2dp" android:textAppearance="@style/Words.Soft"
-            android:textSize="13sp" tools:text="14:05 · In attesa" />
+    android:paddingHorizontal="20dp" android:paddingTop="4dp" android:paddingBottom="8dp">
+    <LinearLayout android:id="@+id/day_line" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="8dp" android:layout_marginBottom="12dp" android:gravity="center_vertical"
+        android:orientation="horizontal">
+        <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" android:background="@color/rain_divider" />
+        <TextView android:id="@+id/day" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginHorizontal="14dp" android:gravity="center" android:textAppearance="@style/Words.Time"
+            tools:text="Today" />
+        <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" android:background="@color/rain_divider" />
     </LinearLayout>
+    <LinearLayout android:id="@+id/bubble" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:gravity="center_vertical" android:minHeight="48dp" android:orientation="vertical"
+        android:paddingHorizontal="16dp" android:paddingVertical="10dp" tools:background="@drawable/bubble_mine">
+        <TextView android:id="@+id/text" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:textAppearance="@style/Words" tools:text="See you at the park?" />
+    </LinearLayout>
+    <TextView android:id="@+id/state" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="5dp" android:textAppearance="@style/Words.State" tools:text="14:05 · Waiting" />
 </LinearLayout>

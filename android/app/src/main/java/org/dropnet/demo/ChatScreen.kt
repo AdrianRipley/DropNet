@@ -347,7 +347,7 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
             val mine = message.state != MessageState.RECEIVED
             val day = view.findViewById<TextView>(R.id.day)
             val newDay = position == 0 || !Words.sameDay(messages[position - 1].received, message.received)
-            day.visibility = if (newDay) View.VISIBLE else View.GONE
+            view.findViewById<View>(R.id.day_line).visibility = if (newDay) View.VISIBLE else View.GONE
             if (newDay) day.text = Words.day(ui, message.received)
 
             view.findViewById<LinearLayout>(R.id.bubble).apply {
@@ -367,13 +367,14 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
             }
             val shown = Words.time(message)
             val time = if (Words.sameDay(shown, message.received)) Words.hour(ui, shown) else text(R.string.written_on, Words.dayAndHour(ui, shown))
-            val state = if (mine) text(R.string.time_and_state, time, Words.state(ui, message)) else time
+            val state = Words.state(ui, message)
             view.findViewById<TextView>(R.id.state).apply {
-                text = state
-                setTextColor(ink)
+                text = ui.state(Words.stateSign(message.state), state, time)
+                gravity = if (mine) Gravity.END else Gravity.START
             }
             view.contentDescription = listOfNotNull(if (newDay) day.text else null,
-                if (mine) text(R.string.from_you) else text(R.string.from_them, name), content, state).joinToString("\n")
+                if (mine) text(R.string.from_you) else text(R.string.from_them, name), content,
+                if (mine) text(R.string.time_and_state, time, state) else time).joinToString("\n")
             return view
         }
     }

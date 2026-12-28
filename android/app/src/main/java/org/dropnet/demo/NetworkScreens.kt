@@ -4,7 +4,6 @@ package org.dropnet.demo
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -245,7 +244,7 @@ class ReportScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
             share = button(R.string.report_share, icon = R.drawable.ic_share, above = 16) { ui.shareText(report.text.toString()) }
             copy = button(R.string.copy, R.style.Action_Quiet, R.drawable.ic_copy) { ui.copy(report.text.toString()) }
             report = words(R.string.report_loading, R.style.Words_Soft, 20).apply {
-                typeface = Typeface.MONOSPACE
+                typeface = resources.getFont(R.font.figures)
                 setTextIsSelectable(true)
                 setBackgroundResource(R.drawable.panel)
                 highlightColor = ui.getColor(R.color.rain_canvas)
@@ -336,6 +335,8 @@ class AboutScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
             row(R.drawable.ic_report, R.string.licence_bouncy, R.string.licence_bouncy_detail) { open("BouncyCastle-LICENSE.txt", R.string.licence_bouncy) }
             row(R.drawable.ic_report, R.string.licence_zxing, R.string.licence_zxing_detail) { open("Apache-2.0.txt", R.string.licence_zxing) }
             row(R.drawable.ic_report, R.string.licence_kotlin, R.string.licence_kotlin_detail) { open("Apache-2.0.txt", R.string.licence_kotlin) }
+            row(R.drawable.ic_report, R.string.licence_rethink, R.string.licence_font_detail) { open("OFL-RethinkSans.txt", R.string.licence_rethink) }
+            row(R.drawable.ic_report, R.string.licence_spline, R.string.licence_font_detail) { open("OFL-SplineSansMono.txt", R.string.licence_spline) }
         }
         return stacked(Bar(ui, ui.getText(R.string.about_title), true), page)
     }

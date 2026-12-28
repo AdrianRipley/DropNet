@@ -20,6 +20,7 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
+import android.widget.TextView
 import android.widget.Toast
 import android.window.BackEvent
 import android.window.OnBackAnimationCallback
@@ -226,7 +227,11 @@ abstract class ScreenActivity : Activity() {
     /** One dialog at a time; it closes with the activity. */
     fun ask(fill: AlertDialog.Builder.() -> Unit): AlertDialog {
         dialog?.dismiss()
-        return Question(this).apply(fill).show().also { dialog = it }
+        return Question(this).apply(fill).show().also {
+            dialog = it
+            // The dialog of the system gives its message the typeface of the system.
+            it.findViewById<TextView>(android.R.id.message)?.typeface = resources.getFont(R.font.body)
+        }
     }
 
     /** The newest is what matters: it does not wait for the ones before. */

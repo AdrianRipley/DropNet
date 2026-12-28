@@ -206,15 +206,13 @@ class ChatsTab(ui: ScreenActivity, args: Bundle, private val select: (Int) -> Un
         adapter.show(data.chats.map { chat ->
             val time = Words.short(ui, Words.time(chat.last))
             if (chat.contact.state == ContactState.KEY_CHANGED) PersonRow(ui, chat.contact, time, chat.unread)
-            else PersonRow(chat.contact, preview(chat), 0, time, chat.unread)
+            else if (chat.last.state == MessageState.RECEIVED) PersonRow(chat.contact, preview(chat), "", 0, time, chat.unread)
+            else PersonRow(chat.contact, text(R.string.preview_mine, preview(chat)), Words.state(ui, chat.last),
+                Words.stateSign(chat.last.state), time, chat.unread)
         })
     }
 
-    private fun preview(chat: Chat): String {
-        val last = chat.last
-        val content = Words.content(ui, last).replace('\n', ' ')
-        return if (last.state == MessageState.RECEIVED) content else text(R.string.preview_mine, content, Words.state(ui, last))
-    }
+    private fun preview(chat: Chat) = Words.content(ui, chat.last).replace('\n', ' ')
 }
 
 /** Everybody the user knows here, and the way to add somebody. */
@@ -296,9 +294,10 @@ class PickScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
     }
 }
 
-class PersonRow(val contact: Contact, val detail: String, val sign: Int, val time: String, val unread: Int) {
+/** [detail] is the last message, [state] what became of it or how sure the contact is, with its [sign]. */
+class PersonRow(val contact: Contact, val detail: String, val state: String, val sign: Int, val time: String, val unread: Int) {
     constructor(ui: ScreenActivity, contact: Contact, time: String = "", unread: Int = 0) :
-        this(contact, ui.getString(Words.contactState(contact.state)), Words.contactSign(contact.state), time, unread)
+        this(contact, "", ui.getString(Words.contactState(contact.state)), Words.contactSign(contact.state), time, unread)
 
     companion object {
         fun of(ui: ScreenActivity, contacts: List<Contact>) = contacts.map { PersonRow(ui, it) }
@@ -326,11 +325,12 @@ class PeopleAdapter(private val ui: ScreenActivity) : BaseAdapter() {
         words(R.id.avatar, Words.initial(row.contact.name))
         words(R.id.name, row.contact.name)
         words(R.id.time, row.time)
-        words(R.id.detail, row.detail).apply {
+        words(R.id.detail, row.detail)
+        words(R.id.state, row.state).apply {
             val changed = row.contact.state == ContactState.KEY_CHANGED
-            setTextColor(ui.getColorStateList(if (changed) R.color.alert_text else R.color.row_detail))
-            setCompoundDrawablesRelativeWithIntrinsicBounds(row.sign, 0, 0, 0)
-            compoundDrawableTintList = if (changed) textColors else ui.getColorStateList(R.color.state_sign)
+            setTextColor(ui.getColorStateList(if (changed) R.color.alert_text else R.color.state_sign))
+            if (row.sign != 0) text = ui.state(row.sign, row.state)
+            contentDescription = row.state
         }
         words(R.id.unread, if (row.unread == 0) "" else ui.getString(R.string.number, row.unread)).contentDescription =
             ui.resources.getQuantityString(R.plurals.unread, row.unread, row.unread)
