@@ -11,14 +11,14 @@ import signal
 import sys
 import time
 from collections import deque
-from contextlib import suppress
+from contextlib import ExitStack, suppress
 from dataclasses import dataclass
-from pathlib import Path
 
 from .api import Change, LinkKind
+from .keys import locked, sync_folder
 from .links.bluetooth import BluetoothLink
 from .links.network import NetworkLink
-from .node import ALWAYS_ON, PHONE, FolderInUse, Node
+from .node import ALWAYS_ON, PHONE, FolderInUse, Node, _erase_files
 from .web import LinkStatus, serve
 
 VERSION = '0.7.0.dev0'
@@ -50,8 +50,12 @@ class Options:
 def read_private(folder, name):
     """A small JSON object written by write_private, or {}."""
     try:
-        value = json.loads((folder / name).read_text('utf-8'))
-    except (OSError, ValueError):
+        with (folder / name).open('rb') as source:
+            raw = source.read(65537)
+        if len(raw) > 65536:
+            return {}
+        value = json.loads(raw.decode('utf-8'))
+    except (OSError, ValueError, RecursionError):
         return {}
     return value if isinstance(value, dict) else {}
 
@@ -59,24 +63,24 @@ def read_private(folder, name):
 def write_private(folder, name, value):
     temporary = folder / (name + '.tmp')
     temporary.unlink(missing_ok=True)
-    with os.fdopen(os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'w', encoding='utf-8') as out:
-        json.dump(value, out)
-    os.replace(temporary, folder / name)
+    fd = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as out:
+            json.dump(value, out)
+        os.replace(temporary, folder / name)
+    finally:
+        with suppress(OSError):
+            temporary.unlink(missing_ok=True)
 
 
 def erase(folder):
     """Everything of a folder that no program is using; FolderInUse otherwise."""
-    Node.erase(folder)
-    for name in (SETTINGS, PAGE):
-        (folder / name).unlink(missing_ok=True)
-
-
-def _device():
-    for path in ('/sys/firmware/devicetree/base/model', '/sys/class/dmi/id/product_name'):
-        with suppress(OSError, UnicodeDecodeError):
-            if model := Path(path).read_text('utf-8').strip('\0 \n'):
-                return ''.join(c if c.isprintable() else '?' for c in model[:80])
-    return 'unknown'
+    with locked(folder):
+        _erase_files(folder)
+        for name in (SETTINGS, PAGE):
+            (folder / name).unlink(missing_ok=True)
+            (folder / (name + '.tmp')).unlink(missing_ok=True)
+        sync_folder(folder)
 
 
 class Program:
@@ -86,13 +90,24 @@ class Program:
 
     def __init__(self, folder, options=Options()):
         self.folder, self.options = folder, options
-        self.node = self._open()
-        settings = read_private(folder, SETTINGS)
+        # The program owns the folder even while erase replaces the node.
+        with ExitStack() as ownership:
+            ownership.enter_context(locked(folder))
+            self.node = self._open()
+            self._ownership = ownership.pop_all()
+        try:
+            self._setup()
+        except BaseException:
+            self.close()
+            raise
+
+    def _setup(self):
+        settings = read_private(self.folder, SETTINGS)
         self.running = settings.get('running') is not False
         self.notices = [(name, licence) for module, name, licence in LIBRARIES if importlib.util.find_spec(module)]
         self.page = None
         with suppress(OSError):  # of a program that was killed
-            (folder / PAGE).unlink(missing_ok=True)
+            (self.folder / PAGE).unlink(missing_ok=True)
         self._changing = asyncio.Lock()
         self._stop = asyncio.Event()
         self._due = asyncio.Event()
@@ -103,7 +118,8 @@ class Program:
         self._save()
 
     def _open(self):
-        return Node(self.folder, carrier=self.options.carrier, limits=ALWAYS_ON if self.options.always_on else PHONE)
+        return Node(self.folder, carrier=self.options.carrier, limits=ALWAYS_ON if self.options.always_on else PHONE,
+                    _locked=True)
 
     def _begin(self):
         """What belongs to the present node."""
@@ -119,7 +135,10 @@ class Program:
                                                         peers=options.peers, loopback=options.loopback)
 
     def close(self):
-        self.node.close()
+        try:
+            self.node.close()
+        finally:
+            self._ownership.close()
 
     def _changed(self, change):
         self._due.set()
@@ -187,7 +206,7 @@ class Program:
     def report(self):
         options = self.options
         kind = ('carrier' if options.carrier else 'user') + (' always-on' if options.always_on else '')
-        lines = [f'DropNet {VERSION} test report', f'device: {_device()}',
+        lines = [f'DropNet {VERSION} test report',
                  f'system: {platform.system()} {platform.release()} {platform.machine()} '
                  f'python {platform.python_version()}',
                  f'node: {kind} {"on" if self.running else "off"}',
@@ -204,7 +223,7 @@ class Program:
             self.node.on_change = None
             self.node.close()
             try:
-                Node.erase(self.folder)
+                _erase_files(self.folder)
             finally:
                 try:
                     self.node = self._open()
@@ -241,7 +260,18 @@ class Program:
     async def run(self, ready=lambda program: None):
         """Until quit(); True if it ended well. Calls `ready` once, when the page is there."""
         loop = asyncio.get_running_loop()
+        previous = loop.get_exception_handler()
         loop.set_exception_handler(_unexpected)
+        try:
+            return await self._run(ready)
+        finally:
+            loop.set_exception_handler(previous)
+            try:
+                (self.folder / PAGE).unlink(missing_ok=True)
+            finally:
+                self.close()
+
+    async def _run(self, ready):
         tasks = [asyncio.create_task(self._upkeep())]
         try:
             if self.options.page:
@@ -268,10 +298,6 @@ class Program:
                 await self.page.close()
             self._unsaved.discard(PAGE)
             self._save()
-            try:
-                (self.folder / PAGE).unlink(missing_ok=True)
-            finally:
-                self.close()
         return not self._failed
 
 

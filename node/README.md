@@ -70,6 +70,11 @@ Everything can be done from the page. From a terminal, also while the program ru
 | `dropnet export FILE`, `import FILE` | carries messages with a USB stick; a large file may have to be imported more than once, and the command says so |
 | `dropnet erase` | deletes identity, contacts and messages |
 
+Each import inspects at most 100,000 items, including duplicates and skipped sizes. If the file
+continues, the page and command report that it is too large. The command returns 1. Items already
+stored are kept. Importing the same file starts at the beginning, so use a smaller file to reach
+items beyond that limit.
+
 Useful options of `run`: `--no-bluetooth`, `--no-network`, `--folder` for another data folder, `--peer
 IP:PORT` when the local network does not let devices find each other (the other computer uses `--port`).
 On the first start Windows and macOS may ask whether DropNet can use the network: it needs private ones only.

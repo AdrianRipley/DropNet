@@ -140,6 +140,46 @@ def random_bytes(text):
 
 
 class Access(Case):
+    async def test_revocation_while_reading_a_command_prevents_it(self):
+        await self.login()
+        original = self.page._body
+
+        async def revoke(*args):
+            body = await original(*args)
+            self.page.lock()
+            return body
+
+        with mock.patch.object(self.page, '_body', revoke):
+            self.assertEqual(403, (await self.post('quit', {})).status)
+        self.untouched()
+
+    async def test_erase_invalidates_other_sessions_and_unused_tickets(self):
+        await self.login(browser=True)
+        previous = self.cookie
+        ticket = self.page.ticket(60).partition('#')[2]
+        await self.login()
+        self.assertEqual(200, (await self.post('erase', {'confirm': True})).status)
+        self.assertEqual(403, await self.status(previous))
+        self.assertEqual(403, (await self.enter(ticket=ticket)).status)
+
+    async def test_revoke_between_import_steps_stops_later_batches(self):
+        def partial(source):
+            self.page.lock()
+            yield Imported(1, 0, 0, False)
+            self.node.imported.append('second batch')
+        self.node.import_steps = partial
+        self.assertEqual(403, (await self.post('import', b'DropNet4', BYTES)).status)
+        self.assertFalse(self.node.imported)
+        self.assertFalse(self.page._busy)
+
+    async def test_erase_waits_for_the_open_file_to_close(self):
+        with self.page._file():
+            try:
+                self.assertEqual(429, (await self.post('erase', {'confirm': True})).status)
+                self.untouched()
+            finally:
+                self.page._busy = False
+
     async def test_the_secret_is_fresh_and_in_no_address(self):
         self.assertEqual(32, random_bytes(self.secret))
         other = await serve(FakeHost())
@@ -603,6 +643,29 @@ class Logs(Case):
 
 
 class Commands(Case):
+    async def test_ambiguous_or_non_json_values_are_refused(self):
+        for body in (b'{"on":true,"on":false}', b'{"on":false,"extra":NaN}'):
+            self.assertEqual(400, (await self.post('running', body)).status)
+        self.untouched()
+
+    async def test_send_checks_the_key_seen_while_composing(self):
+        person = self.node.contacts()[0]
+        body = {'contact': person.id, 'text': 'test', 'days': 3, 'key': sample_identity(20).code()}
+        self.assertEqual('not_verified', (await self.post('send', body)).json()['result'])
+        self.untouched()
+        body['key'] = person.key.code()
+        self.assertEqual('saved', (await self.post('send', body)).json()['result'])
+
+    async def test_read_respects_the_server_cap(self):
+        person = self.node.contacts()[0]
+        for _ in range(3):
+            self.node.receive(person.id, 'text')
+        last = self.node.messages(person.id, 1)[0].id
+        with mock.patch.object(server.views, 'MAX_MESSAGES', 2):
+            body = {'contact': person.id, 'shown': 3, 'last': last}
+            self.assertFalse((await self.post('read', body)).json()['ok'])
+        self.assertFalse(self.node.read)
+
     async def test_state(self):
         state = await self.state()
         self.assertEqual(self.node.me.code(), state['identity']['code'])
@@ -756,6 +819,12 @@ class Commands(Case):
         self.assertTrue(self.host.stop.is_set())
 
     @unittest.skipUnless(SEGNO, 'segno is not installed')
+    async def test_refresh_does_not_render_a_qr_code(self):
+        with mock.patch('segno.make') as make:
+            self.assertTrue((await self.state())['qr'])
+            make.assert_not_called()
+
+    @unittest.skipUnless(SEGNO, 'segno is not installed')
     async def test_qr_code(self):
         reply = await self.get('code.svg')
         self.assertEqual((200, 'image/svg+xml'), (reply.status, reply.headers['Content-Type']))
@@ -847,6 +916,11 @@ class LargeFiles(Case):
 class Carrier(Case):
     identity = False
 
+    async def test_a_carrier_does_not_run_personal_commands(self):
+        self.assertEqual(400, (await self.post('receipts', {'on': False})).status)
+        self.assertEqual(400, (await self.post('add', {'name': 'test', 'code': sample_identity(5).code()})).status)
+        self.assertFalse(self.node.contacts())
+
     async def test_a_node_without_identity_has_no_contacts_to_show(self):
         state = await self.state()
         self.assertEqual((None, [], [], False),
@@ -867,6 +941,12 @@ class Events(Case):
             await asyncio.sleep(0.5)
         self.assertNotIn(b'ping', await asyncio.wait_for(reader.read(), 2))
         self.assertEqual({}, self.page._streams)
+
+    async def test_events_do_not_extend_an_idle_session(self):
+        reader, _ = await self.stream()
+        self.now += server.SESSION_SECONDS + 1
+        self.page.changed()
+        self.assertEqual(b'', await asyncio.wait_for(reader.readline(), 2))
 
     async def event(self, reader):
         return await asyncio.wait_for(reader.readuntil(b'\n\n'), 5)

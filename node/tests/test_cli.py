@@ -251,6 +251,12 @@ class CommandsTest(Case):
             self.assertEqual(unread(), 20)
             self.assertEqual(len(shown()), 20)
             self.assertEqual(unread(), 0)
+            receive([8], 1)  # an older envelope opened after the others were read
+            with mock.patch.object(cli.views, 'MAX_MESSAGES', 15):
+                self.assertNotIn(8, shown('--count', '3'))
+                self.assertEqual(unread(), 1)
+            self.assertIn(8, shown('--count', '3'))
+            self.assertEqual(unread(), 0)
         await self.off_and_on(check)
 
         receive([61], 1)
@@ -500,8 +506,48 @@ class CommandsTest(Case):
             with mock.patch.object(cli.views, 'MAX_IMPORT_BYTES', 1000):
                 self.assertIn('too large', await asyncio.to_thread(self.no, 1, 'import', file))
 
+    async def test_file_sent_in_chunks_even_to_the_running_program(self):
+        class Guarded(io.BytesIO):
+            def read(self, n=-1):
+                if not 0 < n <= 65536:
+                    raise AssertionError(n)
+                return super().read(n)
+        async with self.on():
+            client = await asyncio.to_thread(cli.reach_running, self.mine)
+            data = FILE_MAGIC + b'\x00\x01x' * 50_000
+            result = await asyncio.to_thread(client.import_, Guarded(data))
+            self.assertEqual(dict(stored=0, known=0, refused=0, damaged=False), result)
+            pipe = Guarded(data)
+            pipe.seekable = lambda: False
+            self.assertEqual(result, await asyncio.to_thread(client.import_, pipe))
+
+    async def test_file_inspection_cap_is_reported_with_program_on_or_off(self):
+        file = self.root / 'many.dropnet'
+        file.write_bytes(FILE_MAGIC + b'\x00\x01x' * 100_001)
+        await self.off_and_on(lambda: self.assertIn('too large', self.no(1, 'import', file)))
+
+    def test_broken_page_details_are_not_used_to_connect(self):
+        for page in ({'port': 1}, {'port': -1, 'secret': 'x'}, {'port': '1', 'secret': 'x'}):
+            app.write_private(self.mine, app.PAGE, page)
+            with mock.patch.object(cli, 'On', side_effect=AssertionError), self.assertRaises(cli.Stop):
+                cli.reach_running(self.mine)
+
 
 class SmallThingsTest(Case):
+    def test_library_warnings_do_not_reach_an_existing_log_handler(self):
+        capture = io.StringIO()
+        logger = logging.getLogger('bleak')
+        previous = logger.propagate, logger.handlers
+
+        def noisy(args):
+            logging.getLogger('bleak.backends').warning('private device path')
+
+        with mock.patch.object(logging.root, 'handlers', [logging.StreamHandler(capture)]), \
+                mock.patch.object(cli, 'status', noisy):
+            self.ok('status')
+            self.assertEqual('', capture.getvalue())
+        self.assertEqual(previous, (logger.propagate, logger.handlers))
+
     def test_carrier(self):
         folder = self.root / 'carrier'
         self.make(folder, carrier=True)

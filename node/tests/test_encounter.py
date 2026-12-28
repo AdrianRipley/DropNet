@@ -37,6 +37,13 @@ def meet(a, b, seed=0, limits=Limits(), hours=(HOUR, HOUR)):
 
 
 class EncounterTest(unittest.TestCase):
+    def test_transfer_releases_comparison_storage(self):
+        i, r, _ = meet(carrying(20), carrying(30, 1))
+        for engine in (i, r):
+            self.assertTrue(engine.complete)
+            for name in ('_inventory', '_entries', '_listed', '_to_list'):
+                self.assertFalse(getattr(engine, name, None), name)
+
     def test_empty_and_equal_nodes_only_greet(self):
         shared = items(random.Random(1), 40)
         for content in ([], shared):
@@ -215,7 +222,8 @@ class EncounterTest(unittest.TestCase):
     def comparing(self, count):
         """A lister that has sent its tokens and a checker that has received all but the last frame."""
         lister, checker = carrying(count, 11), carrying(count * 2 + 2, 12)
-        i, r = Encounter(lister, True, HOUR), Encounter(checker, False, HOUR)
+        i = Encounter(lister, True, HOUR, nonce=bytes(8))
+        r = Encounter(checker, False, HOUR, nonce=b'1' * 8)
         i.start(0)
         r.start(0)
         while True:
@@ -240,6 +248,9 @@ class EncounterTest(unittest.TestCase):
         lister.receive(Missing(1, bytes(38)).encode(), 0)
         self.assertIsNone(lister.closed)
         lister, _ = self.comparing(1022 * 8)
+        lister.receive(Missing(0, bytes(1022)).encode(), 0)
+        self.assertTrue(lister.closed.startswith('error'), 'continuation cannot fit')
+        lister, _ = self.comparing(1022 * 8 + 1)
         lister.receive(Missing(0, bytes(1022)).encode(), 0)
         self.assertIsNone(lister.closed)
         lister.receive(Missing(1, b'').encode(), 0)

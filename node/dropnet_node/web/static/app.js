@@ -185,6 +185,10 @@ async function refresh() {
     do {
       again = false;
       const next = await api('state');
+      if (screen === 'gate' || screen === 'stopped') return;
+      for (const id of drafts.keys()) {
+        if (!data || contact(id)?.code !== contact(id, next)?.code) drafts.delete(id);
+      }
       announce(data, next);
       data = next;
       offline = false;
@@ -272,6 +276,11 @@ function notice(name, title, ...lines) {
 // `used`: the address did not work, so somebody else may have used it first.
 function gate(used) {
   data = null;
+  drafts.clear();
+  flash = null;
+  clearTimeout(retry);
+  document.querySelectorAll('dialog, .toast').forEach(node => node.remove());
+  live.textContent = '';
   if (used) notice('gate', 'gate.title', 'gate.used', 'gate.usedWho');
   else notice('gate', 'gate.title', 'gate.text', 'gate.how');
 }
@@ -428,7 +437,10 @@ function conversation(id) {
     h('a', { class: 'button quiet back', href: '#/chats', 'aria-label': t('app.back') }, '←'),
     h('div', { class: 'who' }, name, status),
     h('a', { class: 'button quiet', href: `#/contact/${id}` }, t('chat.details')));
-  const older = h('button', { class: 'quiet', hidden: true, onclick: () => { limit += PAGE; load(); } }, t('chat.older'));
+  const older = h('button', { class: 'quiet', hidden: true, onclick: () => {
+    limit = Math.min(limit + PAGE, data.maxMessages);
+    load();
+  } }, t('chat.older'));
   const none = h('p', { class: 'muted', hidden: true }, t('chat.none'));
   const unreadOlder = h('p', { class: 'note', hidden: true }, t('chat.unreadOlder'));
   const list = h('ol', { class: 'messages', 'aria-label': t('chat.messages') });
@@ -453,7 +465,7 @@ function conversation(id) {
       const sent = input.value;
       if (sendButton.disabled) return;
       sendButton.disabled = true;
-      const answer = await act('send', { contact: id, text: sent, days: Number(days.value) });
+      const answer = await act('send', { contact: id, key: shownCode, text: sent, days: Number(days.value) });
       sendButton.disabled = false;
       if (answer) {
         say(t(`send.${answer.result}`), answer.result !== 'saved');
@@ -505,7 +517,7 @@ function conversation(id) {
   function draw() {
     const atEnd = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 40;
     sync(list, shown, message => message.id, message => [message, actionsFor === message.id], item);
-    older.hidden = shown.length < limit;
+    older.hidden = shown.length < limit || limit >= data.maxMessages;
     none.hidden = shown.length > 0;
     if (first || atEnd) scroll.scrollTop = scroll.scrollHeight;
   }
@@ -516,7 +528,9 @@ function conversation(id) {
     try {
       do {
         stale = false;
-        shown = (await api(`chat/${id}/${limit}`)).messages;
+        const answer = await api(`chat/${id}/${limit}`);
+        if (!data || !contact(id) || !list.isConnected) return;
+        shown = answer.messages;
         draw();
         first = false;
       } while (stale);
@@ -528,11 +542,11 @@ function conversation(id) {
     markRead();
   }
 
-  // Unread messages are the last ones that arrived: they were all shown if as many received ones are
-  // in the list, or if the list is the whole conversation. The program checks the same again.
+  // An older message can open later. The program checks the unread flags again.
   async function markRead() {
+    if (!data || !contact(id) || !list.isConnected) return;
     const unread = chatOf(id)?.unread || 0;
-    const further = unread > shown.filter(message => !message.mine).length && shown.length >= limit;
+    const further = unread > shown.filter(message => message.unread).length && shown.length >= limit;
     unreadOlder.hidden = !further;
     if (!unread || further || !shown.length || document.visibilityState !== 'visible' || location.hash !== `#/chat/${id}`) return;
     const asked = { contact: id, shown: limit, last: shown[shown.length - 1].id };
@@ -542,11 +556,20 @@ function conversation(id) {
   }
 
   let mode = null;
+  let shownCode = null;
   function update() {
     const c = contact(id);
+    if (shownCode && shownCode !== c?.code) {
+      drafts.delete(id);
+      input.value = '';
+    }
+    shownCode = c?.code;
     if (!c) {
       text(name, t('chat.gone'));
       status.hidden = true;
+      shown = [];
+      list.replaceChildren();
+      older.hidden = unreadOlder.hidden = true;
       composer.replaceChildren();
       return;
     }
@@ -776,7 +799,8 @@ function networkView() {
       text(result, t('net.importing'));
       const answer = await act('import', chosen);
       file.value = '';
-      text(result, answer ? [t('net.imported', answer), answer.refused ? t('net.partial', answer) : '',
+      text(result, answer ? [t('net.imported', answer),
+        answer.limited ? t('net.tooBig') : answer.refused ? t('net.partial', answer) : '',
         answer.damaged ? t('net.damaged') : ''].filter(Boolean).join(' ') : '');
     },
   });

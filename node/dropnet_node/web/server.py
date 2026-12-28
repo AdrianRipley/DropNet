@@ -77,6 +77,17 @@ def _same(given, expected):
     return hmac.compare_digest(given.encode('utf-8', 'replace'), expected.encode())
 
 
+def _object(pairs):
+    value = dict(pairs)
+    if len(value) != len(pairs):
+        raise ValueError('duplicate field')
+    return value
+
+
+def _invalid_constant(value):
+    raise ValueError('invalid JSON number')
+
+
 def parse_head(head):
     """(method, target, headers) of the bytes up to the empty line, or Refused(400)."""
     lines = head.decode('latin-1').split('\r\n')[:-2]
@@ -125,6 +136,7 @@ class Page:
         self._redirects = {}
         self._clock = time.monotonic
         self._busy = False
+        self._erasing = False
 
     async def start(self, port):
         self._server = await asyncio.start_server(self._accept, ADDRESS, port, limit=MAX_HEAD_BYTES)
@@ -215,6 +227,11 @@ class Page:
         for session in [s for s in self._sessions if now - s.used > SESSION_SECONDS]:
             self._end(session)
         return now
+
+    def _check(self, session):
+        self._live()
+        if session not in self._sessions:
+            raise Refused(403)
 
     def _begin(self, terminal):
         now = self._live()
@@ -369,7 +386,7 @@ class Page:
     async def _body(self, headers, reader, limit, seconds):
         data = await asyncio.wait_for(reader.readexactly(self._length(headers, limit)), seconds)
         try:
-            value = json.loads(data.decode('utf-8'))
+            value = json.loads(data.decode('utf-8'), object_pairs_hook=_object, parse_constant=_invalid_constant)
         except (ValueError, RecursionError):
             raise Refused(400) from None
         if not isinstance(value, dict):
@@ -402,14 +419,18 @@ class Page:
         elif name == 'code.svg' and self.host.node.me and (svg := views.qr_svg(self.host.node.me.code())):
             await self._answer(writer, 200, svg, 'image/svg+xml')
         elif name == 'export.dropnet':
-            await self._export(writer)
+            session.streams[writer] = asyncio.Event()
+            try:
+                await self._export(writer)
+            finally:
+                session.streams.pop(writer, None)
         else:
             raise Refused(404)
 
     def _file(self):
         """A file without a name that only this program can read, in the folder of the data: files of
         messages never pass through the memory of the program as a whole, nor through a shared folder."""
-        if self._busy:
+        if self._busy or self._erasing:
             raise Refused(429)
         self._busy = True
         try:
@@ -431,46 +452,63 @@ class Page:
                 self._begin_answer(writer, 200, 'application/octet-stream', size,
                                    [('Content-Disposition', 'attachment; filename="messages.dropnet"')])
                 while chunk := file.read(CHUNK_BYTES):
+                    self._live()
+                    if writer.is_closing():
+                        return
                     writer.write(chunk)
                     await asyncio.wait_for(writer.drain(), WRITE_SECONDS)
             finally:
                 self._busy = False
 
-    async def _import(self, headers, reader, writer):
+    async def _import(self, session, headers, reader, writer):
         """Takes the file a piece at a time, then lets the node read it a step at a time: links and
         pages are served in between, however large the file is."""
-        left = self._length(headers, views.MAX_IMPORT_BYTES)
+        size = left = self._length(headers, views.MAX_IMPORT_BYTES)
         result = Imported(0, 0, 0, False)
         with self._file() as file:
             try:
                 async with asyncio.timeout(FILE_SECONDS):
                     while left:
                         data = await reader.read(min(left, CHUNK_BYTES))
+                        self._check(session)
                         if not data:
                             raise ConnectionError
                         file.write(data)
                         left -= len(data)
                 file.seek(0)
+                self._check(session)
                 self._watch()
                 try:
                     for result in self.host.node.import_steps(file):
                         await asyncio.sleep(0)
+                        self._check(session)
+                    limited = not result.damaged and file.tell() < size
+                except Refused:
+                    raise
                 except Exception as exc:
                     log.error('command failed: %s', type(exc).__name__)
                     raise Refused(500) from None
             finally:
                 self._busy = False
         self._watch()
-        await self._json(writer, dataclasses.asdict(result))
+        answer = dataclasses.asdict(result)
+        if limited:
+            answer['limited'] = True
+        await self._json(writer, answer)
         self.changed()
 
     async def _post(self, name, session, headers, reader, writer):
         if name not in views.NAMES:
             raise Refused(404)
         if name == 'import':
-            await self._import(headers, reader, writer)
+            await self._import(session, headers, reader, writer)
             return
+        node = self.host.node
         body = await self._body(headers, reader, MAX_BODY_BYTES, BODY_SECONDS)
+        # A lock or erase can run while the bytes are arriving.
+        self._check(session)
+        if self._erasing or node is not self.host.node or (name == 'erase' and self._busy):
+            raise Refused(429)
         self._watch()
         if name == 'quit':
             await self._json(writer, {'ok': True})
@@ -491,6 +529,8 @@ class Page:
             else:
                 await self._json(writer, {'url': self.ticket(seconds)})
             return
+        if name == 'erase':
+            self._erasing = True
         try:
             answer = await views.command(self.host, name, body)
         except views.Invalid:
@@ -498,6 +538,11 @@ class Page:
         except Exception as exc:
             log.error('command failed: %s', type(exc).__name__)
             raise Refused(500) from None
+        finally:
+            if name == 'erase':
+                self._erasing = False
+                if node is not self.host.node:
+                    self.lock(session)
         self._watch()
         await self._json(writer, answer)
         self.changed()
@@ -527,6 +572,9 @@ class Page:
                 if gone.done() or writer.is_closing():
                     break
                 await asyncio.sleep(EVENT_PAUSE_SECONDS)  # many changes at once become one event
+                self._live()
+                if writer.is_closing():
+                    break
                 event.clear()
                 for kind in sorted(kinds):
                     writer.write(f'event: change\ndata: {kind}\n\n'.encode('ascii'))

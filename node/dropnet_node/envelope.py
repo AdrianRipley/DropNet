@@ -116,7 +116,7 @@ class PublicIdentity:
     def parse(cls, code):
         code = code.strip(' \t\r\n')
         payload = code[len(CODE_PREFIX):]
-        if not code.startswith(CODE_PREFIX) or len(payload) != 86:
+        if not code.startswith(CODE_PREFIX) or len(payload) != 86 or '+' in payload or '/' in payload:
             raise ValueError('not a DropNet contact code')
         try:
             raw = base64.b64decode(payload + '==', altchars=b'-_', validate=True)

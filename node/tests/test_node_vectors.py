@@ -53,6 +53,14 @@ class NodeVectors(unittest.TestCase):
             key = e.PublicIdentity(H(raw), base.x) if kind == 'ed25519' else e.PublicIdentity(base.ed, H(raw))
             self.assertEqual(AddResult.INVALID_CODE, node.add_contact('test', key.code(), True)[0], reason)
 
+    def test_non_urlsafe_codes_are_rejected_without_decoder_warnings(self):
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', DeprecationWarning)
+            for char in '+/':
+                with self.assertRaises(ValueError):
+                    e.PublicIdentity.parse(e.CODE_PREFIX + char + 'A' * 85)
+
     def test_streams(self):
         for i, (name, values) in enumerate(load('files.txt')):
             v = dict(values)

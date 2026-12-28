@@ -45,7 +45,7 @@ def offers(ids, count, rng):
 
 def eviction(largest, mine, now):
     """Minimum occupancy and latest eligible arrival, or no age restriction for a larger group."""
-    if mine is None or largest > mine + 1:
+    if largest > mine + 1:
         return largest, None
     return mine, now - 2 * HOUR
 

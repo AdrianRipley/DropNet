@@ -73,6 +73,10 @@ class Markup(unittest.TestCase):
             self.assertNotIn('{refused}', STRINGS[lang]['net.imported'])
 
     def test_read_is_asked_only_for_what_is_shown(self):
+        self.assertIn('limit >= data.maxMessages', SCRIPT)
+        self.assertIn("act('send', { contact: id, key:", SCRIPT)
+        self.assertIn('drafts.clear()', SCRIPT.split('function gate(used)')[1].split('function intro()')[0])
+        self.assertIn('answer.limited', SCRIPT)
         self.assertEqual(1, SCRIPT.count("act('read'"))
         self.assertIn('const asked = { contact: id, shown: limit, last: shown[shown.length - 1].id };', SCRIPT)
         self.assertIn('if (!unread || further ||', SCRIPT)

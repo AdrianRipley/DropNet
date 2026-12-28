@@ -70,6 +70,15 @@ sys.exit(1)"""
             self.node()
         self.assertFalse(self.keys.exists())
 
+    def test_new_receipt_index_replaces_the_old_one(self):
+        n = self.node()
+        n._db.executescript('DROP INDEX IF EXISTS receipt_choice; CREATE INDEX IF NOT EXISTS preference ON receipt(had);')
+        n.close()
+        n = self.node()
+        indexes = {row['name'] for row in n._db.execute('PRAGMA index_list(receipt)')}
+        self.assertIn('receipt_choice', indexes)
+        self.assertNotIn('preference', indexes)
+
     def test_damaged_or_newer_database(self):
         self.node().close()
         db = sqlite3.connect(self.db)

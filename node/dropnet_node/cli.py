@@ -17,6 +17,7 @@ import signal
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unicodedata
@@ -207,7 +208,10 @@ class Off:
         for _ in range(1000):  # opens what is for this user, a batch at a time
             if node.maintain() > time.time() * 1000 + 100:
                 break
-        return dataclasses.asdict(result)
+        answer = dataclasses.asdict(result)
+        if not result.damaged and source.seekable() and source.tell() < source.seek(0, os.SEEK_END):
+            answer['limited'] = True
+        return answer
 
 
 class On:
@@ -215,8 +219,9 @@ class On:
 
     on = True
 
-    def __init__(self, port, secret):
+    def __init__(self, port, secret, folder=None):
         self._own = f'127.0.0.1:{port}'
+        self._folder = folder
         self._secret = secret
         self._login()
 
@@ -230,14 +235,17 @@ class On:
     def _ask(self, method, name, body=None):
         return b''.join(self._answer(method, name, None if body is None else json.dumps(body)))
 
-    def _answer(self, method, name, body=None, kind='application/json', timeout=120):
+    def _answer(self, method, name, body=None, kind='application/json', timeout=120, length=None):
         """The answer in pieces, to the last one or not at all."""
         until = time.monotonic() + 3
-        renew = name != 'login'
+        # A session can also end during a change, after an import has partly succeeded.
+        renew = method == 'GET' or name == 'ticket'
         while True:
             headers = {'Cookie': self._cookie}
             if body is not None:
                 headers |= {'Origin': f'http://{self._own}', 'Content-Type': kind}
+            if length is not None:
+                headers['Content-Length'] = str(length)
             connection = http.client.HTTPConnection(self._own, timeout=timeout)
             sent = False
             try:
@@ -294,19 +302,44 @@ class On:
             out.write(data)
 
     def import_(self, source):
-        data = source.read(views.MAX_IMPORT_BYTES + 1)
-        if len(data) > views.MAX_IMPORT_BYTES:
+        # HTTP requires the length up front. Only pipes need a temporary copy.
+        if not source.seekable():
+            with tempfile.TemporaryFile(dir=self._folder) as copy:
+                while data := source.read(65536):
+                    if copy.tell() + len(data) > views.MAX_IMPORT_BYTES:
+                        raise Stop('bad.file_big')
+                    copy.write(data)
+                copy.seek(0)
+                return self.import_(copy)
+        start = source.tell()
+        length = source.seek(0, os.SEEK_END) - start
+        source.seek(start)
+        if not 0 <= length <= views.MAX_IMPORT_BYTES:
             raise Stop('bad.file_big')
+
+        def pieces(left):
+            while left:
+                chunk = source.read(min(left, 65536))
+                if not chunk:
+                    raise OSError('short import file')
+                left -= len(chunk)
+                yield chunk
+
         # A small computer can need minutes to read a large file.
-        return json.loads(b''.join(self._answer('POST', 'import', data, 'application/octet-stream', 1800)))
+        return json.loads(b''.join(self._answer('POST', 'import', pieces(length), 'application/octet-stream',
+                                               1800, length=length)))
 
 
 def reach_running(folder):
     """Call it only when the folder is in use: then page.json comes from the program that has it now."""
     for _ in range(30):
         page = app.read_private(folder, app.PAGE)
-        if page.get('port'):
-            return On(page['port'], page['secret'])
+        port, secret = page.get('port'), page.get('secret')
+        if port is not None:
+            if type(port) is not int or not 0 < port <= 65535 or not isinstance(secret, str) or not re.fullmatch(
+                    r'[A-Za-z0-9_-]{43}', secret):
+                raise Stop('bad.answer')
+            return On(port, secret, folder)
         if page:
             break
         time.sleep(.1)  # it is just starting
@@ -533,7 +566,7 @@ def send(args):
     node = reach(chosen_folder(args))
     try:
         contact = contact_named(with_identity(node), args.name)
-        result = node.command('send', contact=contact['id'], text=words, days=args.days)['result']
+        result = node.command('send', contact=contact['id'], key=contact['code'], text=words, days=args.days)['result']
     finally:
         node.close()
     print(text('send.' + result))
@@ -553,11 +586,12 @@ def _newest(node, contact, count, unread):
     limit = count
     while True:
         found = node.messages(contact['id'], limit)
-        received = [i for i, message in enumerate(found) if not message['mine']]
-        missing = max(0, unread - len(received))
+        pending = [i for i, message in enumerate(found) if message.get('unread', not message['mine'])]
+        missing = max(0, unread - len(pending))
         if not missing or limit == views.MAX_MESSAGES or len(found) < limit:
-            first = received[-unread:][0] if unread and received else len(found)
-            return found[min(first, max(0, len(found) - count)):], missing, len(found)
+            first = pending[-unread:][0] if unread and pending else len(found)
+            shown = found[min(first, max(0, len(found) - count)):]
+            return shown, missing, len(shown)
         limit = min(2 * limit + missing, views.MAX_MESSAGES)
 
 
@@ -636,6 +670,9 @@ def import_(args):
     finally:
         node.close()
     say('import.done', **result)
+    if result.get('limited'):
+        print(text('net.tooBig'))
+        return 1
     if result['refused']:
         say('import.more' if result['stored'] else 'import.stuck', **result)
     if result['damaged']:
@@ -910,23 +947,36 @@ def _closing_on_signals():
             signal.signal(number, handler)
 
 
+@contextlib.contextmanager
+def _private_logs():
+    """Keep library messages with local addresses out of the terminal and service log."""
+    with contextlib.ExitStack() as stack:
+        for name in ['dropnet', *(module for module, _, _ in app.LIBRARIES)]:
+            logger = logging.getLogger(name)
+            stack.callback(setattr, logger, 'handlers', logger.handlers)
+            stack.callback(setattr, logger, 'propagate', logger.propagate)
+            logger.propagate = False
+            logger.handlers = [logging.NullHandler()]
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter('%(name)s: %(message)s'))
+        logging.getLogger('dropnet').handlers = [handler]
+        stack.callback(setattr, logging, 'lastResort', logging.lastResort)
+        logging.lastResort = logging.NullHandler()
+        yield
+
+
 def main(argv=None):
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, 'reconfigure'):
             stream.reconfigure(errors='replace')
     load_texts(language())
-    # Only our own log, which names kinds of errors: messages of libraries can hold addresses.
-    logging.lastResort = None
-    handler = logging.StreamHandler()
-    handler.setFormatter(logging.Formatter('%(name)s: %(message)s'))
-    logging.getLogger('dropnet').handlers = [handler]
     try:
         if CARRIER_FILE and argv and argv[0] in ('code', 'add', 'send'):
             raise Stop('bad.no_identity')
         args = parser().parse_args(argv)
         if CARRIER_FILE:
             args.carrier = True
-        with _closing_on_signals():
+        with _private_logs(), _closing_on_signals():
             return args.action_of(args) or 0
     except Stop as stop:
         print(text(stop.key, **stop.fields), file=sys.stderr)

@@ -80,6 +80,27 @@ class Case(unittest.IsolatedAsyncioTestCase):
 
 
 class LifeTest(Case):
+    async def test_close_failure_releases_the_folder(self):
+        program = self.program()
+        page = mock.Mock(port=1, secret='secret', close=mock.AsyncMock(side_effect=OSError))
+        with mock.patch.object(app, 'serve', return_value=page), self.assertRaises(OSError):
+            await program.run(lambda p: p.quit())
+        self.addCleanup(program.close)
+        self.assertFalse((self.folder / app.PAGE).exists())
+        self.program().close()
+
+    async def test_setup_failure_releases_the_folder(self):
+        with mock.patch.object(app, 'NetworkLink', side_effect=ValueError), self.assertRaises(ValueError):
+            self.program()
+        self.program().close()
+
+    async def test_run_restores_the_event_loop_handler(self):
+        loop = asyncio.get_running_loop()
+        previous = loop.get_exception_handler()
+        program = self.program()
+        self.assertTrue(await program.run(lambda p: p.quit()))
+        self.assertIs(previous, loop.get_exception_handler())
+
     async def test_order_and_files(self):
         program = self.program()
         task = await self.running(program)
@@ -272,6 +293,38 @@ class UpkeepTest(Case):
 
 
 class EraseTest(Case):
+    async def test_running_erase_keeps_the_folder_until_reopen(self):
+        program = self.program()
+        self.addCleanup(program.close)
+        reopen = program._open
+
+        def watch():
+            with self.assertRaises(app.FolderInUse):
+                app.Node.erase(self.folder)
+            return reopen()
+
+        with mock.patch.object(program, '_open', watch):
+            await program.erase()
+
+    async def test_offline_erase_holds_the_lock_through_settings_removal(self):
+        self.program().close()
+        for name in (app.PAGE, app.PAGE + '.tmp', app.SETTINGS + '.tmp'):
+            (self.folder / name).touch()
+        real = Path.unlink
+        checked = []
+
+        def watch(path, *args, **kwargs):
+            if path.name in (app.PAGE, app.SETTINGS):
+                with self.assertRaises(app.FolderInUse):
+                    app.Node.erase(self.folder)
+                checked.append(path.name)
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(Path, 'unlink', watch):
+            app.erase(self.folder)
+        self.assertCountEqual([app.PAGE, app.SETTINGS], checked)
+        self.assertEqual({'node.lock'}, {path.name for path in self.folder.iterdir()})
+
     async def test_from_the_page(self):
         program = self.program()
         await self.running(program)
@@ -312,6 +365,7 @@ class ReportTest(Case):
         self.assertIs(program.node.send(contact.id, 'xylophone at noon', 3), SendResult.SAVED)
         await self.running(program)
         report = program.report()
+        self.assertNotIn('\ndevice:', report)
         for secret in ('Zebedee', 'xylophone', code, program.node.me.code(), str(self.folder), Path.home().name,
                        program.page.secret, app.platform.node() or 'no name'):
             self.assertNotIn(secret, report)
@@ -378,6 +432,15 @@ class WithoutLibrariesTest(unittest.IsolatedAsyncioTestCase):
 
 
 class PrivateFileTest(unittest.TestCase):
+    def test_failed_replace_leaves_no_temporary_secret(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            app.write_private(folder, 'x', {'value': 1})
+            with mock.patch.object(app.os, 'replace', side_effect=OSError), self.assertRaises(OSError):
+                app.write_private(folder, 'x', {'secret': 'private'})
+            self.assertFalse((folder / 'x.tmp').exists())
+            self.assertEqual({'value': 1}, app.read_private(folder, 'x'))
+
     def test_leftover_temporary_file_is_replaced(self):
         with tempfile.TemporaryDirectory() as folder:
             folder = Path(folder)
@@ -390,7 +453,7 @@ class PrivateFileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             folder = Path(folder)
             self.assertEqual(app.read_private(folder, 'x'), {})
-            for bad in (b'', b'[1]', b'{"a":', b'\xff\xfe'):
+            for bad in (b'', b'[1]', b'{"a":', b'\xff\xfe', b'[' * 5000, b' ' * 65536 + b'{"x":1}'):
                 (folder / 'x').write_bytes(bad)
                 self.assertEqual(app.read_private(folder, 'x'), {})
             app.write_private(folder, 'x', {'a': 1})

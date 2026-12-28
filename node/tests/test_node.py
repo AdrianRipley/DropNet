@@ -143,6 +143,165 @@ class NodeTest(unittest.TestCase):
         self.assertFalse(self.a.messages(self.to_b, 5))
         self.assertEqual([e.Receipt, e.Receipt], list(map(type, contents(self.a))))
 
+    def test_remove_after_deleting_text_withdraws_only_unpublished_confirmations(self):
+        self.send('first')
+        exchange(self.a, self.b)
+        self.wall += HOUR
+        self.b.maintain()
+        published, = contents(self.b)
+        self.send('second')
+        exchange(self.a, self.b)
+        self.assertTrue(self.b.delete(self.b.messages(self.to_a, 1)[0].id))
+        self.b.close()
+        self.wall -= 48 * HOUR
+        self.b = self.node('b')
+        self.b.remove_contact(self.to_a)
+        self.assertFalse(self.b._store.scalar('SELECT count(*) FROM due'))
+        self.b.close()
+        self.wall += 49 * HOUR
+        self.b = self.node('b')
+        self.assertEqual([published.id], [r.id for r in contents(self.b) if isinstance(r, e.Receipt)])
+        exchange(self.a, self.b)
+        self.assertEqual(MessageState.TRAVELLING, self.a.messages(self.to_b, 1)[0].state)
+
+    def test_disable_and_reenable_discard_pending_confirmations_across_restart(self):
+        self.send()
+        exchange(self.a, self.b)
+        self.b.receipts = False
+        self.b.receipts = True
+        self.b.close()
+        self.wall += HOUR
+        self.b = self.node('b')
+        self.assertEqual(0, self.b.counters()['receipts_released'])
+        self.assertIsInstance(contents(self.b)[0], e.Envelope)
+
+    def test_failed_disable_blocks_release_and_is_retried(self):
+        self.send()
+        exchange(self.a, self.b)
+        self.b._db.execute('PRAGMA query_only=ON')
+        try:
+            with self.assertRaises(sqlite3.OperationalError):
+                self.b.receipts = False
+            self.assertFalse(self.b.receipts)
+        finally:
+            self.b._db.execute('PRAGMA query_only=OFF')
+        self.wall += HOUR
+        self.b.maintain()
+        self.b.close()
+        self.b = self.node('b')
+        self.assertFalse(self.b.receipts)
+        self.assertEqual(0, self.b.counters()['receipts_released'])
+        self.assertEqual(0, self.b._store.scalar('SELECT count(*) FROM due'))
+
+    def test_failed_disable_then_enable_cannot_publish_the_old_queue(self):
+        self.send()
+        exchange(self.a, self.b)
+        self.b._db.execute('PRAGMA query_only=ON')
+        try:
+            with self.assertRaises(sqlite3.OperationalError):
+                self.b.receipts = False
+        finally:
+            self.b._db.execute('PRAGMA query_only=OFF')
+        self.b.receipts = True
+        self.wall += HOUR
+        self.b.maintain()
+        self.assertTrue(self.b.receipts)
+        self.assertEqual(0, self.b.counters()['receipts_released'])
+
+    def test_reopening_with_an_orphaned_confirmation_drops_it(self):
+        self.send()
+        exchange(self.a, self.b)
+        with self.b._db:  # an older release removed the contact but kept its pending receipt
+            self.b._db.execute('DELETE FROM contact')
+        self.b.close()
+        self.wall += HOUR
+        self.b = self.node('b')
+        self.assertEqual(0, self.b.counters()['receipts_released'])
+        self.assertEqual(1, self.b._store.scalar('SELECT count(*) FROM delivered'))
+
+    def test_pending_confirmation_waits_after_clock_rollback(self):
+        self.send()
+        exchange(self.a, self.b)
+        release = self.b._store.scalar('SELECT release FROM due')
+        self.b.close()
+        self.wall -= 25 * HOUR
+        self.b = self.node('b')
+        self.wall = release - 1
+        self.b.maintain()
+        self.assertEqual(0, self.b.counters()['receipts_released'])
+        self.wall = release
+        self.b.maintain()
+        self.assertEqual(1, self.b.counters()['receipts_released'])
+
+    def test_file_also_opens_an_envelope_closed_in_the_same_batch(self):
+        self.send()
+        env, = contents(self.a)
+        self.assertTrue(self.a.cancel(self.a.messages(self.to_b, 1)[0].id))
+        receipt, = contents(self.a)
+        self.assertEqual(2, load(self.b, [env, receipt]).stored)
+        self.assertEqual([receipt.raw], [x.raw for x in contents(self.b)])
+        self.assertEqual(1, self.b.overview().unread)
+        self.assertEqual(0, self.b._store.scalar('SELECT count(*) FROM due'))
+
+    def test_receipt_during_an_active_link_does_not_open_before_ack(self):
+        self.send()
+        env, = contents(self.a)
+        self.assertTrue(self.a.cancel(self.a.messages(self.to_b, 1)[0].id))
+        link = self.b.open(False, 'one', LinkKind.NETWORK)
+        link.start()
+        link.received(f.Hello(bytes(8), START, 0, 0, digest(bytes(8), {})).encode())
+        link.received(f.Data(env).encode())
+        self.assertEqual(1, load(self.b, contents(self.a)).stored)
+        self.assertEqual(0, self.b.overview().unread)
+        self.assertFalse(self.b._pending)
+        self.assertTrue(any(raw[0] == 7 for raw in iter(link.poll, None)))
+        link.end()
+        self.assertEqual(1, self.b.overview().unread)
+
+    def test_replacing_verified_key_drops_pending_confirmation_for_old_sender(self):
+        self.send()
+        exchange(self.a, self.b)
+        other = self.node('c')
+        self.b.add_contact('contact', other.me.code(), False)
+        self.assertTrue(self.b.verify(self.to_a, other.me))
+        self.wall += HOUR
+        self.b.maintain()
+        self.assertEqual(0, self.b.counters()['receipts_released'])
+
+    def test_weekly_announcement_after_missed_maintenance_keeps_unconfirmed_keys(self):
+        for week in range(1, 4):
+            self.wall += 168 * HOUR
+            self.a.maintain()
+        old = self.a._keys.private()
+        self.wall += 336 * HOUR
+        self.send()
+        self.a.close()
+        self.a = self.node('a')
+        self.assertTrue(set(old).issubset(self.a._keys.private()))
+        exchange(self.a, self.b)
+        self.assertEqual(self.wall // HOUR + 335, self.b._store.scalar('SELECT last FROM contact'))
+        self.wall += HOUR
+        self.a.maintain()
+        self.assertNotIn(old[1], self.a._keys.private())
+
+    def test_no_send_without_a_current_announcement_at_the_key_limit(self):
+        for week in range(66, 3, -1):
+            self.wall = (START + week * 168) * HOUR
+            self.a.maintain()
+        self.assertEqual(64, len(self.a._keys.weeks))
+        self.wall = (START + 400) * HOUR
+        self.a.close()
+        self.a = self.node('a')
+        with self.assertRaises(OSError):
+            self.a.send(self.to_b, 'wait for rotation')
+        self.assertFalse(contents(self.a))
+        self.assertEqual(64, len(self.a._keys.weeks))
+        self.wall = (START + 528) * HOUR
+        self.a.maintain()
+        self.wall += HOUR
+        self.send()
+        self.assertTrue(self.a._keys.extension(self.wall // HOUR))
+
     def test_changed_key_and_verification(self):
         self.send()
         exchange(self.a, self.b)
@@ -253,6 +412,20 @@ class NodeTest(unittest.TestCase):
         self.wall += 3 * HOUR
         self.assertEqual(1, load(self.a, [fake_envelope(self.rng, bytes(16))]).refused)
         self.assertEqual(1, self.a.overview().travelling)
+
+    def test_local_send_protects_a_small_fresh_group_until_two_hours(self):
+        self.a._store.limits = replace(PHONE, envelopes=1)
+        relay = fake_envelope(self.rng, bytes(16))
+        self.assertEqual(1, load(self.a, [relay]).stored)
+        self.wall += 2 * HOUR - 1
+        self.assertEqual(SendResult.FULL, self.a.send(self.to_b, 'too early'))
+        self.wall += 1
+        self.send()
+        self.a.close()
+        self.a = self.node('a')
+        self.assertEqual(1, self.a.overview().travelling)
+        self.assertNotEqual(relay.id, contents(self.a)[0].id)
+        self.assertEqual(1, load(self.a, [relay]).known)
 
     def test_commit_failure_and_rollback(self):
         self.send()
@@ -399,6 +572,7 @@ class NodeTest(unittest.TestCase):
         self.wall -= 25 * HOUR
         self.a.maintain()
         self.assertEqual([], contents(self.a))
+        self.assertEqual((0, 0), (self.a.overview().carried, self.a.overview().bytes))
         hello = f.decode(exchange(self.a, self.b)[0][0][1])
         self.assertEqual((0, digest(hello.nonce, {})), (hello.size, hello.digest))
 

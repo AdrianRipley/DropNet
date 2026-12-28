@@ -39,7 +39,9 @@ UNSEEN = re.compile('[\u00ad\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\u
 def clean_name(name: str) -> str | None:
     """The name as it is kept, or None if it cannot be one."""
     name = UNSEEN.sub('', name).strip()
-    return name if 1 <= len(name) <= 40 else None
+    if not 1 <= len(name) <= 40 or any(unicodedata.category(c) in ('Cc', 'Cs', 'Zl', 'Zp') for c in name):
+        return None
+    return name if not same_name(name, '') else None
 
 
 def same_name(a: str, b: str) -> bool:
@@ -82,6 +84,8 @@ class ChatMessage:
     """Neighbours that took an own message; not a delivery receipt."""
     unsupported: bool = False
     """A kind of message this version cannot show; `text` is empty."""
+    unread: bool | None = None
+    """None when only the total for the conversation is available."""
 
 
 @dataclass(frozen=True)
@@ -111,8 +115,8 @@ class Overview:
 
 @dataclass(frozen=True)
 class Imported:
-    """`refused` counts all items left out, because of a limit or expired, also those not looked at any more: reading
-    the same file again goes on with them. `damaged` tells that the file ended with something unreadable."""
+    """`refused` counts inspected items left out because of a limit or expiry.
+    Items after the inspection limit are unknown. `damaged` signals an unreadable item."""
     stored: int
     known: int
     refused: int

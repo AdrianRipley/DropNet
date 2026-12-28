@@ -14,6 +14,7 @@ RECEIPTS_PER_FRAME = 19
 GO_ON, END, CUT = 0, 1, 2
 REFUSED, STORED, KNOWN = 0, 1, 2
 FILE_MAGIC = b'DropNet4'
+MAX_FILE_ITEMS = 100_000
 
 
 @dataclass(frozen=True)
@@ -209,7 +210,9 @@ def read_file(data):
     if data[:8] != FILE_MAGIC:
         raise ValueError('not a DropNet file')
     at = 8
-    while at < len(data):
+    for _ in range(MAX_FILE_ITEMS):
+        if at == len(data):
+            return
         size = int.from_bytes(data[at:at + 2], 'big')
         item = data[at + 2:at + 2 + size]
         if not 1 <= size <= MAX_FRAME_BYTES or len(item) != size:

@@ -10,7 +10,7 @@ import asyncio
 import re
 import socket
 import time
-from contextlib import suppress
+from contextlib import ExitStack, suppress
 
 from dbus_fast import BusType, Message, MessageType, Variant
 from dbus_fast.aio import MessageBus
@@ -107,7 +107,15 @@ class BlueZ:
         def powered(p):
             return objects[p][ADAPTER]['Powered'].value
 
-        self.path = max(adapters, key=lambda p: (powered(p), ADS in objects[p] and GATT in objects[p]))
+        def preference(p):
+            roles = objects[p][ADAPTER].get('Roles')
+            # Older daemons need not report roles. Prefer an explicit simultaneous
+            # capability when otherwise equivalent adapters are available.
+            return (powered(p), roles is None or 'central' in roles.value,
+                    ADS in objects[p] and GATT in objects[p],
+                    roles is not None and 'central-peripheral' in roles.value)
+
+        self.path = max(adapters, key=preference)
         self.adapter = self.path.rsplit('/', 1)[1]
         if not powered(self.path):
             self.state = 'off'
@@ -138,8 +146,10 @@ class BlueZ:
         return self._retry is not None and time.monotonic() >= self._retry
 
     async def before_scan(self):
-        objects, = await self._call('/', OBJECTS, 'GetManagedObjects')
-        self._known = {path for path, obj in objects.items() if DEVICE in obj}
+        self._known = None  # a failed snapshot must never allow removal using stale information
+        with suppress(_Error, TimeoutError):
+            objects, = await self._call('/', OBJECTS, 'GetManagedObjects')
+            self._known = {path for path, obj in objects.items() if DEVICE in obj}
 
     def _keep(self, path):
         if self._known is not None:
@@ -163,7 +173,7 @@ class BlueZ:
             return True
         try:
             return await self._connected(path) or path in self._used
-        except _Error:
+        except (_Error, TimeoutError):
             return True
 
     async def forget(self, address):
@@ -265,35 +275,49 @@ class BlueZ:
         return Message.new_error(msg, BLUEZ + '.Error.NotSupported', 'Unsupported operation')
 
     def _subscribe(self, msg, options):
-        device, mtu = options['device'].value, options['mtu'].value
-        if (not re.fullmatch(self.path + '/dev_([0-9A-Fa-f]{2}_){5}[0-9A-Fa-f]{2}', device)
+        device = options['device'].value
+        mtu = (options.get('mtu') or options['MTU']).value  # older BlueZ, including 5.50
+        if (mtu < 23 or not re.fullmatch(self.path + '/dev_([0-9A-Fa-f]{2}_){5}[0-9A-Fa-f]{2}', device)
                 or ('link' in options and options['link'].value != 'LE')):
             raise ValueError
-        # Unsubscribing is not a disconnect. Only a new connection can open a new link.
-        active = self.link._active.get(_address(device))
-        meeting = None if active or device in self._used else self.link._claim(_address(device))
-        self._used.add(device)
-        local, remote = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
-        local.setblocking(False)
-        if meeting is not None and not meeting.open(mtu):
-            meeting.finish()
-            meeting = None
-        if meeting is None:
-            task = asyncio.create_task(self._refuse(local, active is not None))
-            self._refused.add(task)
-            task.add_done_callback(self._refused.discard)
-        else:
-            asyncio.get_running_loop().add_reader(local, meeting.abort)  # EOF on unsubscribe or disconnect
-            self._subscriptions[device] = meeting, asyncio.create_task(self._notify(device, meeting, local))
-        reply = Message.new_method_return(msg, 'hq', [0, mtu], [remote.fileno()])
+        with ExitStack() as cleanup:
+            # Unsubscribing is not a disconnect. Only a new connection can open a new link.
+            active = self.link._active.get(_address(device))
+            meeting = None if active or device in self._used else self.link._claim(_address(device))
+            self._used.add(device)
+            if meeting is not None:
+                cleanup.callback(meeting.finish)
+                if not meeting.open(mtu):
+                    meeting.finish()
+                    meeting = None
+            if meeting is None and len(self._refused) >= 16:
+                # NotPermitted makes BlueZ fall back to a shared StartNotify.
+                return Message.new_error(msg, BLUEZ + '.Error.Failed', 'Too many subscriptions')
 
-        # Keep the sending descriptor alive until sendmsg completes.
-        def sent(future):
-            remote.close()
-            if meeting is not None and (future.cancelled() or future.exception()):
-                meeting.abort()
+            local, remote = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+            cleanup.callback(local.close)
+            cleanup.callback(remote.close)
+            local.setblocking(False)
+            if meeting is not None:
+                loop = asyncio.get_running_loop()
+                loop.add_reader(local, meeting.abort)  # EOF on unsubscribe or disconnect
+                cleanup.callback(loop.remove_reader, local)
 
-        self.bus.send(reply).add_done_callback(sent)
+            # Keep the sending descriptor alive until sendmsg completes.
+            def sent(future):
+                remote.close()
+                if (future.cancelled() or future.exception()) and meeting is not None:
+                    meeting.abort()
+
+            reply = Message.new_method_return(msg, 'hq', [0, mtu], [remote.fileno()])
+            self.bus.send(reply).add_done_callback(sent)
+            if meeting is None:
+                task = asyncio.create_task(self._refuse(local, active is not None))
+                self._refused.add(task)
+                task.add_done_callback(self._refused.discard)
+            else:
+                self._subscriptions[device] = meeting, asyncio.create_task(self._notify(device, meeting, local))
+            cleanup.pop_all()  # the tasks and the send callback now own the sockets
         return True
 
     async def _refuse(self, local, shared):

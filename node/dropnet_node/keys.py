@@ -88,10 +88,10 @@ class Keys:
             else:
                 seen = 0
             weeks.append((g, seen, key))
-        # A wrong jump can leave future keys. Preserve them until confirmed expiry,
-        # outside the four ordinary slots, with a bound on the file and opening cost.
+        # Clock corrections and missed maintenance may temporarily leave more than
+        # four keys. Do not skip a rotation while waiting to confirm deletion.
         active = [g for g, _, _ in weeks if g <= hour]
-        if len(weeks) < _KEY_LIMIT and len(active) < 4 and not any(hour < g + 168 for g in active):
+        if len(weeks) < _KEY_LIMIT and not any(hour < g + 168 for g in active):
             weeks.append((hour, 0, os.urandom(32)))
         if weeks != self.weeks:
             self._save(weeks)
