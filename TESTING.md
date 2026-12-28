@@ -1,10 +1,69 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# Test DropNet on real devices
+# Test DropNet
 
 These tests target 0.7.0-dev. Record every attempt, **failures most of all**.
 Use invented messages and contacts only. DropNet is a test version: never use it for anything that
 matters. (The released [v0.5.0-demo](https://github.com/AdrianRipley/DropNet/releases/tag/v0.5.0-demo)
 sends plaintext and cannot take part in these tests; its instructions are in the files of that tag.)
+
+## Automated checks
+
+From the repository root, use a fresh Linux environment with Python 3.11, GCC, Make, `systemctl` and
+`dbus-daemon`. Install the [node dependencies](node/README.md) with both link options.
+The C tests need the ASan and UBSan runtimes. The carrier file tests use a private bus.
+The two builds below must match byte for byte.
+
+```sh
+python .github/ci/require-tests.py protocol/interop
+work=$(mktemp -d)
+export DROPNET_SOURCES="$work/sources"
+python node/scripts/make_carrier.py --download "$DROPNET_SOURCES" --output "$work/first"
+python node/scripts/make_carrier.py --sources "$DROPNET_SOURCES" --output "$work/second"
+cmp "$work/first/"*.pyz "$work/second/"*.pyz
+(cd node && python ../.github/ci/require-tests.py tests test_carrier_file.py)
+make -C carrier all test fuzz sizes
+```
+
+The required Python suites fail on missing or skipped tests. The carrier file job also compares
+builds from two CPU architectures. To replay a nightly C test, run `carrier/build/sanitize`
+with the decimal seed from the log. The [firmware job](.github/workflows/carrier.yml)
+pins the build image and Zephyr revision and reports RAM and ROM use.
+
+### Android
+
+Use JDK 17, the [Android SDK](docs/ANDROID.md) and a disposable source tree on Linux.
+Check the wrapper before starting Gradle. The second release build runs offline with clean
+outputs and the build cache disabled.
+
+```sh
+sha256sum --check .github/actions/android/wrapper.sha256
+cp .github/actions/android/verification-metadata.xml android/gradle/
+cd android
+sh gradlew --no-daemon --no-build-cache --dependency-verification=strict \
+  :core:test :core:interopClasspath :app:testDebugUnitTest :app:lintDebug \
+  :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
+apk=app/build/outputs/apk/release/app-release-unsigned.apk
+first=$(mktemp)
+cp "$apk" "$first"
+sh gradlew --no-daemon --no-build-cache --dependency-verification=strict --offline \
+  :app:clean :core:clean :app:assembleRelease
+cmp "$first" "$apk"
+```
+
+CI installs the debug and test packages on disposable API 26, 29 and 35 emulators.
+The [instrumentation script](.github/ci/instrument.sh) can erase the installation's data.
+It records the schema upgrade, platform, file provider and complete screen suite separately.
+
+### Dependency changes
+
+Review checksum changes independently of the dependency update. Compare the wrapper JAR
+and distribution with [Gradle's published hashes](https://gradle.org/release-checksums/).
+Generate candidate Linux dependency metadata in a clean tree with the first Gradle command
+above, replacing `--dependency-verification=strict` with `--write-verification-metadata sha256`.
+Check each new artifact and its source before updating the copy under `.github/actions/android/`.
+For desktop packaging and the virtual relay, match each new wheel's filename and SHA-256
+with the upstream release before updating `.github/ci/wheels.sha256`. The carrier file uses
+the separate source archive hashes in `node/scripts/carrier.sha256`.
 
 ## Before you start
 

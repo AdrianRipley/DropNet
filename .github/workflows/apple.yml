@@ -4,9 +4,7 @@ name: Apple core, app and screens
 on:
   push:
     branches: [main, 'work/**']
-    paths: ['apple/**', 'protocol/**', '.github/workflows/apple.yml']
   pull_request:
-    paths: ['apple/**', 'protocol/**', '.github/workflows/apple.yml']
   workflow_dispatch:
 
 permissions:
@@ -25,21 +23,30 @@ defaults:
 # Free Macs are few and a job that finds none is cancelled after some minutes: Intel and Apple silicon are both used,
 # and the pictures of the screens wait until the app has been built.
 jobs:
+  inputs:
+    uses: ./.github/workflows/changes.yml
+    with:
+      paths: apple protocol LICENSE
+
   core:
+    needs: inputs
+    if: needs.inputs.outputs.run == 'true'
     name: Tests of the core and of the links
     runs-on: macos-26
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: swift --version
-      - run: swift build --build-tests --package-path DropNetCore
+      - run: swift build --only-use-versions-from-resolved-file --build-tests --package-path DropNetCore
       - name: Run the tests
         timeout-minutes: 12 # a limit of the step keeps the log, that of the job does not
-        run: swift test --skip-build --package-path DropNetCore
+        run: swift test --only-use-versions-from-resolved-file --skip-build --package-path DropNetCore
 
   app:
+    needs: inputs
+    if: needs.inputs.outputs.run == 'true'
     name: Unsigned iPhone app and Mac app
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -48,7 +55,7 @@ jobs:
       matrix:
         os: [macos-26-intel, macos-26]
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: sh App/make-project.sh
@@ -88,7 +95,7 @@ jobs:
           (cd output/ipa && zip -qry ../packages/DropNet-unsigned.ipa Payload)
           ditto -c -k --keepParent output/build/Build/Products/Release/DropNet.app output/packages/DropNet-macOS.zip
           cd output/packages && shasum -a 256 DropNet-unsigned.ipa DropNet-macOS.zip | tee SHA256SUMS
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dropnet-apple-unsigned-${{ matrix.os }}
           path: apple/output/packages/
@@ -105,7 +112,7 @@ jobs:
     # The first click on a Mac window fails on GitHub's machines and the reason is not known yet: shown, not blocking.
     continue-on-error: ${{ matrix.name == 'mac' }}
     needs: app
-    if: ${{ !cancelled() && needs.app.result != 'failure' }} # also when only one kind of Mac was free
+    if: ${{ !cancelled() && needs.app.result != 'failure' && needs.app.result != 'skipped' }} # also when only one kind of Mac was free
     runs-on: macos-26
     timeout-minutes: 60
     strategy:
@@ -119,7 +126,7 @@ jobs:
           - name: mac
             destination: platform=macOS
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: sh App/make-project.sh
@@ -146,7 +153,7 @@ jobs:
                   if name and file.exists():
                       file.rename(folder / name)
           END
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: dropnet-screens-${{ matrix.name }}

@@ -4,9 +4,7 @@ name: Virtual Bluetooth relay
 on:
   workflow_dispatch:
   push:
-    paths: ['testbed/**', 'android/**', 'node/**', '.github/workflows/bluetooth.yml']
   pull_request:
-    paths: ['testbed/**', 'android/**', 'node/**', '.github/workflows/bluetooth.yml']
 
 permissions:
   contents: read
@@ -16,20 +14,27 @@ concurrency:
   cancel-in-progress: ${{ github.ref_name != 'main' }}
 
 jobs:
+  inputs:
+    uses: ./.github/workflows/changes.yml
+    with:
+      paths: android testbed node protocol
+
   relay:
+    needs: inputs
+    if: needs.inputs.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Check out source
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+      - uses: ./.github/actions/android
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          distribution: temurin
-          java-version: '17'
+          python-version: '3.12'
 
       - name: Enable emulator acceleration
         run: |
@@ -37,19 +42,19 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Install Android build components
+      - name: Build both APKs while preparing API 35 and Bumble
+        shell: bash
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
-            'platforms;android-36.1' 'build-tools;36.1.0' 'platform-tools'
-
-      - name: Build debug and instrumentation APKs
-        working-directory: android
-        run: sh gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
-
-      - name: Prepare API 35 emulator and Bumble
-        run: testbed/prepare.sh
+          (
+            python -m pip download --only-binary=:all: -r testbed/requirements.txt -d "$RUNNER_TEMP/wheels"
+            python .github/ci/verify-wheels.py "$RUNNER_TEMP/wheels"
+            PIP_NO_INDEX=1 PIP_FIND_LINKS="$RUNNER_TEMP/wheels" testbed/prepare.sh
+          ) &
+          prepare=$!
+          (cd android && sh gradlew --no-daemon --dependency-verification=strict :app:assembleDebug :app:assembleDebugAndroidTest)
+          wait "$prepare"
 
       - name: Test the link and run a two-way relay with receipts
         run: |
-          (source testbed/env.sh && python -m unittest discover -s testbed -v)
+          (source testbed/env.sh && python .github/ci/require-tests.py testbed)
           testbed/run.sh relay smoke
