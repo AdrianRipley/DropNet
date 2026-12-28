@@ -94,9 +94,11 @@ class Node(db: Db, private val identity: LocalIdentity?, vault: KeyVault, wall: 
         val last = db.query(Sql.LAST_WRITTEN) { if (it.isNull(0)) null else it.long(0) }.single()
         val created = if (last != null && last in now until now + 1_000) last + 1 else now
         val hour = now / HOUR_MILLIS
+        val announcement = inbox.announcement(now)
+        if (announcement.isEmpty()) return SendResult.FULL
         val secret = Limits.secret(secure)
         val envelope = Sealing.seal(me, to.contact.key, clean, created, Limits.expires(now, days, secure), secret,
-            ext = inbox.announcement(now), receiveKey = sealKey(to, hour).takeUnless { it.contentEquals(to.contact.key.x) })
+            ext = announcement, receiveKey = sealKey(to, hour).takeUnless { it.contentEquals(to.contact.key.x) })
         // Envelope and message are written together or not at all; a failed write is reported like a store without room.
         val saved = try {
             db.transaction {
@@ -178,7 +180,10 @@ class Node(db: Db, private val identity: LocalIdentity?, vault: KeyVault, wall: 
             pending?.ed, pending?.x) else contact.id
         if (old != null) {
             db.exec(Sql.CONTACT_UPDATE, contact.key.ed, contact.key.x, contact.state.ordinal, pending?.ed, pending?.x, id)
-            if (old.key != contact.key) db.exec(Sql.CONTACT_RECEIVE_KEY, null, null, id)
+            if (old.key != contact.key) {
+                db.exec(Sql.CONTACT_RECEIVE_KEY, null, null, id)
+                db.exec(Sql.DUE_REMOVE, id)
+            }
         }
         if (contact.state == ContactState.VERIFIED) inbox.retry()
         return Contact(id, contact.name, contact.key, contact.state, pending)
@@ -349,7 +354,10 @@ class Node(db: Db, private val identity: LocalIdentity?, vault: KeyVault, wall: 
     }
 
     /** Writes the statistics still in memory. Call it before the database is closed. */
-    override fun close() = stats.flush()
+    override fun close() {
+        runCatching { inbox.retryDisable() }
+        stats.flush()
+    }
 
     /** A message row; an own message is on its way until its receipt, its cancellation or its expiry. */
     private class Stored(row: Db.Row, now: Long) {

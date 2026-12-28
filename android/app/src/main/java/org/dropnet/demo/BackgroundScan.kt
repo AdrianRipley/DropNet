@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+@file:Suppress("MissingPermission", "DEPRECATION")
+package org.dropnet.demo
+
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.job.*
+import android.bluetooth.BluetoothManager
+import android.bluetooth.le.*
+import android.content.*
+import android.os.Build
+import android.os.SystemClock
+
+internal fun ScanResult.usable() = freshScan(SystemClock.elapsedRealtime() - timestampNanos / 1_000_000, isConnectable)
+
+/** A private, explicit target. The scanner must fill in the result list or error code. */
+class ScanReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != MATCH) return
+        val result = goAsync()
+        Participation.of(context).scanned(intent) { result.finish() }
+    }
+
+    companion object {
+        private const val MATCH = "org.dropnet.demo.SCAN"
+        internal fun token(context: Context, flags: Int): PendingIntent? {
+            val mutable = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+            return PendingIntent.getBroadcast(context, 0, Intent(context, ScanReceiver::class.java).setAction(MATCH),
+                flags or mutable)
+        }
+
+        internal fun start(context: Context, scanner: BluetoothLeScanner, filters: List<ScanFilter>, delay: Long): Int {
+            // A previous process may still own the same registration.
+            val previous = token(context, PendingIntent.FLAG_NO_CREATE)
+            if (previous != null) scanner.stopScan(previous)
+            val intent = previous ?: checkNotNull(token(context, 0))
+            val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_POWER)
+                .setReportDelay(delay).build()
+            return scanner.startScan(filters, settings, intent)
+        }
+
+        internal fun stop(context: Context) {
+            val intent = token(context, PendingIntent.FLAG_NO_CREATE) ?: return
+            runCatching { context.getSystemService(BluetoothManager::class.java)?.adapter?.bluetoothLeScanner?.stopScan(intent) }
+            intent.cancel()
+        }
+
+        internal fun userStopped(context: Context): Boolean {
+            if (Build.VERSION.SDK_INT < 33) return false
+            val manager = context.getSystemService(ActivityManager::class.java)
+            return manager.getHistoricalProcessExitReasons(null, 0, 1).firstOrNull()?.reason ==
+                ApplicationExitInfo.REASON_USER_REQUESTED
+        }
+    }
+}
+
+/** On Android 12+ a scan match alone does not grant permission to start a foreground service.
+ * Run at most one call. JobScheduler holds the wake lock and may stop this job at any time. */
+class ScanJob : JobService() {
+    private val runs = ScanRuns()
+
+    override fun onStartJob(params: JobParameters): Boolean {
+        val host = Participation.current() ?: return false
+        if (!host.background || host.missingPermissions().isNotEmpty()) return false
+        val manager = getSystemService(NotificationManager::class.java)
+        if (!manager.areNotificationsEnabled()) return false
+        val notification = ParticipationService.notification(this, 120_000)
+        if (manager.getNotificationChannel(notification.channelId)?.importance == NotificationManager.IMPORTANCE_NONE)
+            return false
+        manager.notify(JOB, notification)
+        host.callOnce(runs.start {
+            manager.cancel(JOB)
+            jobFinished(params, false)
+        })
+        return true
+    }
+
+    override fun onStopJob(params: JobParameters): Boolean {
+        runs.stop()?.let { Participation.current()?.cancelCall(it) }
+        getSystemService(NotificationManager::class.java).cancel(JOB)
+        return false
+    }
+
+    companion object {
+        internal const val JOB = 9
+
+        internal fun cancel(context: Context) {
+            if (Build.VERSION.SDK_INT >= 31) context.getSystemService(JobScheduler::class.java).cancel(JOB)
+        }
+
+        internal fun schedule(context: Context): Boolean {
+            if (Build.VERSION.SDK_INT < 31) return false
+            if (!context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()) return false
+            val jobs = context.getSystemService(JobScheduler::class.java)
+            if (jobs.getPendingJob(JOB) != null) return true
+            val job = JobInfo.Builder(JOB, ComponentName(context, ScanJob::class.java)).setExpedited(true).build()
+            return jobs.schedule(job) == JobScheduler.RESULT_SUCCESS
+        }
+    }
+}

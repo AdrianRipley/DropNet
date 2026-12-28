@@ -4,11 +4,16 @@ package org.dropnet.demo
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.job.JobInfo
+import android.app.job.JobScheduler
 import android.bluetooth.BluetoothManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.res.Configuration
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
@@ -294,8 +299,22 @@ object PlatformCheck {
             }
             awaitState { host.radio == working }
             val action = manager.activeNotifications.single { it.id == 7 }.notification.actions.single()
+            // Stand in for a scan registration even on an emulator without a Bluetooth adapter.
+            checkNotNull(ScanReceiver.token(app, 0))
+            val jobs = app.getSystemService(JobScheduler::class.java)
+            check(jobs.getPendingJob(ScanJob.JOB) == null)
+            if (Build.VERSION.SDK_INT >= 31) {
+                // A match could already be waiting for quota when the user presses Stop.
+                val deferred = JobInfo.Builder(ScanJob.JOB, ComponentName(app, ScanJob::class.java))
+                    .setMinimumLatency(60_000).build()
+                check(jobs.schedule(deferred) == JobScheduler.RESULT_SUCCESS)
+            } else check(!ScanJob.schedule(app))
             action.actionIntent.send()
             awaitState { host.radio == Host.Radio.OFF && !host.participating && manager.activeNotifications.none { it.id == 7 } }
+            awaitState {
+                ScanReceiver.token(app, PendingIntent.FLAG_NO_CREATE) == null &&
+                    jobs.getPendingJob(ScanJob.JOB) == null && manager.activeNotifications.none { it.id == ScanJob.JOB }
+            }
             val first = IdentityStore.loadOrCreate(app).public
             val old = app.getDatabasePath("dropnet-old.sqlite")
             old.createNewFile()

@@ -156,8 +156,8 @@ enum class SendResult { SAVED, NOT_VERIFIED, NO_IDENTITY, EMPTY, TOO_LONG, FULL 
 class Added(val result: AddResult, val contact: Contact?)
 
 /**
- * [refused] counts all items left out, because of a limit or expired, also those not looked at any more: reading the same
- * file again goes on with them. [damaged] tells that the file ended with something unreadable.
+ * [refused] counts inspected items that were refused, including expired ones. An unread suffix beyond the inspection
+ * limit is not counted. [damaged] tells that an inspected item could not be read.
  */
 class Imported(val stored: Int, val known: Int, val refused: Int, val damaged: Boolean)
 

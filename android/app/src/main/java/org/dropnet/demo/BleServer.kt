@@ -104,7 +104,9 @@ internal class BleServer(
         stopAdvertising()
         val attempt = object : AdvertiseCallback() {
             override fun onStartSuccess(settingsInEffect: AdvertiseSettings) { worker.post { result(this, true) } }
-            override fun onStartFailure(errorCode: Int) { worker.post { result(this, false) } }
+            override fun onStartFailure(errorCode: Int) {
+                worker.post { result(this, false, errorCode == ADVERTISE_FAILED_FEATURE_UNSUPPORTED) }
+            }
         }
         callback = attempt
         advertising.starting(SystemClock.elapsedRealtime())
@@ -120,9 +122,9 @@ internal class BleServer(
         } catch (_: RuntimeException) { result(attempt, false) }
     }
 
-    private fun result(attempt: AdvertiseCallback, success: Boolean) {
+    private fun result(attempt: AdvertiseCallback, success: Boolean, unsupported: Boolean = false) {
         if (callback !== attempt || stopping) return
-        advertising.result(SystemClock.elapsedRealtime(), success)
+        advertising.result(SystemClock.elapsedRealtime(), success, unsupported)
         advertised(success)
     }
 

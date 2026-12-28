@@ -79,6 +79,7 @@ internal class Link(private val node: Node, private val initiator: Boolean, priv
 
     private fun open(count: Int) = repeat(minOf(count, arrived.size)) {
         val (envelope, stored) = arrived.removeFirst()
+        if (stored) node.inbox.awaitingAck.remove(envelope.id)
         node.inbox.consider(envelope, stored)
     }
 
@@ -107,6 +108,7 @@ internal class Link(private val node: Node, private val initiator: Boolean, priv
     }
 
     override fun consider(envelope: Envelope) {
+        if (status == STORED) node.inbox.awaitingAck.add(envelope.id)
         if (status != KNOWN) arrived.addLast(envelope to (status == STORED))
     }
 

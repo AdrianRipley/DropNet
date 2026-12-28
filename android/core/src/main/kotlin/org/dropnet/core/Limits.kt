@@ -120,9 +120,11 @@ internal class Tries(private val limit: Int = Limits.TRIED_PER_WINDOW, private v
 internal class Window(private val limit: Int, private val span: Long = Limits.WINDOW_MILLIS) {
     private val times = ArrayDeque<Long>()
 
-    fun full(now: Long): Boolean {
+    fun full(now: Long) = left(now) == 0
+
+    fun left(now: Long): Int {
         while (times.isNotEmpty() && now - times.first() >= span) times.removeFirst()
-        return times.size >= limit
+        return (limit - times.size).coerceAtLeast(0)
     }
 
     fun add(now: Long) {

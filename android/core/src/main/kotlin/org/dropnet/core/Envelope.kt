@@ -66,5 +66,6 @@ internal class Envelope(val raw: ByteArray) {
 internal class Receipt(val raw: ByteArray) {
     init { require(raw.size == RECEIPT_BYTES && raw[0] == RECEIPT.toByte()) { "not a receipt" } }
     val expires = raw.number(1, 4)
-    val id = idOf(commitOf(raw.copyOfRange(37, 53)), raw.copyOfRange(1, 5), raw.copyOfRange(5, 37))
+    val commit: ByteArray get() = commitOf(raw.copyOfRange(37, 53))
+    val id = idOf(commit, raw.copyOfRange(1, 5), raw.copyOfRange(5, 37))
 }

@@ -12,14 +12,25 @@ import java.security.SecureRandom
 internal class Inbox(private val db: Db, private val identity: LocalIdentity?, private val vault: KeyVault, private val clock: Clock,
                      private val hold: Hold, private val stats: Stats, private val random: SecureRandom,
                      private val changed: (Change) -> Unit) {
+    private var disabling = false
     var receipts = db.query(Sql.META_GET, "receipts") { it.long(0) }.firstOrNull() != 0L
         set(value) {
+            // Stop publishing immediately, even if the preference cannot yet be saved.
+            if (!value) {
+                field = false
+                disabling = true
+            }
             db.transaction {
                 db.exec(Sql.META_SET, "receipts", if (value) 1 else 0)
-                if (!value) db.exec(Sql.DUE_CLEAR)
+                if (!field) db.exec(Sql.DUE_CLEAR)
             }
+            disabling = false
             field = value
         }
+
+    fun retryDisable() {
+        if (disabling) receipts = false
+    }
 
     /** Stored envelopes may be waiting to be opened: after a start, and when a contact has been verified. */
     var unopened = true
@@ -34,6 +45,9 @@ internal class Inbox(private val db: Db, private val identity: LocalIdentity?, p
     private var newest: Pair<ByteArray, Long>? = null
     private var rotationHour: Long? = null
     private val refused = LinkedHashSet<Id>()
+
+    // The link opens these only after handing its answers to the transport or ending.
+    val awaitingAck = HashSet<Id>()
 
     /** An envelope that was just stored or refused; a refused one is tried once if it is live. */
     fun consider(envelope: Envelope, stored: Boolean) {
@@ -59,11 +73,15 @@ internal class Inbox(private val db: Db, private val identity: LocalIdentity?, p
             return
         }
         val hour = clock.hour()
-        val batch = db.query(Sql.WITH_STATE, Opening.NOT_TRIED, hour, hour + MAX_AHEAD_HOURS) {
+        val batch = db.query(Sql.WITH_STATE, Opening.NOT_TRIED, hour, hour + MAX_AHEAD_HOURS, 64 + awaitingAck.size) {
             Triple(it.bytes(0), if (it.isNull(1)) null else it.bytes(1), it.long(2)) to it.long(3)
         }
+        var tried = 0
         for ((item, time) in batch) {
             val (id, raw, expires) = item
+            if (awaitingAck.isNotEmpty() && id.size == 16 && Id(id) in awaitingAck) continue
+            if (tried == 64) break
+            tried++
             val envelope = hold.checked(id, raw, expires) ?: continue
             if (!isLive(expires, clock.hour())) continue
             val arrived = try { open(envelope, true, time) } catch (_: IllegalArgumentException) {
@@ -73,7 +91,7 @@ internal class Inbox(private val db: Db, private val identity: LocalIdentity?, p
             if (arrived) changed(Change.ARRIVED)
         }
         // Only now: after a write that failed they are tried again.
-        unopened = batch.size == 64
+        unopened = tried == 64
     }
 
     /** Contacts changed: envelopes whose sender was unknown are tried again, also those that were refused for lack of room. */
@@ -124,7 +142,7 @@ internal class Inbox(private val db: Db, private val identity: LocalIdentity?, p
             envelope.expires * HOUR_MILLIS, id, null, MessageState.RECEIVED.ordinal, 1, if (text) 0 else 1)
         if (row < 0) return Opening.NOT_FOR_US
         db.insert(Sql.DELIVERED_INSERT, from, envelope.commit, envelope.expires * HOUR_MILLIS + GuardedClock.MAX_LEAD_MILLIS)
-        if (text && opened.wantsReceipt && receipts)
+        if (text && opened.wantsReceipt && receipts && db.count(Sql.RECEIPT_HAS, id) == 0)
             db.insert(Sql.DUE_INSERT, id, envelope.receipt(opened.token).raw, envelope.expires,
                 clock.now() + Limits.receiptDelay(random), sender.contact.id)
         opened.receiveKey()?.let { (last, key) ->
@@ -140,19 +158,24 @@ internal class Inbox(private val db: Db, private val identity: LocalIdentity?, p
      * A clock rollback must never shorten the delay.
      */
     fun release(now: Long) {
+        retryDisable()
         var released = 0
-        for ((id, raw) in db.query(Sql.DUE_READY, now) { it.bytes(0) to it.bytes(1) }) {
-            // A row that does not hold a receipt just goes.
-            val receipt = try { Receipt(raw) } catch (_: IllegalArgumentException) { null }
-            db.transaction {
-                db.exec(Sql.DUE_DELETE, id)
-                if (receipts && receipt != null && receipt.id.bytes.contentEquals(id) &&
-                    isLive(receipt.expires, clock.hour()) && hold.learn(receipt, own = true) == STORED)
-                    released++
+        try {
+            for ((id, raw) in db.query(Sql.DUE_READY, now) { it.bytes(0) to it.bytes(1) }) {
+                // A row that does not hold a receipt just goes.
+                val receipt = try { Receipt(raw) } catch (_: IllegalArgumentException) { null }
+                val published = db.transaction {
+                    db.exec(Sql.DUE_DELETE, id)
+                    receipts && receipt != null && receipt.id.bytes.contentEquals(id) &&
+                        isLive(receipt.expires, clock.hour()) && hold.learn(receipt, own = true) == STORED
+                }
+                if (published) released++
             }
+        } finally {
+            // Each release commits separately. A later failure leaves the earlier ones available.
+            stats.add("receipts_released", released)
+            if (released > 0) changed(Change.OFFER)
         }
-        stats.add("receipts_released", released)
-        if (released > 0) changed(Change.OFFER)
     }
 
     fun nextRelease(): Long? = db.query(Sql.DUE_NEXT) { if (it.isNull(0)) null else it.long(0) }.first()

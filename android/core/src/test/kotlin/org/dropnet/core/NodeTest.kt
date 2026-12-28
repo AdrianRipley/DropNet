@@ -37,6 +37,146 @@ class NodeTest {
 
     // Delivery, receipts, cancellation
 
+    @Test fun maintenanceLeavesAnArrivalToTheLinkUntilItsAck() {
+        alice.node.send(toBob, "private", 3)
+        val envelope = Envelope(exported(alice).drop(FILE_MAGIC.size + 2).toByteArray())
+        val link = bob.node.open(false, "peer", LinkKind.BLUETOOTH) as Link
+        assertEquals(STORED, link.admit(envelope))
+        link.consider(envelope)
+        bob.node.maintain()
+        assertEquals(0, bob.count("message"))
+        link.end()
+        assertEquals(1, bob.count("message"))
+    }
+
+    @Test fun failedDisableStopsReleaseAndIsRetried() {
+        alice.node.send(toBob, "private", 3)
+        meet(alice, bob)
+        bob.db.failing = { it == Sql.DUE_CLEAR }
+        assertTrue(runCatching { bob.node.receipts = false }.isFailure)
+        bob.db.failing = { false }
+        time.advance(61 * minute)
+        bob.node.maintain()
+        bob.restart(close = false)
+        assertEquals(0, bob.count("receipt"))
+        assertEquals(0, bob.count("due"))
+        assertFalse(bob.node.receipts)
+    }
+
+    @Test fun reEnablingAfterFailedDisableDoesNotPublishOldConfirmations() {
+        alice.node.send(toBob, "private", 3)
+        meet(alice, bob)
+        bob.db.failing = { it == Sql.META_SET }
+        assertTrue(runCatching { bob.node.receipts = false }.isFailure)
+        bob.db.failing = { false }
+        bob.node.receipts = true
+        assertEquals(0, bob.count("due"))
+    }
+
+    @Test fun replacingTheVerifiedKeyDropsPendingConfirmationsEvenAfterTextDeletion() {
+        alice.node.send(toBob, "private", 3)
+        meet(alice, bob)
+        assertTrue(bob.node.delete(only(bob, toAlice).id))
+        bob.node.addContact(alice.name, carol.code(), false)
+        assertEquals(1, bob.count("due"))
+        assertTrue(bob.node.verify(toAlice, carol.node.me!!))
+        bob.restart()
+        assertEquals(0, bob.count("due"))
+        assertEquals(1, bob.count("delivered"))
+    }
+
+    @Test fun legacyPendingReceiptIsNotAssignedToAReplacementKey() {
+        alice.node.send(toBob, "old key", 3)
+        meet(alice, bob)
+        restoreLegacyQueue()
+        // Version one kept both the old text and pending receipt on replacement.
+        val replacement = carol.node.me!!
+        bob.db.exec(Sql.CONTACT_UPDATE, replacement.ed, replacement.x, ContactState.VERIFIED.ordinal, null, null, toAlice)
+        bob.restart(close = false)
+        assertEquals(0, bob.count("due"))
+        assertEquals(1, bob.count("message"))
+        assertEquals(1, bob.count("delivered"))
+    }
+
+    @Test fun schemaTwoChecksTheOriginalSenderEvenAfterTextDeletion() {
+        val toCarol = bob.knows(carol)
+        alice.node.send(toBob, "old key", 3)
+        carol.node.send(carol.knows(bob), "keep", 3)
+        meet(alice, bob)
+        meet(carol, bob)
+        for (id in listOf(toAlice, toCarol)) assertTrue(bob.node.delete(only(bob, id).id))
+        bob.node.close()
+        // Version two kept the queue on verified replacement, with the same contact id.
+        val replacement = testIdentity("new").public
+        bob.db.exec(Sql.CONTACT_UPDATE, replacement.ed, replacement.x, ContactState.VERIFIED.ordinal, null, null, toAlice)
+        bob.db.exec(Sql.DUE_INSERT, ByteArray(16), ByteArray(1), 0, 0, toCarol)
+        bob.db.exec(Sql.META_SET, "schema", 2)
+        bob.db.failing = { it == Sql.META_SET }
+        assertThrows(java.sql.SQLException::class.java) { bob.restart(close = false) }
+        bob.db.failing = { false }
+        assertEquals(3, bob.count("due"))
+        bob.restart(close = false)
+        assertEquals(1, bob.count("due"))
+        assertEquals(1, bob.count("due", "contact = $toCarol"))
+        assertEquals(2, bob.count("delivered"))
+        time.advance(61 * minute)
+        bob.node.maintain()
+        assertEquals(1, bob.count("receipt"))
+    }
+
+    @Test fun upgradeReadsTheSameContactOnlyOncePerPage() {
+        repeat(2) { alice.node.send(toBob, "keep $it", 3) }
+        meet(alice, bob)
+        bob.node.close()
+        bob.db.exec(Sql.META_SET, "schema", 2)
+        val seen = mutableListOf<String>()
+        bob.db.seen = seen
+        bob.restart(close = false)
+        assertEquals(2, bob.count("due"))
+        assertEquals(1, seen.count { it == Sql.CONTACT_BY_ID })
+    }
+
+    @Test fun aReceiptInTheSameFileBatchDoesNotLeaveAnotherConfirmationPending() {
+        alice.node.send(toBob, "closed", 3)
+        val first = exported(alice)
+        assertTrue(alice.node.cancel(only(alice, toBob).id))
+        val both = first + exported(alice).drop(FILE_MAGIC.size).toByteArray()
+        assertEquals(2, bob.node.import(both.inputStream()).stored)
+        assertEquals(1, bob.count("message"))
+        assertEquals(1, bob.count("receipt"))
+        assertEquals(0, bob.count("due"))
+    }
+
+    @Test fun receiptFrameRollbackDoesNotChargeTheWindow() {
+        val peer = stranger("relay")
+        val receipts = fresh(Limits.RECEIPTS_PER_WINDOW, 1).map { it.second }
+        var inserts = 0
+        peer.db.failing = { it == Sql.RECEIPT_INSERT && ++inserts == 2 }
+        assertTrue(runCatching { peer.node.hold.learnAll(receipts.take(2)) }.isFailure)
+        peer.db.failing = { false }
+        assertEquals(0, peer.count("receipt"))
+        assertEquals(Limits.RECEIPTS_PER_WINDOW, receipts.chunked(RECEIPTS_PER_FRAME).sumOf(peer.node.hold::learnAll))
+    }
+
+    @Test fun aLaterFailureDoesNotHideTheReceiptAlreadyPublished() {
+        alice.node.send(toBob, "one", 3)
+        alice.node.send(toBob, "two", 3)
+        meet(alice, bob)
+        bob.changes.clear()
+        time.advance(61 * minute)
+        var inserts = 0
+        bob.db.failing = { it == Sql.RECEIPT_INSERT && ++inserts == 2 }
+        bob.node.maintain()
+        assertEquals(1, bob.count("receipt"))
+        assertEquals(1, bob.count("due"))
+        assertEquals(1L, bob.node.counters()["receipts_released"])
+        assertTrue(Change.OFFER in bob.changes)
+        bob.db.failing = { false }
+        bob.node.maintain()
+        assertEquals(2L, bob.node.counters()["receipts_released"])
+        assertEquals(0, bob.count("due"))
+    }
+
     @Test fun stoppingConfirmationsIsAtomicAndDoesNotRecallPublishedReceiptsOrPreventCancellation() {
         alice.node.send(toBob, "public", 3)
         meet(alice, bob)
@@ -259,6 +399,9 @@ class NodeTest {
         bob.shift = -25 * HOUR_MILLIS
         bob.restart()
         assertTrue(bob.node.inbox.announcement(time.wall + bob.shift).isEmpty())
+        assertEquals(SendResult.FULL, bob.node.send(toAlice, "no announcement", 3))
+        assertEquals(0, bob.count("message"))
+        assertEquals(0, bob.count("envelope"))
         assertEquals(Limits.RECEIVE_KEYS, bob.vault.secrets.size)
         assertTrue(bob.vault.deleted.isEmpty())
         val wire = Sealing.seal(alice.identity!!, bob.identity!!.public, "old key", time.wall,
@@ -298,7 +441,7 @@ class NodeTest {
         val victim = peer.db.query(Sql.RECEIPT_LEAST) { hex(it.bytes(0)) }.single()
         peer.db.raw("INSERT INTO envelope SELECT CAST(printf('%016d', rowid) AS BLOB), NULL, expires, 0, '', 0, 1, 0 " +
             "FROM receipt LIMIT ${Limits.OTHER_IDS - 1}")
-        peer.db.insert(Sql.ENVELOPE_REMEMBER, incoming.id.bytes, incoming.expires, time.wall)
+        peer.db.insert(Sql.ENVELOPE_REMEMBER, incoming.id.bytes, incoming.expires, time.wall, Opening.NOT_FOR_US)
         assertEquals(1, peer.node.import(file(listOf(incoming.raw))).stored)
         peer.restart()
         assertEquals(Limits.OTHER_IDS, peer.count("envelope", "held = 0"))
@@ -307,6 +450,12 @@ class NodeTest {
         assertEquals(0, peer.count("envelope", "id = x'${hex(incoming.id.bytes)}'"))
         val reader = stranger("reader")
         assertEquals(Limits.RECEIPTS, reader.node.import(exported(peer).inputStream()).stored)
+        // Knowing this id from a receipt alone gives it no priority, even after a restart.
+        val forgotten = many.single { hex(it.second.id.bytes) == victim }.second
+        assertEquals(REFUSED, peer.node.hold.learn(forgotten))
+        peer.db.exec(Sql.RECEIPT_DELETE, incoming.id.bytes)
+        assertEquals(STORED, peer.node.hold.learn(forgotten))
+        assertEquals(1, peer.count("receipt", "id = x'$victim' AND had = 0"))
         peer.assertConsistent()
     }
 
@@ -976,6 +1125,12 @@ class NodeTest {
         assertEquals(listOf(Limits.CARRIED - 3, 3, 10), listOf(alice.node.overview().carried, alice.count("envelope", "own = 1"),
             alice.count("envelope", "held = 0")))
         assertTrue(given.all { alice.node.hold.envelope(it.first.id) != null })
+        // A failed send must not count an eviction that rolled back.
+        alice.db.failing = { it == Sql.MESSAGE_INSERT }
+        assertEquals(SendResult.FULL, alice.node.send(toBob, "rollback", 3))
+        alice.db.failing = { false }
+        assertEquals(10, alice.count("envelope", "held = 0"))
+        assertEquals(10L, alice.node.counters()["envelopes_evicted"])
         // An own message always finds a place.
         assertEquals(SendResult.SAVED, alice.node.send(toBob, "one more", 3))
         assertEquals(listOf(Limits.CARRIED - 4, 4), listOf(alice.node.overview().carried, alice.count("envelope", "own = 1 AND held = 1")))

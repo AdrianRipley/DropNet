@@ -176,8 +176,14 @@ class ScreenDriver(val test: SelfTestInstrumentation) {
         }
     }
 
+    /** A navigation check expects a specific destination. Retrying on a stale tree can skip it. */
+    fun backOnce() {
+        check(phone.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)) { "Back was refused" }
+        settle()
+    }
+
     /**
-     * One step back. A slow phone may lose it, or use it to close the keyboard: if nothing has changed after a while it is sent again.
+     * A slow phone may lose Back, or use it to close the keyboard: if nothing has changed after a while it is sent again.
      * The app may do it a little later: look for what comes next before opening something else.
      */
     fun back() {

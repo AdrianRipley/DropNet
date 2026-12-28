@@ -2,6 +2,7 @@
 @file:Suppress("MissingPermission", "DEPRECATION")
 package org.dropnet.demo
 
+import android.app.ActivityManager
 import android.bluetooth.*
 import android.bluetooth.le.*
 import android.content.*
@@ -9,7 +10,6 @@ import android.location.LocationManager
 import android.os.*
 import android.provider.Settings
 import org.dropnet.core.*
-import java.util.UUID
 import kotlin.random.Random
 
 internal class BleTransport(
@@ -17,6 +17,7 @@ internal class BleTransport(
     private val worker: Handler,
     private val node: NodeApi,
     private val schedule: BleWindows,
+    private val peers: BlePeers,
     private val alarm: (Long) -> Unit,
     private val catchUp: () -> Unit,
     private val state: (Host.Radio) -> Unit,
@@ -24,14 +25,10 @@ internal class BleTransport(
 ) {
     private val manager = context.getSystemService(BluetoothManager::class.java)
     private val adapter get() = manager?.adapter
-    private val labels = object : LinkedHashMap<String, String>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>) = size > 256
-    }
-    private val pauses = BlePauses()
     private val links = mutableSetOf<BleLink>()
     private var offerDue = false
     private var nextOffer = 0L
-    private val slots = BleSlots<BluetoothDevice>()
+    private val slots = BleSlots<BluetoothDevice>(Build.VERSION.SDK_INT, context.getSystemService(ActivityManager::class.java).isLowRamDevice)
     private val power = context.getSystemService(PowerManager::class.java)
     private var scanError = false
     private var scanDue = Long.MAX_VALUE
@@ -41,6 +38,11 @@ internal class BleTransport(
     private var visible = false
     private var server: BleServer? = null
     private var scan: ScanCallback? = null
+    private val filters = listOf(ScanFilter.Builder().setServiceUuid(ParcelUuid(SERVICE)).build())
+    private var background = false
+    private var foreground = false
+    private var delivery = ScanDelivery(false, false)
+    private var twoMegabit = false
     private val scanStep = Runnable {
         catchUp()
         scheduleScan()
@@ -55,7 +57,6 @@ internal class BleTransport(
     private fun now() = SystemClock.elapsedRealtime()
 
     fun offered() {
-        pauses.offered()
         if (!running || offerDue) return
         offerDue = true
         worker.postDelayed(offer, maxOf(0, nextOffer - now()))
@@ -63,8 +64,8 @@ internal class BleTransport(
 
     private fun link(device: BluetoothDevice, central: Boolean): BleLink {
         catchUp()
-        val label = labels.getOrPut(device.address) { UUID.randomUUID().toString() }
-        val encounter = pauses.Encounter(label, central)
+        val label = peers.label(device.address)
+        val encounter = peers.pauses.Encounter(label, central)
         val wake = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "DropNet:link")
         wake.setReferenceCounted(false)
         wake.acquire(100_000L)
@@ -89,6 +90,8 @@ internal class BleTransport(
         if (!active) return
         retryAt = Long.MAX_VALUE
         val radio = adapter ?: return
+        // A missing advertiser is common on scan-only controllers. Do not retry every ten seconds.
+        if (radio.bluetoothLeAdvertiser == null) return
         server = BleServer(worker, radio, accept = { device, mtu ->
             if (!slots.subscribe(device, now())) null else link(device, false).apply { mtuChanged(mtu) }
         }, changed = ::scheduleScan, advertised = {
@@ -124,37 +127,48 @@ internal class BleTransport(
         })
     }
 
+    fun matches(results: List<ScanResult>) {
+        if (!active) return
+        scanError = false
+        for (result in results) {
+            if (slots.full) return
+            val device = result.device
+            if (!result.usable() || !peers.canCall(device.address, now())) continue
+            if (slots.call(device, now())) link(device, true).connect(context, twoMegabit)
+        }
+    }
+
     private fun startScan(mode: BleWindows.Mode) {
         val callback = object : ScanCallback() {
-            override fun onScanResult(callbackType: Int, result: ScanResult) {
-                worker.post {
-                    if (scan !== this) return@post
-                    scanError = false
-                    val device = result.device
-                    val label = labels[device.address]
-                    if (label != null && pauses.blocked(label, now())) return@post
-                    if (slots.call(device, now())) link(device, true).connect(context)
-                }
+            override fun onScanResult(callbackType: Int, result: ScanResult) = onBatchScanResults(listOf(result))
+
+            override fun onBatchScanResults(results: List<ScanResult>) {
+                worker.post { if (scan === this) matches(results) }
             }
 
             override fun onScanFailed(errorCode: Int) {
-                worker.post { if (scan === this) scanFailed() }
+                worker.post { if (scan === this) scanFailed(errorCode, false) }
             }
         }
         scan = callback
-        val filters = listOf(ScanFilter.Builder().setServiceUuid(ParcelUuid(SERVICE)).build())
         val power = if (mode == BleWindows.Mode.FAST) ScanSettings.SCAN_MODE_LOW_LATENCY else ScanSettings.SCAN_MODE_LOW_POWER
         try {
             checkNotNull(adapter?.bluetoothLeScanner).startScan(filters, ScanSettings.Builder().setScanMode(power).build(), callback)
             if (mode == BleWindows.Mode.CONTINUOUS && !scanError) event("ble scan continuous")
-        } catch (_: RuntimeException) { scanFailed() }
+        } catch (_: RuntimeException) { scanFailed(0, false) }
     }
 
-    private fun scanFailed() {
-        scan = null
+    fun scanFailed(code: Int, listener: Boolean) {
+        if (listener && !schedule.pending) return
+        val throttled = Build.VERSION.SDK_INT >= 33 && code == ScanCallback.SCAN_FAILED_SCANNING_TOO_FREQUENTLY
+        if (listener) {
+            ScanReceiver.stop(context)
+            delivery.rejected(throttled)
+        }
+        stopScan()
         if (!scanError) event("ble scan failed")
         scanError = true
-        schedule.failed(now())
+        schedule.failed(now(), throttled, listener)
         scheduleScan()
     }
 
@@ -169,14 +183,25 @@ internal class BleTransport(
         if (time >= retryAt) startServer()
         server?.tick(time)
         val before = schedule.mode
+        val listening = schedule.pending
         val interactive = power.isInteractive
         val renew = before != null && time >= scanDue
-        scanDue = schedule.tick(time, interactive, slots.outgoing)
+        val listen = background && !delivery.callbackOnly
+        scanDue = schedule.tick(time, interactive && (foreground || !listen), slots.full, listen)
         worker.removeCallbacks(scanStep)
         val due = minOf(scanDue, retryAt, server?.nextCheck ?: Long.MAX_VALUE)
         if (due != Long.MAX_VALUE) worker.postDelayed(scanStep, maxOf(1, due - now()))
         alarm(if (interactive) Long.MAX_VALUE else due)
-        if (before != schedule.mode || renew) {
+        if (listening != schedule.pending) {
+            if (!schedule.pending) ScanReceiver.stop(context) else {
+                val code = try {
+                    ScanReceiver.start(context, checkNotNull(adapter?.bluetoothLeScanner), filters, delivery.delay)
+                } catch (_: RuntimeException) { -1 }
+                if (code != 0) return scanFailed(code, true)
+                event("ble scan continuous")
+            }
+        }
+        if (before != schedule.mode || renew || listening != schedule.pending) {
             stopScan()
             schedule.mode?.let { startScan(it) }
         }
@@ -200,8 +225,10 @@ internal class BleTransport(
         }
     }
 
-    fun start() {
-        if (running) return
+    fun start(background: Boolean, foreground: Boolean) {
+        this.background = background
+        this.foreground = foreground
+        if (running) return scheduleScan()
         val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
         filter.addAction(Intent.ACTION_SCREEN_ON)
         filter.addAction(Intent.ACTION_SCREEN_OFF)
@@ -216,6 +243,10 @@ internal class BleTransport(
         try {
             val radio = adapter ?: return state(Host.Radio.UNSUPPORTED)
             if (!radio.isEnabled) return state(Host.Radio.BLUETOOTH_OFF)
+            twoMegabit = runCatching { radio.isLe2MPhySupported }.getOrDefault(false)
+            delivery = runCatching {
+                ScanDelivery(radio.isOffloadedFilteringSupported, radio.isOffloadedScanBatchingSupported)
+            }.getOrElse { ScanDelivery(false, false) }
             active = true
             reportState()
             startServer()
@@ -234,6 +265,7 @@ internal class BleTransport(
         alarm(Long.MAX_VALUE)
         links.toList().forEach { it.stop() }
         stopScan()
+        if (schedule.pending) ScanReceiver.stop(context)
         schedule.reset()
         server?.stop()
         server = null

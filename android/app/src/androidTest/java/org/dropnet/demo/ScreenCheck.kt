@@ -567,16 +567,30 @@ object ScreenCheck {
         on.tap(R.string.tab_network)
         on.reach(on.words(R.string.about_title))
         on.tap(R.string.about_title)
-        on.tap(R.string.licence_zxing)
-        on.seePart("Apache License")
-        on.back()
-        on.see(R.string.licences_title)
-        on.back()
+        licence(R.string.licence_zxing)
+        on.backOnce()
         on.see(R.string.files_title)
-        on.back()
+        on.backOnce()
         on.see(R.string.message_new)
-        on.back()
+        on.backOnce()
         on.until("the last \"back\" leaves the app") { on.away() }
+    }
+
+    private fun licence(row: Int) {
+        val (heading, body) = when (row) {
+            R.string.licence_zxing -> "Apache License" to "Version 2.0, January 2004"
+            R.string.licence_bouncy -> "Bouncy Castle" to "Permission is hereby granted, free of charge"
+            R.string.licence_dropnet -> "GNU GENERAL PUBLIC LICENSE" to "Version 3, 29 June 2007"
+            else -> error("Unknown licence")
+        }
+        // The list itself mentions Apache License and Bouncy Castle. Wait for the loaded file.
+        on.see(R.string.licences_title)
+        check(!on.finds(body)) { "The licence check also matches the list" }
+        on.tap(row)
+        on.seePart(body)
+        on.seePart(heading)
+        on.backOnce()
+        on.see(R.string.licences_title)
     }
 
     private fun longConversation() {
@@ -671,12 +685,9 @@ object ScreenCheck {
         on.tap(R.string.about_title)
         on.see(R.string.licences_title)
         on.look("35-about")
-        for ((row, part) in listOf(R.string.licence_dropnet to "GNU GENERAL PUBLIC LICENSE", R.string.licence_bouncy to "Bouncy Castle", R.string.licence_zxing to "Apache License")) {
-            on.tap(row)
-            on.seePart(part)
-            on.back()
-            on.see(R.string.licences_title)
-        }
+        licence(R.string.licence_dropnet)
+        licence(R.string.licence_bouncy)
+        licence(R.string.licence_zxing)
     }
 
     private fun picking(action: String, uri: Uri, what: () -> Unit) {
