@@ -32,4 +32,5 @@ pyz = PYZ(analysis.pure)
 exe = EXE(
     pyz, analysis.scripts, analysis.binaries, analysis.datas,
     name=name, console=True, upx=False,
+    icon=str(packaging_dir / 'dropnet.ico') if sys.platform == 'win32' else None,
 )

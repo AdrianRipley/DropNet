@@ -48,6 +48,12 @@ The [Python package](node/pyproject.toml) declares these dependencies separately
 | `zeroconf` 0.154.1 (optional) | LGPL-2.1-or-later | mDNS on the local network |
 | `ifaddr` 0.2.0 (optional) | MIT | local network interfaces |
 
+The local page includes the unmodified variable fonts
+[Rethink Sans 1.001](node/dropnet_node/web/static/OFL-RethinkSans.txt) for text and
+[Spline Sans Mono 1.004](node/dropnet_node/web/static/OFL-SplineSansMono.txt) for times,
+states and safety numbers. Both use the SIL Open Font License 1.1. Open the licence
+section of Network to read the texts offline.
+
 The [standalone Linux carrier](node/scripts/carrier.sha256) bundles Python
 sources and notices for Bleak (common and BlueZ modules), typing-extensions,
 dbus-fast, zeroconf and ifaddr. It needs a separate Python installation.

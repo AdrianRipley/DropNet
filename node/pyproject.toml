@@ -32,4 +32,8 @@ version = { attr = "dropnet_node.app.VERSION" }
 
 [tool.setuptools.package-data]
 dropnet_node = ["cli_strings.json", "dropnet.service"]
-"dropnet_node.web" = ["static/*"]
+"dropnet_node.web" = [
+    "static/index.html", "static/app.js", "static/style.css", "static/strings.json", "static/icon.svg",
+    "static/RethinkSans.ttf", "static/SplineSansMono.ttf",
+    "static/OFL-RethinkSans.txt", "static/OFL-SplineSansMono.txt",
+]
