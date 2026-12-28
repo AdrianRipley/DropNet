@@ -78,6 +78,9 @@ jobs:
           sh gradlew --no-daemon --no-build-cache --dependency-verification=strict --offline :app:clean :core:clean :app:assembleRelease
           sha256sum "$RUNNER_TEMP/first.apk" "$apk"
           cmp "$RUNNER_TEMP/first.apk" "$apk"
+      - name: Check release signing and update metadata with a disposable key
+        working-directory: android
+        run: bash ../.github/ci/android-signing.sh
 
   emulator:
     needs: android

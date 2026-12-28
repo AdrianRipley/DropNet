@@ -131,7 +131,10 @@ message's copy count. A cancelled send stays cancelled even if a receipt arrives
 
 A name is a local label. A code binds two public keys. A pending contact needs
 [verification](GUIDE.md#adding-a-person). A changed code blocks new sends until
-resolved. A verified replacement invalidates the cached receive key and
+the person confirms the chosen code, even when keeping the earlier one.
+While blocked, the person can cancel all outstanding sends to the earlier code
+at once. Otherwise the queue remains active. A receipt belongs to the code
+used at sealing. A verified replacement invalidates the cached receive key and
 withdraws the old contact's unpublished confirmations. Removing a contact
 also deletes the conversation and cancels outstanding sends. Replay records
 survive both text and contact deletion.
@@ -193,8 +196,10 @@ identity has no personal conversations.
 
 ## 8. Test report
 
-Reports can include software and system details, counters and recent events
-with relative times. Review and redact before [sharing extracts](../TESTING.md#report).
+The shareable preview includes app version, OS name and major version,
+role, link states, counters and durations relative to startup. Leave out
+names, addresses, text, device model, maker, exact OS build and wall-clock
+times. Check the preview before [sharing extracts](../TESTING.md#report).
 Event buffers can lose older entries on overflow or restart.
 
 ## 9. Design and review requirements

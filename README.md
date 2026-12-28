@@ -7,7 +7,7 @@
 
 DropNet carries end-to-end encrypted text messages from device to device. It needs no Internet
 connection, central server or account. Devices that meet can exchange messages by Bluetooth,
-over a local network or in a file. They carry other people's messages without reading them.
+over a local network or in a file. A carrier only needs the sealed copy and its public metadata.
 
 **0.7.0-dev is an unreleased test version.** Use invented messages only. The design and code
 await independent security review. A message can take hours or days and may never arrive.
@@ -16,21 +16,23 @@ Do not rely on DropNet for emergencies, sensitive messages or anonymity.
 ## Start here
 
 1. Choose a [program](#versions) for each person. Use **[protocol 4](protocol/SPEC.md)** on both ends.
-2. Follow the [guide](docs/GUIDE.md#first-message) to add and verify each other. Check both clocks.
-3. Send a test message. Look for it in the other person's chat. **Travelling** only means a
-   neighbour reported storing a copy. [What the states mean](docs/GUIDE.md#what-the-states-mean)
+   The old Android demo sends **plaintext**. Stop it and [read the data-loss warning](docs/ANDROID_RELEASE.md#the-plaintext-demo).
+   For Android see [build, install and update](docs/ANDROID.md). The unsigned candidate cannot be installed.
+2. Check both clocks. Choose whether to take part under **Network**. You can pause there too.
+   Pausing stops automatic exchanges here. Copies already handed over can keep moving.
+3. [Verify each other's codes](docs/GUIDE.md#adding-a-person) and send an invented text.
+   Look for it in the other person's chat. Each side makes its own trust decision.
 
 To help without installing an app, [run a short offline check](CONTRIBUTING.md#start-with-one-check).
 
 ## Why it exists
 
 DropNet aims to be a decentralised network of people who lend their devices to carry each other's messages.
-Nobody owns it and nobody stands above the others: it rests on trust and mutual help, and its code is open to
-everyone. Two ideas guide it:
+It rests on trust and mutual help. Its code is open to everyone.
 
-- **No centre to block.** Messages do not cross the Internet, and there is no server, company or provider in
-  the middle that could be told to stop them. Copies wait on many devices: when one goes quiet, others may
-  still carry a copy.
+- **No central service.** Messages can move entirely offline. A file provider or network tunnel
+  can still use the Internet. Choose local storage to keep exports offline. When one device
+  goes quiet, others may still carry a copy.
 - **For when the Internet is off.** A storm or a disaster can break it, and somebody can switch it off on
   purpose. People still meet, and messages can move with them. This suits news that can wait, such as "we are
   all fine here", never a call for help.
@@ -45,17 +47,31 @@ file transfers between two people, no message can get through.
 
 **None of this means that nothing can stop it.** Bluetooth can be jammed, devices can be taken or switched
 off, a carrier can throw copies away, a store can refuse the app, and anyone nearby can see that a device takes
-part. Nearby observers can also recognise copies of the same envelope. See
+part. Observers can recognise repeated copies, match receipts to envelopes and infer
+activity from timing, size and expiry. See
 [what DropNet does not protect against](docs/THREAT_MODEL.md#explicitly-absent-protections).
+
+## Following a message
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/how-it-travels-dark.png">
   <img src="docs/pictures/how-it-travels-light.png" width="1200" alt="Phones offer copies when people meet. Waiting: no other phone has taken a copy yet. Travelling: another phone has taken a copy. Delivered: their phone got it, they may not have read it. By Bluetooth, phone to phone. Can take days, or never arrive. In development, not released.">
 </picture>
 
+| [State](docs/GUIDE.md#what-the-states-mean) | What you know |
+|---|---|
+| Waiting | No storage report yet. A file can carry the message without a report |
+| Travelling | At least one neighbour reported storage. Reports can repeat and copies can be lost |
+| Delivered | A matching receipt came back. Reading remains unknown |
+
+If a contact's code changes, new messages are blocked. [Check the code again](docs/GUIDE.md#adding-a-person)
+even to keep the previous one. You can stop all pending sends to the earlier code together.
+Earlier copies may still reach the old phone.
+
 ## Versions
 
-The Python package uses `0.7.0.dev0`. The Apple project uses `0.7.0` build 4.
+Android uses build 5. The Python package uses `0.7.0.dev0`. The Apple project uses
+`0.7.0` build 4. Computer and Apple artifacts are development previews.
 
 | Program and guide | Ways to meet |
 |---|---|
@@ -63,7 +79,7 @@ The Python package uses `0.7.0.dev0`. The Apple project uses `0.7.0` build 4.
 | [iOS and iPadOS 17 or later, macOS 14 or later](apple/README.md) | BLE, local network and files |
 | [Linux, macOS and Windows](node/README.md), Python 3.11+ | Files, optional local network and BLE. On macOS and Windows this program can only initiate BLE links |
 | [Windows and Linux executable](node/README.md#windows-and-linux-executable), Python included | Windows x64, Linux x86_64 or ARM64 (glibc 2.35+). Same links as the computer program |
-| [Linux carrier](node/README.md#standalone-carrier), one file for Python 3.11+ | BLE, local network and files, without an identity |
+| [Small Linux carrier](docs/LINUX_CARRIER.md), one file for Python 3.11+ | BLE, local network and files, without an identity |
 
 For Linux BLE use **BlueZ 5.69 or later**. Older versions can share notifications with other
 subscribers. See the [computer guide](node/README.md#use) for limitations and how to turn BLE off.
@@ -71,9 +87,6 @@ subscribers. See the [computer guide](node/README.md#use) for limitations and ho
 There is also a [small carrier in C](carrier/README.md). It can pass on envelopes and receipts
 but has no identity or message keys. **Its Zephyr firmware has never run on hardware.** It
 needs trusted time at every boot and 112 KiB of dedicated data flash for the 32-envelope build.
-
-The [v0.5.0-demo release](https://github.com/AdrianRipley/DropNet/releases/tag/v0.5.0-demo)
-sends **plaintext** on Android and cannot talk to this version.
 
 ## What a few carriers can do in a simulation
 
@@ -104,7 +117,8 @@ discovery, range, screen-off operation, flash endurance or power use.
 ## Take part
 
 [Contribute](CONTRIBUTING.md) a check, a correction or a review of the
-[security design](docs/SECURITY_DESIGN.md). Failed checks and unclear instructions help too.
+[security design](docs/SECURITY_DESIGN.md). See the [independent review brief](docs/REVIEW_BRIEF.md).
+Failed checks and unclear instructions help too.
 Report vulnerabilities [privately](SECURITY.md). See the [roadmap](ROADMAP.md),
 [manifesto](MANIFESTO.md) and [project origins and governance](GOVERNANCE.md).
 

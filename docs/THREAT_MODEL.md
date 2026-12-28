@@ -78,8 +78,9 @@ A continuous observer may infer when a device writes or receives. Storage replie
 are independent of private opening, but timing can still vary.
 
 **Protection from a wrong contact.** A substituted code can pin the wrong
-keys. [Check both codes](GUIDE.md#adding-a-person). A changed code can block
-new sends, but earlier copies may still reach whoever holds the old keys.
+keys. [Check both codes](GUIDE.md#adding-a-person). A changed code blocks
+new sends until explicit confirmation. Even after local cancellation,
+earlier copies may still reach whoever holds the old keys.
 
 **Compromise, revocation and erasure.** An unlocked or compromised endpoint
 can expose conversations and let someone write in the owner's name. A copied
@@ -94,8 +95,9 @@ There is no deniability or post-quantum protection.
 **Local traces.** DropNet does not encrypt the chat database itself. Python
 also stores unencrypted private key files. Key storage and SQLite do not
 share an atomic commit. An interruption can leave orphaned secrets. Recent
-neighbour labels, times, diagnostic events and counters can persist or appear
-in reports. Review software and system details before sharing. Operating-system
+neighbour labels, times, diagnostic events and counters can persist locally.
+Even relative times and counts in a shared report can identify an encounter.
+Review the preview before sharing. Operating-system
 logs, browser history, clipboards, screenshots, backups, database journals,
 old flash pages and exported files can retain information after deletion.
 A flash checksum does not authenticate storage against tampering.

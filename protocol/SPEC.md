@@ -23,8 +23,9 @@ address on it. Phones, computers and small always-on nodes speak the same protoc
   interoperability; the values given are the defaults of the reference implementations.
 
 Primitives: SHA-256, Ed25519 (RFC 8032, not prehashed), HPKE Base mode (RFC 9180) with
-DHKEM(X25519, HKDF-SHA256), HKDF-SHA256 and ChaCha20-Poly1305. Implementations use a maintained
-library and never their own primitives. Keys, `enc` and signatures have the byte order of their RFCs.
+DHKEM(X25519, HKDF-SHA256), HKDF-SHA256 and ChaCha20-Poly1305. The full nodes use library
+primitives. The keyless C carrier implements [SHA-256](../carrier/core/sha256.c) for public data.
+Keys, `enc` and signatures have the byte order of their RFCs.
 
 ## 2. Identity and contacts (codes and safety numbers as in the development version)
 
@@ -406,14 +407,14 @@ bytes, does not fit in them.
   also allows recognising a device by what it carries. On a local network the host name may identify it.
 - The fixed BLE service and DNS-SD type reveal participation when visible. Operating systems can
   restrict advertising and discovery in the background.
-- Anyone can create envelopes and receipts that mean nothing. Limits per neighbour bound the damage;
-  they do not prevent an attacker with many devices from crowding out others. A neighbour that keeps
+- Anyone can create envelopes and receipts that mean nothing. Limits per neighbour slow admission.
+  Even one persistent neighbour can fill free space over time. A neighbour that keeps
   envelopes to itself cannot be told from one that meets nobody.
 - Nobody guarantees delivery. A matching receipt reveals the secret, which the sender also knows.
   For an uncancelled message with no secret disclosure this normally indicates that the recipient
   device opened the envelope. It cannot establish authorship of the receipt or that a person read it.
-- A compromised or unlocked device reveals its messages and keys. Signatures let a recipient prove to
-  others who wrote a message. X25519 does not resist a future quantum computer.
+- A compromised or unlocked device can expose messages and enable use of its keys. Signatures let
+  others check which key signed a message. X25519 does not resist a future quantum computer.
 - Whoever holds the signing key of an identity can write in its name, and can also read what its contacts
   send to it afterwards, by announcing a receive key of their own (section 10). Whoever holds the permanent
   X25519 key can read what is sealed to it and close it with a receipt. If a key may have been copied, the

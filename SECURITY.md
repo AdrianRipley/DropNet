@@ -2,8 +2,9 @@
 
 Use invented messages only. The Android demo through v0.5.0-demo sends plaintext.
 The unreleased **0.7.0-dev** uses [end-to-end encryption](docs/SECURITY_DESIGN.md)
-between verified contacts. Independent security review is still needed. Do not rely
-on DropNet for sensitive communication, anonymity or emergencies.
+with local contact verification. [Independent security review](docs/REVIEW_BRIEF.md)
+is still needed. Do not rely on DropNet for sensitive communication, anonymity
+or emergencies.
 
 ## Report privately
 
