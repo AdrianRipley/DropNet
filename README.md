@@ -1,5 +1,10 @@
 # DropNet
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/readme-dark.png">
+  <img src="docs/pictures/readme-light.png" width="1280" alt="DropNet. Texts travel with people. No server. No Internet. By Bluetooth, phone to phone. Can take days, or never arrive. In development, not released.">
+</picture>
+
 DropNet sends encrypted text messages from device to device, without Internet, server or account. When two
 devices meet, over Bluetooth, a local network or a file, they pass on what the other lacks, including other
 people's messages, which they cannot read. A message can take hours or days, and may never arrive.
@@ -33,6 +38,11 @@ others, and 99 if everybody does.
 off, a carrier can throw copies away, a store can refuse the app, and anyone nearby can see that a device takes
 part. The two people must have verified each other beforehand. It has never been tried in a real outage. See
 [what DropNet does not protect against](docs/THREAT_MODEL.md#explicitly-absent-protections).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/how-it-travels-dark.png">
+  <img src="docs/pictures/how-it-travels-light.png" width="1200" alt="Phones offer copies when people meet. Waiting: no other phone has taken a copy yet. Travelling: another phone has taken a copy. Delivered: their phone got it, they may not have read it. By Bluetooth, phone to phone. Can take days, or never arrive. In development, not released.">
+</picture>
 
 ## Versions
 
