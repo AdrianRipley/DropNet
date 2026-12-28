@@ -12,6 +12,7 @@ public struct ScanSchedule {
     private var since: Int64 = 0
     private var pausedAt: Int64?
     private var boostUntil: Int64 = .min
+    private var retry: Int64 = .max
     private var boosted = false
     public private(set) var scanning = false
 
@@ -25,20 +26,35 @@ public struct ScanSchedule {
     /// A neighbour is around, or there is something new for those around.
     public mutating func hurry(now: Int64) { boostUntil = now + boost }
 
-    /// The scan was stopped by something else, for example Bluetooth switched off.
-    public mutating func reset() { scanning = false; pausedAt = nil }
+    /// Keep a restored scan only when the system is still looking for the right service.
+    public mutating func reset(restoringAt now: Int64? = nil) {
+        scanning = now != nil
+        since = now ?? 0
+        boosted = false
+        pausedAt = nil
+        retry = .max
+    }
 
-    /// What to do now and when to ask again.
+    /// Background discoveries are coalesced. Restart once when the first blocked peer can be called.
+    public mutating func retryScan(at time: Int64) -> Bool {
+        guard scanning, time < retry else { return false }
+        retry = time
+        return true
+    }
+
+    /// What to do now and when to ask again. No timer is needed for .max.
     public mutating func tick(now: Int64, linked: Bool, background: Bool) -> (action: Action, next: Int64) {
+        if linked || !background { retry = .max }
         if linked {
             let action: Action = scanning ? .stop : .none
             if scanning { scanning = false; pausedAt = now }
-            return (action, now + boostPause)
+            return (action, .max)
         }
         if background {
-            if scanning { return (.none, now + boost) }
+            if scanning && now < retry { return (.none, retry) }
+            retry = .max
             scanning = true; since = now; boosted = false
-            return (.start, now + boost)
+            return (.start, .max)
         }
         if scanning {
             let end = since + (boosted ? boostWindow : window)

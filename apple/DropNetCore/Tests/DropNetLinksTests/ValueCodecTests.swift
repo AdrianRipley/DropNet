@@ -51,6 +51,7 @@ final class ValueCodecTests: XCTestCase {
         refused([Data([0x80, 9]), Data([0x82, 9])], "lost")
         refused([Data([0x80]) + Data(count: 512)], "too long")
         refused([Data([0]) + Data(count: 511), Data([1]) + Data(count: 511), Data([0x82, 1, 2, 3])], "frame of 1025 bytes")
+        refused([Data([0]) + Data(count: 511), Data([1]) + Data(count: 511), Data([2, 1, 2])], "no room for a final byte")
         var back = ValueFraming()
         XCTAssertEqual(try [Data([0]) + Data(count: 511), Data([1]) + Data(count: 511), Data([0x82, 1, 2])]
             .flatMap { try back.join($0) }.map(\.count), [1024])

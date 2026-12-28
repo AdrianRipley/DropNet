@@ -7,6 +7,96 @@ final class PersistenceTests: XCTestCase {
     let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     override func tearDown() { try? FileManager.default.removeItem(at:file) }
 
+    func testImportCommitsPerStepInsteadOfPerItem() throws {
+        let items = try (1...16).map { try pseudo(Int64($0)).0 }
+        let n = try time.node(LocalIdentity(),path:file.path)
+        try n.db.run("PRAGMA wal_checkpoint(TRUNCATE)")
+        XCTAssertEqual(try n.importFile(writeFile(items)).stored,16)
+        // SQLite WAL format: 32-byte header, 24-byte frame header, nonzero database size at commit.
+        let wal = try Data(contentsOf:URL(fileURLWithPath:file.path+"-wal"))
+        XCTAssertEqual(try n.db.count("SELECT count(*) n FROM inventory WHERE opening=1"),16)
+        guard wal.count >= 32 else { return XCTFail("Missing WAL header") }
+        let page = Int(number(wal[8..<12]))
+        let commits = stride(from:32,to:wal.count-7,by:24+page).filter { number(wal[$0+4..<$0+8]) != 0 }
+        XCTAssertEqual(commits.count,2, "One commit for admission, one for private opening results")
+    }
+
+    func testImportRecoversAfterSQLiteFull() throws {
+        let n = try time.node()
+        try n.db.run("PRAGMA max_page_count=1")
+        let items = try (1...200).map { try pseudo(Int64($0)).0 }
+        let first = try n.importFile(writeFile(items))
+        XCTAssertGreaterThan(first.stored,0)
+        XCTAssertGreaterThan(first.refused,0)
+        XCTAssertEqual(first.stored+first.refused,items.count)
+        XCTAssertEqual(try n.export().1,first.stored)
+        try n.db.run("PRAGMA max_page_count=10000")
+        let second = try n.importFile(writeFile(items))
+        XCTAssertEqual(second,Imported(stored:first.refused,known:first.stored,refused:0,damaged:false))
+        XCTAssertEqual(try n.counters()["envelopes_stored"],200)
+    }
+
+    func testOpeningFailureDoesNotLoseOtherResultsInTheStep() throws {
+        let n = try time.node(LocalIdentity())
+        try n.db.run("""
+            CREATE TRIGGER broken AFTER UPDATE OF opening ON inventory WHEN NEW.expires=494001
+            BEGIN SELECT RAISE(ROLLBACK,'full'); END
+            """)
+        let data = try writeFile([pseudo(1).0,pseudo(10000).0,pseudo(2).0])
+        XCTAssertEqual(try n.importFile(data).stored,3)
+        XCTAssertEqual(try n.db.count("SELECT count(*) n FROM inventory WHERE opening=1"),2)
+        try n.db.run("DROP TRIGGER broken")
+        _ = try n.maintain()
+        XCTAssertEqual(try n.db.count("SELECT count(*) n FROM inventory WHERE opening=1"),3)
+        XCTAssertTrue(n.deferred.isEmpty)
+    }
+
+    func testImportPublishesOnlyCommittedStepsAndIsolatesRollback() throws {
+        let items = try (1...16).map { try pseudo(Int64($0)).0 }
+        let broken = try pseudo(10000).0, last = try pseudo(17).0
+        do {
+            let n = try time.node(path:file.path), observer = try Database(file.path)
+            var visible: [Int64] = []
+            n.onChange = { change in
+                if change == .offer {
+                    visible.append((try? observer.count("SELECT count(*) n FROM inventory")) ?? -1)
+                }
+            }
+            let next = try n.importSteps(writeFile(items + [last,broken,last,items[0],pseudo(18).0]))
+            XCTAssertEqual(try next()?.stored,16)
+            XCTAssertEqual(visible,[16])
+            try n.db.run("""
+                CREATE TRIGGER broken AFTER INSERT ON inventory WHEN NEW.expires=494001
+                BEGIN SELECT RAISE(ROLLBACK,'full'); END
+                """)
+            XCTAssertEqual(try next(),Imported(stored:18,known:2,refused:1,damaged:false))
+            XCTAssertNil(try next())
+            XCTAssertFalse(n.db.inTransaction)
+            XCTAssertNil(try n.lookup(broken.id))
+        }
+        let n = try time.node(path:file.path)
+        XCTAssertEqual(try n.export().1,18)
+        XCTAssertEqual(try n.counters()["envelopes_stored"],18)
+        XCTAssertEqual(try n.counters()["envelopes_known"],2)
+        XCTAssertEqual(try n.counters()["envelopes_refused"],1)
+    }
+
+    func testReceiptCapacityProtectsCarriedIdsAndReplacesEarliestExpiry() throws {
+        let long = try pseudo(1), short = try pseudo(10000), carried = try pseudo(2), other = try pseudo(3)
+        do {
+            let n = try time.node(path:file.path)
+            n.receiptCapacity = 2
+            XCTAssertEqual(try n.importFile(writeFile([long.1,short.1,carried.0])).stored,3)
+            XCTAssertEqual(try n.importFile(writeFile([other.1])).refused,1)
+            XCTAssertEqual(try n.importFile(writeFile([carried.1])).stored,1)
+        }
+        let n = try time.node(path:file.path)
+        XCTAssertNil(try n.lookup(short.0.id))
+        XCTAssertEqual(try n.lookup(long.0.id)?.raw,long.1.raw)
+        XCTAssertEqual(try n.lookup(carried.0.id)?.raw,carried.1.raw)
+        XCTAssertEqual(try n.importFile(writeFile([short.0])).known,1)
+    }
+
     func testNoWritesForEmptyLinksAndFlushOnClose() throws {
         try Data().write(to:file)
         do {

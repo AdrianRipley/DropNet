@@ -45,10 +45,12 @@ public struct ValueFraming: Framing {
     public mutating func join(_ piece: Data) throws -> [Data] {
         guard let head = piece.first, piece.count >= 2, piece.count <= Self.maxValue else { throw FramingError.size }
         guard head & 0x7F == expected else { throw FramingError.counter }
-        guard partial.count + piece.count - 1 <= maxFrame else { throw FramingError.size }
+        let length = partial.count + piece.count - 1
+        let last = head & 0x80 != 0
+        guard length < maxFrame || (length == maxFrame && last) else { throw FramingError.size }
         expected = (expected + 1) & 0x7F
         partial.append(piece.dropFirst())
-        guard head & 0x80 != 0 else { return [] }
+        guard last else { return [] }
         defer { partial = Data() }
         return [partial]
     }

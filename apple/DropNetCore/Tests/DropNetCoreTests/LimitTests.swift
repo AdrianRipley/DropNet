@@ -64,6 +64,10 @@ final class LimitTests: XCTestCase {
         let early = try listing(300)
         early.receive(Frame.missing(1,Data()).encode(),15001)
         XCTAssertEqual(early.closed,"error")
+        let full = try listing(1022*8)
+        while full.poll(15001) != nil {}
+        full.receive(Frame.missing(0,Data(count:1022)).encode(),15002)
+        XCTAssertEqual(full.closed,"error", "There is no room for a final bitmap byte")
         for limit in [10240,100000] {
             let many = try listing(11000,limit:limit)
             var count = 0, end: UInt8 = 0
@@ -267,6 +271,7 @@ final class LimitTests: XCTestCase {
         let expected = items.sorted { $1.id.lexicographicallyPrecedes($0.id) }
         XCTAssertEqual(try n.export().0,writeFile(expected+[receipt]))
         let m = try time.node()
+        m.receiptCapacity = 4097 // Test the file limit independently of a full receipt store.
         let all = try (100...4196).map { try pseudo(Int64($0)).1 }
         let file = writeFile(Array(repeating:all[0],count:20)+all)
         XCTAssertEqual(try m.importFile(file),Imported(stored:4096,known:20,refused:1,damaged:false))
@@ -275,6 +280,8 @@ final class LimitTests: XCTestCase {
         let expired = try pseudo(1930000).1
         let mixed = writeFile([expired]+all+[all[0]])
         XCTAssertEqual(try limited.importFile(mixed),Imported(stored:4096,known:1,refused:2,damaged:false))
+        XCTAssertEqual(try limited.importFile(writeFile([all[4096],all[0]])),
+                       Imported(stored:0,known:1,refused:1,damaged:false))
         var long = magic
         for _ in 0..<99999 { long += Data([0,1,0]) }
         XCTAssertEqual(try m.importFile(long),Imported(stored:0,known:0,refused:0,damaged:false))

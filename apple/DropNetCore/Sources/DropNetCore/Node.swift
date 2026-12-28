@@ -265,26 +265,32 @@ final class Core: NodeAPI {
         guard let identity else { return .noIdentity }
         guard [1,3,7].contains(days) else { throw StoreError.invalidLifetime }
         guard let c = try contacts().first(where: { $0.id == contact && $0.state == .verified }) else { return .notVerified }
-        let whitespace = CharacterSet.whitespacesAndNewlines.subtracting(CharacterSet(charactersIn: "\u{feff}"))
+        let whitespace = CharacterSet.whitespacesAndNewlines
+            .subtracting(CharacterSet(charactersIn: "\u{feff}\u{200b}"))
+            .union(CharacterSet(charactersIn: "\u{1c}\u{1d}\u{1e}\u{1f}"))
         let trimmed = text.trimmingCharacters(in: whitespace)
         guard !trimmed.isEmpty else { return .empty }
         guard trimmed.utf8.count <= 800 else { return .tooLong }
         let time = now(), hour = time/hourMS
         try expire(hour)
         guard try travelling() < 200 else { return .full }
-        let destination = try destination(c, hour: hour)
-        var secret = randomBytes(16)
-        while !secret.contains(where: { $0 != 0 }) { secret = randomBytes(16) }
+        // Keep a burst in order, without following a large clock correction into the future.
+        let last = try db.rows("SELECT created FROM message WHERE state<>'received' ORDER BY id DESC LIMIT 1")
+            .first?.int("created") ?? -1
+        let created = (time..<time+1000).contains(last) ? min(last+1,(1<<48)-1) : time
+        let destination = try destination(c, hour: created/hourMS)
+        var secret = random(16)
+        while !secret.contains(where: { $0 != 0 }) { secret = random(16) }
         let delta = (days == 1 ? 6 : 12) * hourMS
         let expiry = (time + Int64(days*24)*hourMS + expiryOffset(-delta...delta) + hourMS-1)/hourMS
-        let item = try Item.seal(trimmed, from: identity, to: c.key, key: destination, created: time,
-                                 expires: expiry, secret: secret, weekly: weekly(hour))
+        let item = try Item.seal(trimmed, from: identity, to: c.key, key: destination, created: created,
+                                 expires: expiry, secret: secret, weekly: weekly(created/hourMS))
         let saved = try change {
             guard try store(item, via: nil, time: time) else { return false }
             try write("""
                 INSERT INTO message(contact,eid,text,created,received,expires,state,secret)
                 VALUES(?,?,?,?,?,?,'waiting',?)
-                """, [contact,item.id,trimmed,time,time,expiry*hourMS,secret])
+                """, [contact,item.id,trimmed,created,created,expiry*hourMS,secret])
             return true
         }
         if saved { onChange?(.offer) }

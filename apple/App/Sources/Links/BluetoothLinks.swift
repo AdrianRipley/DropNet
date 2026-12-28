@@ -21,7 +21,7 @@ final class BluetoothLinks: NSObject, Transport {
     private var labels = Labels()
     private var pauses = ReconnectPause()
     private var schedule = ScanSchedule()
-    private var scanGeneration = 0
+    private var scanTimer: DispatchSourceTimer?
     private var background = true
     private var wanted = false
     private var looking = false
@@ -29,7 +29,7 @@ final class BluetoothLinks: NSObject, Transport {
     /// Nil while the system has not answered yet.
     private var advertising: Bool?
     private var retryDelay: Int64 = 10_000
-    private var lookAgain = false
+    private var restoredScan = false
 
     private var call: Call?
     private var guests: [UUID: Guest] = [:]
@@ -127,7 +127,10 @@ final class BluetoothLinks: NSObject, Transport {
         if central?.state == .poweredOn {
             for old in restoredNeighbours { central?.cancelPeripheralConnection(old) }
             restoredNeighbours = []
-            if !wanted, schedule.scanning || central?.isScanning == true { central?.stopScan() }
+            if !wanted {
+                restoredScan = false
+                if schedule.scanning || central?.isScanning == true { central?.stopScan() }
+            }
         }
         if !wanted, server?.state == .poweredOn, !restoredServices.isEmpty || (!serving && server?.isAdvertising == true) {
             restoredServices = []
@@ -138,12 +141,15 @@ final class BluetoothLinks: NSObject, Transport {
         if canLook != looking {
             looking = canLook
             if canLook {
-                schedule.reset()
+                let keep = restoredScan && central?.isScanning == true
+                restoredScan = false
+                schedule.reset(restoringAt: keep ? engine.elapsed() : nil)
                 scan()
             } else {
                 closeCall("stopped", record: false)
                 schedule.reset()
-                scanGeneration += 1
+                scanTimer?.cancel()
+                scanTimer = nil
             }
         }
         let canServe = wanted && server?.state == .poweredOn
@@ -217,19 +223,23 @@ final class BluetoothLinks: NSObject, Transport {
 
     private func scan() {
         guard looking, let central else { return }
-        scanGeneration += 1
-        let mine = scanGeneration
+        scanTimer?.cancel()
+        scanTimer = nil
         let now = engine.elapsed()
         let step = schedule.tick(now: now, linked: call != nil, background: background)
         switch step.action {
-        case .start: central.scanForPeripherals(withServices: [Self.service], options: nil)
+        case .start:
+            if central.isScanning { central.stopScan() }
+            central.scanForPeripherals(withServices: [Self.service], options: nil)
         case .stop: central.stopScan()
         case .none: break
         }
-        engine.after(max(1, step.next - now)) { [weak self] in
-            guard let self, mine == self.scanGeneration else { return }
-            self.scan()
-        }
+        guard step.next != .max else { return }
+        let timer = DispatchSource.makeTimerSource(queue: engine.queue)
+        timer.schedule(deadline: .now() + .milliseconds(Int(max(1, step.next - now))))
+        timer.setEventHandler { [weak self] in self?.scan() }
+        scanTimer = timer
+        timer.resume()
     }
 
     /// A scan reports each neighbour once: only a new scan finds the same one again.
@@ -240,22 +250,14 @@ final class BluetoothLinks: NSObject, Transport {
     }
 
     private func found(_ neighbour: CBPeripheral) {
+        guard looking, schedule.scanning, call == nil else { return }
         let now = engine.elapsed()
         engine.wake()
-        guard looking, call == nil else { return }
         let id = neighbour.identifier
-        if !OneLink.mayCall(id, calling: nil, guests: Set(guests.keys))
-            || pauses.blocked(id.uuidString, now: now, revision: engine.revision)
+        let until = pauses.until(id.uuidString, revision: engine.revision)
+        if now < until || !OneLink.mayCall(id, calling: nil, guests: Set(guests.keys))
             || !engine.slots.take(incoming: false) {
-            // On screen the scan starts again by itself. In the background this runs if the system lets the app go on.
-            if background, !lookAgain {
-                lookAgain = true
-                engine.after(15_000) { [weak self] in
-                    guard let self else { return }
-                    self.lookAgain = false
-                    if self.background { self.restartScan(); self.scan() }
-                }
-            }
+            if background, schedule.retryScan(at: now < until ? until : now + 15_000) { scan() }
             return
         }
         schedule.hurry(now: now)
@@ -303,7 +305,11 @@ final class BluetoothLinks: NSObject, Transport {
             // For writes with response the system answers 512 whatever the MTU is, and then uses long writes, which
             // the protocol refuses. The other length is what fits in one packet.
             link.limit = min(ValueFraming.maxValue, link.neighbour.maximumWriteValueLength(for: .withoutResponse))
-            if let value = driver.next(limit: link.limit, now: engine.elapsed()) {
+            let request = driver.writeCommands(limit: link.limit, now: engine.elapsed(),
+                supported: rx.properties.contains(.writeWithoutResponse),
+                ready: { link.neighbour.canSendWriteWithoutResponse },
+                write: { link.neighbour.writeValue($0, for: rx, type: .withoutResponse) })
+            if let value = request {
                 link.writing = value
                 link.neighbour.writeValue(value, for: rx, type: .withResponse)
             }
@@ -425,6 +431,8 @@ extension BluetoothLinks: CBCentralManagerDelegate, CBPeripheralDelegate {
 
     func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
         restoredNeighbours = dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral] ?? []
+        let services = dict[CBCentralManagerRestoredStateScanServicesKey] as? [CBUUID]
+        restoredScan = restoredNeighbours.isEmpty && services == [Self.service]
         engine.log.add("ble central restored")
     }
 
@@ -480,6 +488,10 @@ extension BluetoothLinks: CBCentralManagerDelegate, CBPeripheralDelegate {
         pump(call)
     }
 
+    func peripheralIsReady(toSendWriteWithoutResponse peripheral: CBPeripheral) {
+        if let link = current(peripheral) { pump(link) }
+    }
+
     func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
         guard let call = current(peripheral), let value = call.writing, characteristic.uuid == Self.rx else { return }
         call.writing = nil
@@ -494,8 +506,7 @@ extension BluetoothLinks: CBCentralManagerDelegate, CBPeripheralDelegate {
         // The neighbour cannot disconnect: this value asks for it.
         // It can come even before the confirmation of the subscription.
         if value == ValueFraming.close { endCall("closed by the neighbour"); return }
-        call.driver?.received(value)
-        pump(call)
+        if call.driver?.received(value) == true { pump(call) }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didModifyServices invalidatedServices: [CBService]) {
@@ -569,8 +580,7 @@ extension BluetoothLinks: CBPeripheralManagerDelegate {
         peripheral.respond(to: first, withResult: .success)
         for (id, value) in values {
             guard let guest = guests[id] else { continue }
-            guest.driver.received(value)
-            pump(id, guest)
+            if guest.driver.received(value) { pump(id, guest) }
         }
     }
 

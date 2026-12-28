@@ -123,6 +123,7 @@ extension Core {
             else { throw StoreError.missingKey }
             return try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: secret)
         }
+        var rejected: [(Int,Data)] = []
         for arrival in items where live(arrival.item.expires,time/hourMS) {
             let item = arrival.item
             let opened: Opened
@@ -131,8 +132,7 @@ extension Core {
                     verified[sender]?.key
                 }
             } catch let reason as Rejection {
-                try write("UPDATE inventory SET opening=? WHERE id=? AND tag=212 AND opening<>3",
-                           [reason == .UNKNOWN_SENDER ? 2 : 1,item.id])
+                rejected.append((reason == .UNKNOWN_SENDER ? 2 : 1,item.id))
                 continue
             }
             guard let c = verified[opened.sender] else { continue }
@@ -164,7 +164,9 @@ extension Core {
                     let old = try row?.isNull("weekly") == false ? row?.bytes("weekly") : nil
                     if laterKey(old,new) { try write("UPDATE contact SET weekly=? WHERE id=?", [new,c.id]) }
                 }
-                if receipts && opened.wantsReceipt {
+                // A receipt can replace this envelope before the deferred opening runs.
+                if receipts, opened.wantsReceipt,
+                   try db.count("SELECT count(*) n FROM inventory WHERE id=? AND tag=164", [item.id]) == 0 {
                     let receipt = try item.receipt(opened.token)
                     try write("INSERT INTO due VALUES(?,?,?)",
                                [item.id,receipt.raw,time + delay(600000...3600000)])
@@ -173,6 +175,19 @@ extension Core {
                 return true
             }
             if delivered { onChange?(.arrived) }
+        }
+        // Most carried envelopes are for other people. Save those decisions together after opening.
+        guard !rejected.isEmpty else { return }
+        func mark(_ row: (Int,Data)) throws {
+            try write("UPDATE inventory SET opening=? WHERE id=? AND tag=212 AND opening<>3", [row.0,row.1])
+        }
+        do { try change { try rejected.forEach(mark) } }
+        catch {
+            var failure: Error?
+            for row in rejected {
+                do { try mark(row) } catch { failure = error }
+            }
+            if let failure { throw failure }
         }
     }
 

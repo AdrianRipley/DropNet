@@ -132,6 +132,7 @@ public struct CallEnd {
 /// forgotten after three calls in a row that failed or ten minutes after it was last confirmed; what the system still
 /// lists can then come back. Addresses never leave the link.
 public struct NetworkPeers {
+    public static let version = "4"
     private struct Peer { let seen: Int64; var confirmed: Int64; var address: String?; var failures = 0 }
     private static let old: Int64 = 600_000
     public let capacity: Int
@@ -146,6 +147,10 @@ public struct NetworkPeers {
     public init(me: String, capacity: Int = 64, yield: Int64 = 15_000) { self.me = me; self.capacity = capacity; self.yield = yield }
 
     public var names: Set<String> { Set(peers.keys) }
+
+    public func accepts(name: String, version: String?) -> Bool {
+        version == Self.version && name != me && !name.isEmpty && name.utf8.count <= 63
+    }
 
     /// Rotate the local name when browsing resumes, keeping the pauses from recent calls.
     public mutating func announce(as name: String) {

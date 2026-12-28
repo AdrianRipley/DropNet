@@ -61,15 +61,34 @@ final class PauseTests: XCTestCase {
 
     func testScanStopsDuringALinkAndStaysOnInTheBackground() {
         var scan = ScanSchedule()
-        _ = scan.tick(now: 0, linked: false, background: true)
+        XCTAssertEqual(scan.tick(now: 0, linked: false, background: true).next, .max)
         XCTAssertTrue(scan.scanning)
         XCTAssertEqual(scan.tick(now: 500_000, linked: false, background: true).action, .none)
         XCTAssertEqual(scan.tick(now: 500_001, linked: true, background: true).action, .stop)
         XCTAssertEqual(scan.tick(now: 500_002, linked: true, background: true).action, .none)
+        XCTAssertEqual(scan.tick(now: 500_002, linked: true, background: false).next, .max)
         // The app may be put to sleep right after the link: no pause before looking again.
         XCTAssertEqual(scan.tick(now: 500_003, linked: false, background: true).action, .start)
         XCTAssertEqual(scan.tick(now: 500_004, linked: false, background: true).action, .none)
         scan.reset()
         XCTAssertEqual(scan.tick(now: 500_005, linked: false, background: false).action, .start)
+    }
+
+    func testRestoredScanHasNoTimerUntilAnActualRetry() {
+        var scan = ScanSchedule(boost: 0), pauses = ReconnectPause()
+        scan.reset(restoringAt: 100)
+        XCTAssertTrue(scan.tick(now: 100, linked: false, background: true) == (.none, Int64.max))
+        pauses.record("peer", now: 100, revision: 1, outcome: .idle, jitter: 7, hidden: true)
+        XCTAssertTrue(scan.retryScan(at: pauses.until("peer", revision: 1)))
+        XCTAssertEqual(scan.tick(now: 200, linked: false, background: true).next, 300_107)
+        XCTAssertTrue(scan.retryScan(at: pauses.until("peer", revision: 2)))
+        XCTAssertFalse(scan.retryScan(at: 30_000))
+        XCTAssertTrue(scan.tick(now: 10_106, linked: false, background: true) == (.none, 10_107))
+        XCTAssertTrue(scan.tick(now: 10_107, linked: false, background: true) == (.start, Int64.max))
+        XCTAssertEqual(scan.tick(now: 300_107, linked: false, background: true).action, .none)
+        scan.reset(restoringAt: 400_000)
+        XCTAssertTrue(scan.tick(now: 400_001, linked: false, background: false) == (.none, 402_000))
+        scan.reset()
+        XCTAssertEqual(scan.tick(now: 400_002, linked: false, background: true).action, .start)
     }
 }

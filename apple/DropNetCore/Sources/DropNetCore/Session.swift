@@ -51,8 +51,9 @@ private final class Connection: Relay {
     func taken(_ id: Data) {
         core.statistics.count("envelopes_taken")
         _ = try? core.write("""
-                UPDATE message SET state='travelling',taken=taken+1 WHERE eid=? AND state IN ('waiting','travelling')
-                """, [id])
+                UPDATE message SET state='travelling',taken=taken+1
+                WHERE eid=? AND expires>? AND state IN ('waiting','travelling')
+                """, [id,core.now()])
         core.onChange?(.other)
     }
 }

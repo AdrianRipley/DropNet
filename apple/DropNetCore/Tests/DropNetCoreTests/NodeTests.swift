@@ -14,14 +14,14 @@ final class Time {
     var mono: Int64 = 0
     func node(_ identity: LocalIdentity? = nil, path: String = ":memory:", vault: Vault = Vault()) throws -> Core {
         let n = try Core(path,identity,vault,{ self.ms },{ self.mono })
-        n.random = { Data(repeating:1,count:$0) }
+        n.random = { $0 == 8 ? Data(repeating:1,count:8) : randomBytes($0) }
         n.shuffle = { $0 }
         return n
     }
 }
 
 @discardableResult
-func meet(_ a: Core, _ b: Core, via: String = "peer") throws -> [Data] {
+func meet(_ a: Core, _ b: Core, via: String = "peer", beforeReply: (Data) -> Void = { _ in }) throws -> [Data] {
     let i = try XCTUnwrap(a.open(initiator:true,neighbour:via,link:.network))
     let r = try XCTUnwrap(b.open(initiator:false,neighbour:via,link:.network))
     i.start()
@@ -33,6 +33,7 @@ func meet(_ a: Core, _ b: Core, via: String = "peer") throws -> [Data] {
             r.received((Data([0])+frame).dropFirst())
         } else if let frame = r.poll() {
             log.append(frame)
+            beforeReply(frame)
             i.received(frame)
         } else { break }
     }
@@ -51,6 +52,40 @@ extension Core {
 
 final class NodeTests: XCTestCase {
     let time = Time()
+
+    func testSendRetriesAnAllZeroSecret() throws {
+        let a = try time.node(LocalIdentity()), peer = try a.add(time.node(LocalIdentity()))
+        var calls = 0
+        a.random = { size in
+            calls += 1
+            XCTAssertEqual(size,16)
+            return Data(repeating:calls == 1 ? 0 : 7,count:size)
+        }
+        XCTAssertEqual(try a.send(contact:peer,text:"test",days:1),.saved)
+        XCTAssertEqual(calls,2)
+        XCTAssertEqual(try a.db.rows("SELECT secret FROM message").first?.bytes("secret"),Data(repeating:7,count:16))
+    }
+
+    func testSameMillisecondPreservesOrderAndTextOnBothSides() throws {
+        let a = try time.node(LocalIdentity()), b = try time.node(LocalIdentity())
+        let peer = try a.add(b), sender = try b.add(a)
+        time.ms += hourMS-1
+        for text in ["\u{1c}one\u{1f}", "\u{200b}two\u{200b}", "three"] {
+            XCTAssertEqual(try a.send(contact:peer,text:text,days:1),.saved)
+        }
+        let own = try a.messages(contact:peer,limit:3)
+        XCTAssertEqual(own.map(\.text),["one","\u{200b}two\u{200b}","three"])
+        XCTAssertEqual(own.map(\.created),[time.ms,time.ms+1,time.ms+2])
+        XCTAssertEqual(own.map(\.received),own.map(\.created))
+        _ = try b.importFile(a.export().0)
+        let got = try b.messages(contact:sender,limit:3).sorted { $0.created < $1.created }
+        XCTAssertEqual(got.map(\.created),own.map(\.created))
+        XCTAssertEqual(got.map(\.text),own.map(\.text))
+        time.ms -= 48*hourMS
+        XCTAssertEqual(try a.send(contact:peer,text:"after correction",days:1),.saved)
+        let rows = try a.db.rows("SELECT created FROM message ORDER BY id DESC LIMIT 1")
+        XCTAssertEqual(try rows.first?.int("created"),time.ms)
+    }
 
     func testLifetimeAddsMillisecondJitterBeforeRounding() throws {
         let a = try time.node(LocalIdentity()), peer = try a.add(time.node(LocalIdentity()))

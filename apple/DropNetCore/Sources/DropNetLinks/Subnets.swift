@@ -17,7 +17,10 @@ public struct Subnet: Equatable {
         guard address.count == mask.count, let widest = [4: 8, 16: 32][address.count] else { return nil }
         let ones = mask.prefix { $0 == 0xFF }.count
         let bits = ones * 8 + (ones < mask.count ? (~mask[ones]).leadingZeroBitCount : 0)
-        let regular = (0..<mask.count * 8).allSatisfy { (mask[$0 / 8] & (0x80 >> ($0 % 8)) != 0) == ($0 < bits) }
+        let regular = (0..<(mask.count * 8)).allSatisfy { index in
+            let bit = UInt8(0x80) >> (index % 8)
+            return (mask[index / 8] & bit != 0) == (index < bits)
+        }
         guard interface != 0, regular, bits >= widest, plain(address).count == mask.count else { return nil }
         self.interface = interface
         own = plain(address)

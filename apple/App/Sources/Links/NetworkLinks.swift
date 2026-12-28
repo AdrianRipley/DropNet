@@ -12,7 +12,6 @@ import Network
 /// Never compiled or run on a real device by its author: see apple/README.md.
 final class NetworkLinks: Transport {
     static let type = "_dropnet._tcp"
-    private static let version = "4"
     private static let connectTime: Int64 = 15_000
     private static let retryTime: Int64 = 10_000
     private static let lookupTime: Int64 = 5_000
@@ -144,7 +143,7 @@ final class NetworkLinks: Transport {
             return
         }
         self.listener = listener
-        let text = NWTXTRecord(["v": Self.version])
+        let text = NWTXTRecord(["v": NetworkPeers.version])
         listener.service = NWListener.Service(name: name, type: Self.type, domain: "local.", txtRecord: text)
         listener.stateUpdateHandler = { [weak self, weak listener] state in
             guard let self, let listener, self.listener === listener else { return }
@@ -213,9 +212,8 @@ final class NetworkLinks: Transport {
     private func list(_ results: Set<NWBrowser.Result>) {
         var now: [String: [NWInterface]] = [:]
         for result in results {
-            guard case .service(let name, _, _, _) = result.endpoint, name != self.name, name.utf8.count <= 63 else { continue }
-            // Without a record yet the neighbour is tried: the first frame says the version too.
-            if case .bonjour(let text) = result.metadata, let version = text["v"], version != Self.version { continue }
+            guard case .service(let name, _, _, _) = result.endpoint, case .bonjour(let text) = result.metadata,
+                  peers.accepts(name: name, version: text["v"]) else { continue }
             let places = result.interfaces.filter { $0.index > 0 && $0.type != .cellular }
             if !places.isEmpty { now[name, default: []] += places }
         }

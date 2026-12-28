@@ -47,6 +47,16 @@ final class NeighbourTests: XCTestCase {
 
     // MARK: Local network
 
+    func testWaitForVersionFourBeforeResolving() {
+        let peers = NetworkPeers(me: "self")
+        XCTAssertFalse(peers.accepts(name: "peer", version: nil))
+        XCTAssertFalse(peers.accepts(name: "peer", version: "3"))
+        XCTAssertFalse(peers.accepts(name: "self", version: "4"))
+        XCTAssertFalse(peers.accepts(name: "", version: "4"))
+        XCTAssertFalse(peers.accepts(name: String(repeating: "b", count: 64), version: "4"))
+        XCTAssertTrue(peers.accepts(name: "peer", version: "4"))
+    }
+
     private func due(_ peers: NetworkPeers, _ now: Int64, revision: Int64 = 1, busy: Set<String> = []) -> String? {
         peers.next(now: now, revision: revision, busy: busy)
     }

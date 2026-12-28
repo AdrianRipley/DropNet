@@ -67,9 +67,9 @@ extension Core {
         let preferred = try old?.int("preferred") ?? 0
         var victim: Data?
         if try db.count("SELECT count(*) n FROM inventory WHERE tag=164") >= receiptCapacity {
-            guard let row = try db.rows("""
-                SELECT id FROM inventory WHERE tag=164 AND preferred<=? ORDER BY preferred,arrival,rowid LIMIT 1
-                """, [preferred]).first else { return false }
+            guard preferred != 0, let row = try db.rows("""
+                SELECT id FROM inventory WHERE tag=164 ORDER BY preferred,expires,rowid LIMIT 1
+                """).first else { return false }
             victim = try row.bytes("id")
         }
         // Promoting a remembered id frees its slot for the displaced receipt.
@@ -151,37 +151,31 @@ extension Core {
         } catch { return false }
     }
 
-    func accept(_ item: Item, via: String, file: Bool, pending: inout [Arrival], room: Bool = true) -> UInt8 {
-        let stamp = elapsed()
-        let time = now()
-        var status: UInt8 = 0
-        let attempt = !item.isReceipt
-        let isLive = live(item.expires,time/hourMS)
-        do {
-            if let old = try db.rows("SELECT tag FROM inventory WHERE id=?", [item.id]).first,
-               try !item.isReceipt || old.int("tag") == 164 {
-                if !item.isReceipt { statistics.count("envelopes_known") }
-                return 2
+    // Only database changes here. A file step may roll back and replay these decisions.
+    private func admit(_ item: Item, via: String, time: Int64, room: Bool, linkTime: Int64? = nil) throws -> UInt8 {
+        if let old = try db.rows("SELECT tag FROM inventory WHERE id=?", [item.id]).first,
+           try !item.isReceipt || old.int("tag") == 164 { return 2 }
+        guard room && live(item.expires,time/hourMS) else { return 0 }
+        if let linkTime, !item.isReceipt, !budget.canStore(linkTime,via:via) { return 0 }
+        func insert() throws -> UInt8 {
+            if item.isReceipt {
+                guard try replace(item,time) else { return 0 }
+                try increment("receipts_learned")
+            } else {
+                guard try store(item,via: via,time: time) else { return 0 }
+                try increment("envelopes_stored")
             }
-            if room && isLive {
-                status = try change {
-                    if item.isReceipt {
-                        guard try replace(item,time) else { return 0 }
-                        try increment("receipts_learned")
-                    } else {
-                        guard file || budget.canStore(stamp,via: via), try store(item,via: via,time: time) else { return 0 }
-                        try increment("envelopes_stored")
-                    }
-                    return 1
-                }
-            }
-        } catch { status = 0 }
-        if status == 1 {
-            if !file { budget.stored(stamp,via: via) }
-            onChange?(.offer)
-        } else if attempt { statistics.count("envelopes_refused") }
+            return 1
+        }
+        return try db.inTransaction ? insert() : change(insert)
+    }
+
+    private func record(_ item: Item, status: UInt8, time: Int64, pending: inout [Arrival]) {
+        guard !item.isReceipt else { return }
+        if status == 2 { statistics.count("envelopes_known"); return }
+        if status == 0 { statistics.count("envelopes_refused") }
         // A live refusal still gets one private opening attempt, even at the file storage limit.
-        if attempt && identity != nil && isLive {
+        if identity != nil && live(item.expires,time/hourMS) {
             if status == 1 { pending.append(Arrival(item:item,time:time)) }
             else if !refused.contains(item.id) {
                 if refused.count == 512 { refused.removeFirst() }
@@ -189,7 +183,43 @@ extension Core {
                 pending.append(Arrival(item:item,time:time))
             }
         }
+    }
+
+    func accept(_ item: Item, via: String, file: Bool, pending: inout [Arrival], room: Bool = true) -> UInt8 {
+        let stamp = elapsed(), time = now()
+        let status = (try? admit(item,via:via,time:time,room:room,linkTime:file ? nil : stamp)) ?? 0
+        if status == 1 {
+            if !file { budget.stored(stamp,via:via) }
+            onChange?(.offer)
+        }
+        record(item,status:status,time:time,pending:&pending)
         return status
+    }
+
+    private func importBatch(_ items: [Item], via: String, room: Int, pending: inout [Arrival]) -> [UInt8] {
+        guard !items.isEmpty else { return [] }
+        let time = now()
+        do {
+            let statuses = try change {
+                var left = room
+                return try items.map { item in
+                    let status = try admit(item,via:via,time:time,room:left > 0)
+                    if status == 1 { left -= 1 }
+                    return status
+                }
+            }
+            for (item,status) in zip(items,statuses) { record(item,status:status,time:time,pending:&pending) }
+            if statuses.contains(1) { onChange?(.offer) }
+            return statuses
+        } catch {
+            // Even SQLITE_FULL can roll back the entire transaction. Retry only this step, one item at a time.
+            var left = room
+            return items.map { item in
+                let status = accept(item,via:via,file:true,pending:&pending,room:left > 0)
+                if status == 1 { left -= 1 }
+                return status
+            }
+        }
     }
 
     func export() throws -> (Data,Int) {
@@ -214,13 +244,15 @@ extension Core {
         var result = Imported(stored: 0, known: 0, refused: 0, damaged: false)
         return { [self] in
             guard !done else { return nil }
-            var pending: [Arrival] = []
+            var items: [Item] = [], pending: [Arrival] = []
             for _ in 0..<16 {
                 guard !file.finished, inspected < 100000 else { break }
                 inspected += 1
                 guard let raw = file.next() else { continue }
-                let item = try Item(raw)
-                switch accept(item,via: via,file: true,pending: &pending,room: result.stored < 4096) {
+                items.append(try Item(raw))
+            }
+            for status in importBatch(items,via:via,room:4096-result.stored,pending:&pending) {
+                switch status {
                 case 1: result.stored += 1
                 case 2: result.known += 1
                 default: result.refused += 1

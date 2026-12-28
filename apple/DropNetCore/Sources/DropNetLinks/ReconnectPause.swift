@@ -33,8 +33,12 @@ public struct ReconnectPause {
     }
 
     public func blocked(_ neighbour: String, now: Int64, revision: Int64) -> Bool {
-        guard let state = states[neighbour] else { return false }
-        return now < (state.outcome == .idle && revision > state.revision ? state.shortEnd : state.end)
+        now < until(neighbour, revision: revision)
+    }
+
+    public func until(_ neighbour: String, revision: Int64) -> Int64 {
+        guard let state = states[neighbour] else { return .min }
+        return state.outcome == .idle && revision > state.revision ? state.shortEnd : state.end
     }
 
     public mutating func clear(_ neighbour: String) {

@@ -64,6 +64,118 @@ final class StubTransport: Transport {
 final class EngineTests: XCTestCase {
     private func milliseconds() -> Int64 { Int64(DispatchTime.now().uptimeNanoseconds / 1_000_000) }
 
+    func testBluetoothCommandsPauseAndAlwaysConfirmTheLastValue() throws {
+        let frame = Data(repeating: 6, count: 1014)
+        let source = ScriptedSession(out: [frame, Data([9])], expected: 1)
+        let sink = ScriptedSession(out: [], expected: 2)
+        let call = LinkDriver(session: source, framing: ValueFraming(), now: 0)
+        let guest = LinkDriver(session: sink, framing: ValueFraming(), now: 0)
+        var commands = 0, room = 3
+        func send() -> Data? {
+            call.writeCommands(limit: 20, now: 0, supported: true, ready: { room > 0 }) { value in
+                XCTAssertEqual(value.first, UInt8(commands))
+                XCTAssertFalse(guest.received(value), "no reply or polling for a partial frame")
+                room -= 1
+                commands += 1
+            }
+        }
+        XCTAssertNil(send())
+        XCTAssertNil(send())
+        XCTAssertEqual(commands, 3)
+        XCTAssertEqual(call.counts.bytes, 60)
+        room = 50
+        let final = try XCTUnwrap(send())
+        XCTAssertEqual(commands, 53)
+        XCTAssertEqual(final.first, 0x80 + 53)
+        XCTAssertTrue(guest.received(final))
+        XCTAssertEqual(sink.got, [frame])
+        XCTAssertNil(send())
+        XCTAssertEqual(source.polls, 1)
+        XCTAssertEqual(call.counts.sent, 0)
+        call.sent(final)
+        XCTAssertEqual(call.counts.sent, 1)
+        let done = try XCTUnwrap(send())
+        XCTAssertTrue(guest.received(done))
+        XCTAssertEqual(sink.got, [frame, Data([9])])
+        XCTAssertTrue(guest.received(Data([0x85, 1])), "a framing error must close the link immediately")
+        XCTAssertEqual(guest.finished, "bad framing")
+    }
+
+    func testBluetoothWriteOnlyAndBlockedCommand() throws {
+        for supported in [false, true] {
+            let session = ScriptedSession(out: [Data(count: 30)], expected: 1)
+            let link = LinkDriver(session: session, framing: ValueFraming(), now: 0, stall: 100)
+            func send(_ time: Int64) -> Data? {
+                link.writeCommands(limit: 20, now: time, supported: supported,
+                                   ready: { XCTAssertTrue(supported); return false }, write: { _ in XCTFail() })
+            }
+            if supported {
+                XCTAssertNil(send(0))
+                XCTAssertNil(send(99))
+                link.tick(now: 100)
+                XCTAssertEqual(link.finished, "cannot send")
+            } else {
+                let first = try XCTUnwrap(send(0))
+                XCTAssertEqual(first.first, 0)
+                XCTAssertNil(send(1))
+                link.sent(first)
+                XCTAssertEqual(send(2)?.first, 0x81)
+            }
+        }
+    }
+
+    func testStalledAckDoesNotDelayOpeningOrResetTheWriteDeadline() throws {
+        final class Vault: KeyVault {
+            var keys: [String: Data] = [:]
+            func save(name: String, secret: Data) { keys[name] = secret }
+            func load(name: String) -> Data? { keys[name] }
+            func delete(name: String) { keys[name] = nil }
+        }
+        var now: Int64 = 0
+        func node() throws -> NodeAPI {
+            try Node.open(database: ":memory:", identity: LocalIdentity(), vault: Vault(),
+                          wall: { 1_800_000_000_000 + now }, elapsed: { now })
+        }
+        let a = try node(), b = try node()
+        let peer = try XCTUnwrap(a.addContact(name: "b", code: XCTUnwrap(b.me).code, inPerson: true).1)
+        _ = try XCTUnwrap(b.addContact(name: "a", code: XCTUnwrap(a.me).code, inPerson: true).1)
+        XCTAssertEqual(try a.send(contact: peer.id, text: "once", days: 1), .saved)
+        let left = LinkDriver(session: try XCTUnwrap(a.open(initiator: true, neighbour: "b", link: .network)),
+                              framing: StreamFraming(), now: now)
+        let right = LinkDriver(session: try XCTUnwrap(b.open(initiator: false, neighbour: "a", link: .network)),
+                               framing: StreamFraming(), now: now)
+        left.start()
+        right.start()
+        defer { _ = left.end() }
+        var stalled: Data?
+        for _ in 0..<32 {
+            if let piece = left.next(limit: 0, now: now) {
+                right.received(piece)
+                left.sent(piece)
+                // The receiver's transport becomes writable 15 seconds after DATA.
+                if piece[2] == 6 { now = 15_000 }
+            } else if let piece = right.next(limit: 0, now: now) {
+                if piece[2] == 7 { stalled = piece; break }
+                left.received(piece)
+                right.sent(piece)
+            } else { break }
+        }
+        XCTAssertEqual(try XCTUnwrap(stalled).last, 1)
+        XCTAssertTrue(try b.chats().isEmpty)
+        now = 30_001
+        _ = try b.maintain()
+        XCTAssertEqual(try b.chats().first?.last.text, "once")
+        XCTAssertNil(right.next(limit: 0, now: now))
+        now = 34_999
+        right.tick(now: now)
+        XCTAssertNil(right.finished)
+        now = 35_000
+        right.tick(now: now)
+        XCTAssertEqual(right.finished, "cannot send")
+        XCTAssertEqual(right.end(), .moved)
+        XCTAssertEqual(try b.counters()["messages_opened"], 1)
+    }
+
     func testTwoDriversExchangeFramesOverSmallValues() {
         let frames = [1, 501, 1013, 1024].map { Data(repeating: UInt8($0 & 0xFF), count: $0) }
         let a = ScriptedSession(out: frames, expected: 1), b = ScriptedSession(out: [Data([9])], expected: 4)
