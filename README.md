@@ -1,5 +1,10 @@
 # DropNet
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/readme-dark.png">
+  <img src="docs/pictures/readme-light.png" width="1280" alt="DropNet. Texts travel with people. No server. No Internet. By Bluetooth, phone to phone. Can take days, or never arrive. In development, not released.">
+</picture>
+
 DropNet carries end-to-end encrypted text messages from device to device. It needs no Internet
 connection, central server or account. Devices that meet can exchange messages by Bluetooth,
 over a local network or in a file. They carry other people's messages without reading them.
@@ -42,6 +47,11 @@ file transfers between two people, no message can get through.
 off, a carrier can throw copies away, a store can refuse the app, and anyone nearby can see that a device takes
 part. Nearby observers can also recognise copies of the same envelope. See
 [what DropNet does not protect against](docs/THREAT_MODEL.md#explicitly-absent-protections).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/how-it-travels-dark.png">
+  <img src="docs/pictures/how-it-travels-light.png" width="1200" alt="Phones offer copies when people meet. Waiting: no other phone has taken a copy yet. Travelling: another phone has taken a copy. Delivered: their phone got it, they may not have read it. By Bluetooth, phone to phone. Can take days, or never arrive. In development, not released.">
+</picture>
 
 ## Versions
 

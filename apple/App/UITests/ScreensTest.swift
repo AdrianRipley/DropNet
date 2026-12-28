@@ -32,6 +32,15 @@ final class ScreensTest: XCTestCase {
     }
     #endif
 
+    func testChangedCode() {
+        start("en", ["-changed-code", "YES"])
+        let chat = any("chat2")
+        XCTAssertTrue(chat.waitForExistence(timeout: 20))
+        let row = words(chat)
+        XCTAssertTrue(row.contains("Code changed"), row)
+        XCTAssertFalse(row.contains("Hello! This is my new phone."), row)
+    }
+
     func testFirstStart() throws {
         start("it", ["-first-start", "YES"])
         XCTAssertTrue(app.buttons["start"].waitForExistence(timeout: 20))

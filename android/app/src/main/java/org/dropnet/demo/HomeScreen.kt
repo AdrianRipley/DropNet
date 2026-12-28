@@ -37,7 +37,7 @@ class HomeScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
     private fun part(name: String): Bundle = args.getBundle(name) ?: Bundle().also { args.putBundle(name, it) }
 
     override fun create(): View {
-        nav.setBackgroundColor(ui.getColor(R.color.surface))
+        nav.setBackgroundColor(ui.getColor(R.color.rain_sheet))
         nav.gravity = Gravity.CENTER
         nav.orientation = if (wide) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
         item(CHATS, R.drawable.ic_chats, R.string.tab_chats)
@@ -57,16 +57,17 @@ class HomeScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             minimumHeight = ui.dp(64)
+            setBackgroundResource(R.drawable.nav_pill)
             setPadding(ui.dp(8), ui.dp(6), ui.dp(8), ui.dp(6))
-            setBackgroundResource(R.drawable.pressable)
             addView(ImageView(ui).apply {
+                isDuplicateParentStateEnabled = true
                 setImageResource(icon)
                 imageTintList = ui.getColorStateList(R.color.nav_text)
-                setBackgroundResource(R.drawable.nav_pill)
                 setPadding(ui.dp(18), ui.dp(3), ui.dp(18), ui.dp(3))
             }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
             addView(TextView(ui).apply {
                 setTextAppearance(R.style.Words_Soft)
+                isDuplicateParentStateEnabled = true
                 setTextColor(ui.getColorStateList(R.color.nav_text))
                 textSize = 13f
                 setText(label)
@@ -203,7 +204,9 @@ class ChatsTab(ui: ScreenActivity, args: Bundle, private val select: (Int) -> Un
         first.setOnClickListener { ui.open(if (alone) Place.ADD else Place.PICK) }
         write.visibility = if (data.chats.isEmpty()) View.GONE else View.VISIBLE
         adapter.show(data.chats.map { chat ->
-            PersonRow(chat.contact, preview(chat), 0, Words.short(ui, Words.time(chat.last)), chat.unread)
+            val time = Words.short(ui, Words.time(chat.last))
+            if (chat.contact.state == ContactState.KEY_CHANGED) PersonRow(ui, chat.contact, time, chat.unread)
+            else PersonRow(chat.contact, preview(chat), 0, time, chat.unread)
         })
     }
 
@@ -294,10 +297,11 @@ class PickScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
 }
 
 class PersonRow(val contact: Contact, val detail: String, val sign: Int, val time: String, val unread: Int) {
+    constructor(ui: ScreenActivity, contact: Contact, time: String = "", unread: Int = 0) :
+        this(contact, ui.getString(Words.contactState(contact.state)), Words.contactSign(contact.state), time, unread)
+
     companion object {
-        fun of(ui: ScreenActivity, contacts: List<Contact>) = contacts.map {
-            PersonRow(it, ui.getString(Words.contactState(it.state)), Words.contactSign(it.state), "", 0)
-        }
+        fun of(ui: ScreenActivity, contacts: List<Contact>) = contacts.map { PersonRow(ui, it) }
     }
 }
 
@@ -322,7 +326,12 @@ class PeopleAdapter(private val ui: ScreenActivity) : BaseAdapter() {
         words(R.id.avatar, Words.initial(row.contact.name))
         words(R.id.name, row.contact.name)
         words(R.id.time, row.time)
-        words(R.id.detail, row.detail).setCompoundDrawablesRelativeWithIntrinsicBounds(row.sign, 0, 0, 0)
+        words(R.id.detail, row.detail).apply {
+            val changed = row.contact.state == ContactState.KEY_CHANGED
+            setTextColor(ui.getColorStateList(if (changed) R.color.alert_text else R.color.row_detail))
+            setCompoundDrawablesRelativeWithIntrinsicBounds(row.sign, 0, 0, 0)
+            compoundDrawableTintList = if (changed) textColors else ui.getColorStateList(R.color.state_sign)
+        }
         words(R.id.unread, if (row.unread == 0) "" else ui.getString(R.string.number, row.unread)).contentDescription =
             ui.resources.getQuantityString(R.plurals.unread, row.unread, row.unread)
         return view

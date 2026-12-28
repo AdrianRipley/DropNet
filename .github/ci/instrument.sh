@@ -4,6 +4,7 @@
 set -euo pipefail
 reports=build/reports/relay
 mkdir -p "$reports"
+adb shell run-as org.dropnet.demo mkdir -p files/shots
 failed=0
 check() {
     local log="$reports/$1.txt" seconds=$2
@@ -20,6 +21,7 @@ check schema-upgrade 120 -e only node
 check platform 180 -e only platform
 check file-provider 120 -e only screens -e part files
 check screens 400 -e only screens
+adb exec-out run-as org.dropnet.demo tar -c -C files shots > "$reports/shots.tar" || failed=1
 if (( failed )); then
     adb logcat -d -b crash -b main AndroidRuntime:E TestRunner:V '*:S' | tail -n 200 | tee "$reports/crash.txt"
     exit 1

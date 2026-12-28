@@ -1,5 +1,58 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
-    <color name="icon_background">#0B5C7A</color>
+    <color name="rain_paper">#F4F8F0</color>
+    <color name="rain_night">#062C31</color>
+    <color name="rain_petrol">#073E43</color>
+    <color name="rain_mist">#B8D7CE</color>
+    <color name="rain_mint">#D6EBE0</color>
+    <color name="rain_pool">#165358</color>
+    <color name="rain_slate">#406165</color>
+    <color name="rain_apricot">#FFB687</color>
+    <color name="rain_ember">#A83420</color>
+
+    <color name="rain_canvas">@color/rain_paper</color>
+    <color name="rain_sheet">@color/rain_paper</color>
+    <color name="rain_text">@color/rain_petrol</color>
+    <color name="rain_detail">@color/rain_slate</color>
+    <color name="rain_divider">@color/rain_mint</color>
+    <color name="rain_edge">@color/rain_slate</color>
+    <color name="rain_link">@color/rain_petrol</color>
+    <color name="rain_on_link">@color/rain_paper</color>
+    <color name="rain_secondary">@color/rain_mint</color>
+    <color name="rain_on_secondary">@color/rain_petrol</color>
+    <color name="rain_outgoing">@color/rain_pool</color>
+    <color name="rain_on_outgoing">@color/rain_paper</color>
+    <color name="rain_incoming">@color/rain_mint</color>
+    <color name="rain_on_incoming">@color/rain_petrol</color>
+    <color name="rain_avatar">@color/rain_mist</color>
+    <color name="rain_on_avatar">@color/rain_petrol</color>
+    <color name="rain_alert_ink">@color/rain_ember</color>
+    <color name="rain_on_ember">@color/rain_paper</color>
+    <color name="rain_notice">@color/rain_apricot</color>
+    <color name="rain_on_notice">@color/rain_petrol</color>
+    <color name="rain_inactive">@color/rain_mint</color>
+    <color name="rain_on_inactive">@color/rain_slate</color>
+    <color name="rain_press">@color/rain_mint</color>
+    <color name="rain_icon_ground">@color/rain_petrol</color>
+    <color name="rain_primary">@color/rain_apricot</color>
+    <color name="rain_on_primary">@color/rain_petrol</color>
+    <color name="rain_state">@color/rain_petrol</color>
+    <color name="rain_focus">@color/rain_petrol</color>
+    <color name="rain_nav_selected">@color/rain_petrol</color>
+    <color name="rain_on_nav">@color/rain_paper</color>
+    <color name="rain_on_press">@color/rain_petrol</color>
+    <color name="rain_switch_on">@color/rain_petrol</color>
+    <color name="rain_thumb">@color/rain_apricot</color>
+    <color name="rain_primary_down">@color/rain_petrol</color>
+    <color name="rain_on_primary_down">@color/rain_paper</color>
+    <color name="rain_on_icon">@color/rain_apricot</color>
+
+    <!-- Only ContactScreens.kt still uses these names. -->
+    <color name="ink_soft">@color/rain_detail</color>
+    <color name="on_tint">@color/rain_on_secondary</color>
+    <color name="danger">@color/alert_text</color>
+    <color name="accent">@color/rain_state</color>
+
+    <bool name="light">true</bool>
 </resources>

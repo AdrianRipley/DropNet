@@ -71,7 +71,7 @@ class NetworkTab(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
             row(R.drawable.ic_info, R.string.how_title, R.string.how_detail) { ui.open(Place.HOW) }
             row(R.drawable.ic_report, R.string.report_title, R.string.report_detail) { ui.open(Place.REPORT) }
             row(R.drawable.ic_verified, R.string.about_title, R.string.about_detail) { ui.open(Place.ABOUT) }
-            row(R.drawable.ic_trash, R.string.erase_title, R.string.erase_detail, R.color.danger) { ui.open(Place.ERASE) }
+            row(R.drawable.ic_trash, R.string.erase_title, R.string.erase_detail, R.color.alert_text) { ui.open(Place.ERASE) }
         }
         return stacked(Bar(ui, ui.getText(R.string.tab_network), false), page)
     }
@@ -85,7 +85,7 @@ class NetworkTab(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         background.isEnabled = host.participating
         restart.show(host.autostart)
         restart.isEnabled = host.participating && host.background
-        for (file in listOf(import, export)) { file.isEnabled = !Memory.busy; file.alpha = if (Memory.busy) 0.5f else 1f }
+        for (file in listOf(import, export)) file.isEnabled = !Memory.busy
         load({ it.overview() to it.receipts }) { (overview, confirms) -> receipts.show(confirms); show(overview) }
     }
 
@@ -248,6 +248,7 @@ class ReportScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
                 typeface = Typeface.MONOSPACE
                 setTextIsSelectable(true)
                 setBackgroundResource(R.drawable.panel)
+                highlightColor = ui.getColor(R.color.rain_canvas)
                 setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12))
             }
         }
@@ -287,6 +288,8 @@ class EraseScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
             words(R.string.erase_after, above = 20)
             understood = put(CheckBox(ui).apply {
                 id = R.id.understood
+                buttonTintList = ui.getColorStateList(R.color.icon_button)
+                setBackgroundResource(R.drawable.pressable)
                 setTextAppearance(R.style.Words)
                 setText(R.string.erase_understood)
                 minimumHeight = ui.dp(56)

@@ -618,6 +618,10 @@ object ScreenCheck {
         populate()
         for ((name, words) in listOf("Nonna Rosa" to R.string.chat_pending, "Sam" to R.string.chat_changed)) {
             on.open()
+            if (words == R.string.chat_changed) {
+                on.reach(on.words(R.string.contact_changed))
+                check(!on.finds("Tomorrow at the market?"))
+            }
             on.tapText(if (name == "Sam") name else on.words(R.string.message_new))
             if (name != "Sam") on.tapText(name)
             on.see(words, name)
