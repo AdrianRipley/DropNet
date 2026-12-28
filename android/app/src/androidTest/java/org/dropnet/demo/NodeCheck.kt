@@ -31,6 +31,11 @@ object NodeCheck {
                 // Exercise the private queue upgrade with the platform's typed bindings and transactional DDL.
                 fun open() = Node(db, null, AndroidVault(test.targetContext), System::currentTimeMillis, { 0L })
                 open().close()
+                db.exec("DROP TABLE message")
+                db.exec("CREATE TABLE message(id INTEGER PRIMARY KEY AUTOINCREMENT, contact INTEGER NOT NULL, mine INTEGER NOT NULL, " +
+                    "body BLOB NOT NULL, created INTEGER NOT NULL, received INTEGER NOT NULL, expires INTEGER NOT NULL, " +
+                    "envelope BLOB UNIQUE, secret BLOB, state INTEGER NOT NULL, taken INTEGER NOT NULL, unread INTEGER NOT NULL, " +
+                    "unsupported INTEGER NOT NULL)")
                 db.exec("DROP TABLE due")
                 db.exec("CREATE TABLE due(id BLOB PRIMARY KEY NOT NULL, raw BLOB NOT NULL, expires INTEGER NOT NULL, release_at INTEGER NOT NULL)")
                 db.exec("UPDATE meta SET value = 1 WHERE name = 'schema'")
@@ -50,6 +55,7 @@ object NodeCheck {
                     "VALUES(1, 0, ?, 1, 1, 9, ?, 0, 0, 0, 0)", blob, id)
                 val node = open()
                 check(db.query("SELECT contact, id FROM due") { it.long(0) == 1L && it.bytes(1).contentEquals(id) } == listOf(true))
+                check(node.messages(1, 1).single().currentCode == null)
                 node.receipts = false
                 check(db.query("SELECT count(*) FROM due") { it.long(0) } == listOf(0L))
                 node.close()

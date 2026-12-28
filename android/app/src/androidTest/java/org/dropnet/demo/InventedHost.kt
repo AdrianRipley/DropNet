@@ -45,7 +45,8 @@ class InventedNode : NodeApi {
 
     private fun next() = ++last
 
-    override fun overview() = Overview(128, letters.count { it.travels() }, 4096, 131_072, encounters,
+    override fun overview() = Overview(128, letters.count { it.state == MessageState.WAITING },
+        letters.count { it.state == MessageState.TRAVELLING }, 4096, 131_072, encounters,
         if (encounters == 0) null else System.currentTimeMillis() - 12 * MINUTE, letters.count { it.unread() }, heldBack, clockSuspect)
 
     override fun chats(): List<Chat> = letters.groupBy { it.contact }.map { (contact, all) ->
@@ -55,15 +56,22 @@ class InventedNode : NodeApi {
     override fun messages(contact: Long, limit: Int) = letters.filter { it.contact == contact }.sortedBy { it.received }.takeLast(limit)
     override fun markRead(contact: Long, last: Long) { letters.filter { it.contact == contact && it.id <= last }.mapTo(read) { it.id } }
 
-    override fun send(contact: Long, text: String, days: Int): SendResult {
+    override fun send(contacts: List<Long>, text: String, days: Int): SendResult {
         if (me == null) return SendResult.NO_IDENTITY
-        if (people.first { it.id == contact }.state != ContactState.VERIFIED) return SendResult.NOT_VERIFIED
+        if (contacts.size !in 1..org.dropnet.core.MAX_RECIPIENTS || contacts.distinct().size != contacts.size)
+            return SendResult.INVALID_RECIPIENTS
+        if (contacts.any { id -> people.none { it.id == id && it.state == ContactState.VERIFIED } }) return SendResult.NOT_VERIFIED
         if (text.isBlank()) return SendResult.EMPTY
         if (text.toByteArray().size > 800) return SendResult.TOO_LONG
         if (full) return SendResult.FULL
         val now = System.currentTimeMillis()
-        letters += ChatMessage(next(), contact, text, now, now, now + days * DAY, MessageState.WAITING, 0)
+        for (contact in contacts) letters += ChatMessage(next(), contact, text, now, now, now + days * DAY, MessageState.WAITING, 0)
         return SendResult.SAVED
+    }
+
+    override fun cancelPending(contact: Long): Int {
+        if (people.none { it.id == contact && it.state == ContactState.KEY_CHANGED }) return 0
+        return letters.filter { it.contact == contact && it.travels() }.count { cancel(it.id) }
     }
 
     override fun cancel(message: Long) = change(message) { it.travels() }.also { if (it) setState(message, MessageState.CANCELLED) }
@@ -198,9 +206,8 @@ class InventedHost(var node: InventedNode = InventedNode()) : Host {
         main.post { done(true) }
     }
 
-    override fun report(done: (String) -> Unit) {
-        main.post { done("DropNet test report\ninvented phone, Android 15\nencounters 3\n+12.4 s ble central mtu=517 sent=2 received=1 receipts=3 bytes=1720 4.1 s done\n+61.0 s ble peripheral mtu=185 sent=0 received=1 receipts=0 bytes=1013 2.2 s done") }
-    }
+    val sampleReport = "DropNet 0.7.0-dev Android 15\nrole carrier\nencounters 3\n+12.4 s connected sent=2 received=1"
+    override fun report(done: (String) -> Unit) { main.post { done(sampleReport) } }
 
     companion object { val BLUETOOTH = listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT) }
 }

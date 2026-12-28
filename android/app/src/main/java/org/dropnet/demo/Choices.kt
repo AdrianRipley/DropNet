@@ -9,8 +9,11 @@ import java.util.UUID
 object Choices {
     private fun file(context: Context): SharedPreferences = context.getSharedPreferences("screens", Context.MODE_PRIVATE)
 
-    fun welcomed(context: Context) = file(context).getBoolean("welcomed", false)
+    fun welcomed(context: Context) = file(context).all["welcomed"] == true
     fun setWelcomed(context: Context) = file(context).edit().putBoolean("welcomed", true).apply()
+
+    fun askedNotifications(context: Context) = file(context).all["askedNotifications"] == true
+    fun setAskedNotifications(context: Context) = file(context).edit().putBoolean("askedNotifications", true).apply()
 
     /** Days a new message may travel. */
     fun lifetime(context: Context) = file(context).getInt("lifetime", 3)

@@ -24,7 +24,13 @@ interface NodeApi {
     fun markRead(contact: Long, last: Long = Long.MAX_VALUE)
 
     /** [days] is 1, 3 or 7. The message is durable and on its way when this returns [SendResult.SAVED]. */
-    fun send(contact: Long, text: String, days: Int): SendResult
+    fun send(contact: Long, text: String, days: Int): SendResult = send(listOf(contact), text, days)
+
+    /** One independent message per distinct verified contact. Either all are saved or none are. */
+    fun send(contacts: List<Long>, text: String, days: Int): SendResult
+
+    /** Stop outstanding sends to a blocked contact, preserving its history. Returns the number stopped. */
+    fun cancelPending(contact: Long): Int
 
     /** Stops an own message and asks carriers to drop it. False if it is no longer on its way. */
     fun cancel(message: Long): Boolean
@@ -117,7 +123,8 @@ interface Session {
 class Overview(
     /** Envelopes of others on board. */
     val carried: Int,
-    /** Own messages that still travel. */
+    /** Own messages without a storage report, then those with at least one. */
+    val waiting: Int,
     val travelling: Int,
     val capacity: Int,
     val bytes: Long,
@@ -145,13 +152,17 @@ class ChatMessage(
     val received: Long,
     val expires: Long,
     val state: MessageState,
-    /** Neighbours that took an own message; not a delivery receipt. */
+    /** Reports of storage of an own message. */
     val takenBy: Int,
     /** A kind of message this version cannot show; [text] is empty. */
     val unsupported: Boolean = false,
+    /** False after a code replacement. Older stores did not record this information. */
+    val currentCode: Boolean? = true,
 )
 
-enum class SendResult { SAVED, NOT_VERIFIED, NO_IDENTITY, EMPTY, TOO_LONG, FULL }
+const val MAX_RECIPIENTS = 10
+
+enum class SendResult { SAVED, INVALID_RECIPIENTS, NOT_VERIFIED, NO_IDENTITY, EMPTY, TOO_LONG, FULL }
 
 class Added(val result: AddResult, val contact: Contact?)
 

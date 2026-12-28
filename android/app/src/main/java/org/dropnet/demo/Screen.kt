@@ -14,7 +14,7 @@ import org.dropnet.core.NodeApi
 /** Names of the screens in the saved state. */
 enum class Place(val make: (ScreenActivity, Bundle) -> Screen) {
     WELCOME(::WelcomeScreen), HOME(::HomeScreen), CHAT(::ChatScreen), CONTACT(::ContactScreen), ADD(::AddScreen),
-    MY_CODE(::MyCodeScreen), PICK(::PickScreen), IDENTITY(::IdentityScreen), REPORT(::ReportScreen),
+    MY_CODE(::MyCodeScreen), PICK(::PickScreen), MANY(::ManyScreen), IDENTITY(::IdentityScreen), REPORT(::ReportScreen),
     ERASE(::EraseScreen), HOW(::HowScreen), ABOUT(::AboutScreen), LICENCE(::LicenceScreen), IMPORT(::ImportScreen),
 }
 
@@ -40,7 +40,6 @@ abstract class Screen(protected val ui: ScreenActivity, val args: Bundle) {
 
     /** Answer of an activity started with [ScreenActivity.start]; [data] is null if the user gave up. */
     open fun result(request: Int, data: Intent?) = Unit
-    open fun permissionsAnswered(denied: List<String>) = ui.explainDenied(denied)
     open fun noticeClosed() = Unit
 
     /** The part at the lower edge: its background goes on under the system bar. Null: the whole view stays above it. */

@@ -10,6 +10,7 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
@@ -287,13 +288,15 @@ abstract class ScreenActivity : Activity() {
     }
 
     fun askPermissions(names: List<String>) {
-        if (names.isNotEmpty()) requestPermissions(names.toTypedArray(), REQUEST_PERMISSIONS)
+        if (names.isEmpty()) return
+        val notice = Build.VERSION.SDK_INT >= 33 && android.Manifest.permission.POST_NOTIFICATIONS in names
+        requestPermissions(names.toTypedArray(), if (notice) REQUEST_NOTIFICATIONS else REQUEST_PERMISSIONS)
     }
 
-    fun explainDenied(denied: List<String>) {
-        if (denied.any { it in host.missingPermissions() }) ask {
+    private fun explainDenied(notifications: Boolean) {
+        ask {
             setTitle(R.string.denied_title)
-            setMessage(R.string.denied_text)
+            setMessage(if (notifications) R.string.permission_notifications else R.string.denied_text)
             setPositiveButton(R.string.open_settings) { _, _ ->
                 start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
             }
@@ -302,10 +305,13 @@ abstract class ScreenActivity : Activity() {
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
-        if (requestCode != REQUEST_PERMISSIONS) return
-        // The radio looks at the permissions again.
-        if (host.participating) host.participate(true, host.background)
-        top.permissionsAnswered(permissions.filterIndexed { i, _ -> grantResults.getOrNull(i) != 0 })
+        if (!host.participating || (requestCode != REQUEST_PERMISSIONS && requestCode != REQUEST_NOTIFICATIONS)) return
+        // Android may return two empty arrays when a prompt was interrupted.
+        val notification = requestCode == REQUEST_NOTIFICATIONS
+        if (!notification) host.participate(true, host.background)
+        val refused = grantResults.isEmpty() || grantResults.any { it != PackageManager.PERMISSION_GRANTED }
+        if (refused || host.missingPermissions().isNotEmpty()) explainDenied(notification)
+        else if (!notification) askForParticipation()
     }
 
     @Deprecated("The replacement is part of AndroidX.")
@@ -321,6 +327,7 @@ abstract class ScreenActivity : Activity() {
         /** Characters; the state of all activities of an app has to fit in about a megabyte. */
         const val DRAFT_ROOM = 64_000
         const val REQUEST_PERMISSIONS = 1
+        const val REQUEST_NOTIFICATIONS = 2
 
         @Suppress("DEPRECATION") // The typed variant exists only from Android 13.
         fun bundles(state: Bundle): List<Bundle>? =

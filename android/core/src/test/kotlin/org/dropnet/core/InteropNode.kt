@@ -94,7 +94,7 @@ private class InteropNode(folder: File) {
         "delete" -> mapOf("ok" to node.delete(order.long("message")))
         "receipts" -> emptyMap<String, Any?>().also { node.receipts = order["on"] as Boolean }
         "overview" -> node.overview().let {
-            mapOf("carried" to it.carried, "travelling" to it.travelling, "unread" to it.unread, "held_back" to it.heldBack,
+            mapOf("carried" to it.carried, "waiting" to it.waiting, "travelling" to it.travelling, "unread" to it.unread, "held_back" to it.heldBack,
                 "clock_suspect" to it.clockSuspect)
         }
         "counters" -> node.counters()

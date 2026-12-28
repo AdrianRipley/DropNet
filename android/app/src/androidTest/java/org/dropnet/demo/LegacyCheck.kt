@@ -56,6 +56,7 @@ internal object LegacyCheck {
                 } as NodeApi
                 check(runCatching { LegacyImport.run(source, db, node) }.isFailure)
                 check(source.exists() && !backup.exists())
+                check(LegacyImport.deleteArchive(source) && source.exists())
                 check(db.query("SELECT COUNT(*) FROM history") { it.long(0) }.single() == 0L)
                 contacts.clear()
                 fail = false
@@ -65,13 +66,25 @@ internal object LegacyCheck {
                 check(contacts["team (2)"]!!.state == ContactState.PENDING)
                 check(contacts.size == 2 && contacts["team (2)"]!!.key == pending)
                 val restored = node.addContact("Team", key.contactCode(), false)
-                check(restored.contact?.state == ContactState.VERIFIED && restored.contact?.key == key)
+                check(restored.contact?.state == ContactState.KEY_CHANGED && restored.contact?.shownKey == key)
                 check(backup.renameTo(source))
                 LegacyImport.run(source, db, node)
                 check(db.query("SELECT * FROM history ORDER BY created") {
                     listOf(it.long(0), it.text(1), it.long(2), it.long(3), it.long(4))
                 } == listOf(listOf(1L, "incoming", 10L, 20L, 0L),
                     listOf(2L, "second", 15L, 21L, 0L), listOf(1L, "outgoing", 30L, 30L, 1L)))
+                check(LegacyImport.archive(source) == backup && backup.isFile)
+                check(LegacyImport.deleteArchive(source) && !backup.exists())
+                check(db.query("SELECT COUNT(*) FROM history") { it.long(0) }.single() == 3L)
+                db.exec("DROP TABLE legacy_import")
+                SQLiteDatabase.openOrCreateDatabase(source, null).use {
+                    it.execSQL("CREATE TABLE inbox(seq INTEGER, body TEXT)")
+                    it.execSQL("INSERT INTO inbox VALUES(1, 'plain')")
+                }
+                check(LegacyImport.run(source, db, node) == 0 && backup.isFile)
+                check(source.createNewFile())
+                check(LegacyImport.deleteArchive(source) && !backup.exists() && source.isFile)
+                check(db.query("SELECT COUNT(*) FROM history") { it.long(0) }.single() == 3L)
             }
         } finally { dir.deleteRecursively() }
     }

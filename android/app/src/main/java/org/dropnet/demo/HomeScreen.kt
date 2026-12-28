@@ -19,7 +19,9 @@ import android.widget.TextView
 import org.dropnet.core.Chat
 import org.dropnet.core.Contact
 import org.dropnet.core.ContactState
+import org.dropnet.core.MAX_RECIPIENTS
 import org.dropnet.core.MessageState
+import org.dropnet.core.SendResult
 import org.dropnet.core.Overview
 
 /** Chats, contacts and network side by side, with the buttons to change between them below or, if there is room, at the side. */
@@ -133,6 +135,7 @@ class ChatsTab(ui: ScreenActivity, args: Bundle, private val select: (Int) -> Un
     private val status = StatusLine(ui)
     private val clock = StatusLine(ui)
     private lateinit var held: TextView
+    private lateinit var archive: Column
     private lateinit var guide: Column
     private lateinit var guideTitle: TextView
     private lateinit var guideText: TextView
@@ -147,6 +150,8 @@ class ChatsTab(ui: ScreenActivity, args: Bundle, private val select: (Int) -> Un
         head.put(status)
         head.put(clock, 8).visibility = View.GONE
         held = head.point(R.drawable.ic_lock, "", R.style.Words_Soft, 8)
+        archive = head.put(Column(ui)).apply { visibility = View.GONE }
+        checkArchive()
         guide = head.put(Column(ui))
         guide.apply {
             put(ImageView(ui).apply { setImageResource(R.drawable.journey) }, 24)
@@ -206,10 +211,40 @@ class ChatsTab(ui: ScreenActivity, args: Bundle, private val select: (Int) -> Un
         adapter.show(data.chats.map { chat ->
             val time = Words.short(ui, Words.time(chat.last))
             if (chat.contact.state == ContactState.KEY_CHANGED) PersonRow(ui, chat.contact, time, chat.unread)
+            else if (chat.last.state == MessageState.RECEIVED && chat.last.currentCode != true)
+                PersonRow(chat.contact, preview(chat), Words.state(ui, chat.last), Words.stateSign(chat.last.state), time, chat.unread)
             else if (chat.last.state == MessageState.RECEIVED) PersonRow(chat.contact, preview(chat), "", 0, time, chat.unread)
             else PersonRow(chat.contact, text(R.string.preview_mine, preview(chat)), Words.state(ui, chat.last),
                 Words.stateSign(chat.last.state), time, chat.unread)
         })
+    }
+
+    private fun checkArchive() {
+        val context = ui.applicationContext
+        ask({
+            val source = context.getDatabasePath("dropnet.sqlite")
+            LegacyImport.archive(source).isFile to source.isFile
+        }) { (saved, pending) ->
+            archive.removeAllViews()
+            archive.visibility = if (saved || pending) View.VISIBLE else View.GONE
+            if (pending) archive.words(R.string.archive_pending, R.style.Words_Problem)
+            if (saved) {
+                archive.words(R.string.archive_warning)
+                archive.button(R.string.archive_delete, R.style.Action_Danger, R.drawable.ic_trash) {
+                    ui.ask {
+                        setTitle(R.string.archive_delete)
+                        setMessage(R.string.archive_confirm)
+                        setPositiveButton(R.string.delete) { _, _ ->
+                            ask({ LegacyImport.deleteArchive(context.getDatabasePath("dropnet.sqlite")) }) { removed ->
+                                if (!removed) ui.say(R.string.archive_failed)
+                                checkArchive()
+                            }
+                        }
+                        setNegativeButton(R.string.leave_it, null)
+                    }
+                }
+            }
+        }
     }
 
     private fun preview(chat: Chat) = Words.content(ui, chat.last).replace('\n', ' ')
@@ -250,6 +285,7 @@ class PickScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
     private val list = WideList(ui)
     private val adapter = PeopleAdapter(ui)
     private lateinit var none: Column
+    private lateinit var many: Button
     override val lowerEdge: View get() = list
 
     override fun create(): View {
@@ -266,6 +302,11 @@ class PickScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
             }
             head.space(12)
         }
+        many = head.button(R.string.pick_many, R.style.Action_Quiet, R.drawable.ic_edit) {
+            shared?.let { Memory.addToDraft(Memory.MANY, it) }
+            ui.replace(this, Place.MANY)
+        }
+        many.visibility = View.GONE
         none = head.put(Column(ui)).apply {
             words(R.string.contacts_none)
             button(R.string.contact_add, icon = R.drawable.ic_add, above = 20) { ui.open(Place.ADD) }
@@ -285,12 +326,104 @@ class PickScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
 
     override fun refresh() = load({ it.contacts() }) { contacts ->
         none.visibility = if (contacts.isEmpty()) View.VISIBLE else View.GONE
+        many.visibility = if (contacts.count { it.state == ContactState.VERIFIED } >= 2) View.VISIBLE else View.GONE
         adapter.show(PersonRow.of(ui, contacts.sortedBy { it.state != ContactState.VERIFIED }))
     }
 
     companion object {
         private const val TEXT = "text"
         fun args(text: String) = Bundle().apply { putString(TEXT, text) }
+    }
+}
+
+/** Pick individually verified contacts. Confirm the final list before committing any messages. */
+class ManyScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
+    private val list = WideList(ui)
+    private val adapter = PeopleAdapter(ui)
+    private val footer = WideFrame(ui)
+    private lateinit var count: TextView
+    private lateinit var composer: Composer
+    private var contacts = emptyList<Contact>()
+    private val selected = args.getLongArray("selected")?.toMutableSet() ?: mutableSetOf<Long>()
+    override val lowerEdge: View get() = footer
+
+    override fun create(): View {
+        val head = Column(ui).apply {
+            setPadding(ui.dp(20), 0, ui.dp(20), ui.dp(8))
+            words(R.string.pick_limit)
+        }
+        list.id = R.id.list
+        list.addHeaderView(head, null, false)
+        list.adapter = adapter
+        list.setOnItemClickListener { _, _, position, _ ->
+            val id = adapter.at(position - list.headerViewsCount)?.contact?.id ?: return@setOnItemClickListener
+            if (!selected.remove(id)) {
+                if (selected.size == MAX_RECIPIENTS) return@setOnItemClickListener ui.say(R.string.pick_limit)
+                selected.add(id)
+            }
+            showSelection()
+        }
+        val bottom = Column(ui)
+        count = bottom.words("", R.style.Words_Soft).apply {
+            setPadding(ui.dp(20), ui.dp(4), ui.dp(20), 0)
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        composer = Composer(ui, bottom, args, { selected.isNotEmpty() && Memory.MANY !in Memory.sending },
+            { Memory.drafts[Memory.MANY] = it }, ::confirm)
+        footer.addView(bottom)
+        return stacked(Bar(ui, ui.getText(R.string.pick_many), true), list, footer)
+    }
+
+    override fun refresh() = load({ it.contacts().filter { c -> c.state == ContactState.VERIFIED } }) {
+        contacts = it
+        selected.retainAll(it.map { c -> c.id }.toSet())
+        composer.show(Memory.drafts[Memory.MANY].orEmpty())
+        showSelection()
+    }
+
+    private fun showSelection() {
+        count.text = text(R.string.pick_count, selected.size)
+        composer.update()
+        adapter.show(contacts.map {
+            if (it.id in selected) PersonRow(it, "", text(R.string.selected), R.drawable.ic_check, "", 0)
+            else PersonRow(ui, it)
+        })
+    }
+
+    override fun save(): Bundle {
+        args.putLongArray("selected", selected.toLongArray())
+        if (view != null) composer.save()
+        return super.save()
+    }
+
+    private fun confirm(written: String, days: Int) {
+        val people = contacts.filter { it.id in selected }
+        ui.ask {
+            setTitle(text(R.string.pick_count, people.size))
+            setMessage(people.joinToString("\n") { it.name })
+            setPositiveButton(R.string.send) { _, _ -> send(people, written, days) }
+            setNegativeButton(R.string.leave_it, null)
+        }
+    }
+
+    private fun send(people: List<Contact>, written: String, days: Int) {
+        if (!Memory.sending.add(Memory.MANY)) return
+        composer.update()
+        ui.host.ask({ node ->
+            val current = node.contacts().associateBy { it.id }
+            if (people.any { current[it.id]?.key != it.key }) SendResult.NOT_VERIFIED
+            else node.send(people.map { it.id }, written.trim(), days)
+        }) { answer ->
+            Memory.sending.remove(Memory.MANY)
+            val result = answer.getOrNull()
+            if (result == SendResult.SAVED && Memory.drafts[Memory.MANY] == written) Memory.drafts.remove(Memory.MANY)
+            if (!ui.has(this)) Memory.listener?.invoke()
+            else if (result == SendResult.SAVED) ui.close(this)
+            else {
+                ui.say(if (result == null) R.string.error_node else Words.notSent(result))
+                refresh()
+            }
+        }
     }
 }
 

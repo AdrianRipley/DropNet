@@ -6,7 +6,7 @@ import java.util.Locale
 
 enum class ContactState { PENDING, VERIFIED, KEY_CHANGED }
 
-/** [pendingKey] is the new, not yet verified key of a KEY_CHANGED contact. [id] is a local row number, 0 before saving. */
+/** [pendingKey] is the code to confirm for a KEY_CHANGED contact, possibly the original pin. [id] is a local row number, 0 before saving. */
 class Contact(val id: Long, val name: String, val key: PublicIdentity, val state: ContactState, val pendingKey: PublicIdentity?) {
     init { require((state == ContactState.KEY_CHANGED) == (pendingKey != null)) { "pendingKey only when KEY_CHANGED" } }
 
@@ -20,8 +20,7 @@ enum class AddResult { ADDED, UNCHANGED, REPLACED, KEY_CHANGED, DUPLICATE_KEY, S
 /**
  * Contact state machine. A never-verified (pending) contact is simply replaced by a new key under the same name:
  * nothing was pinned yet. Only a verified (or already key changed) contact keeps its old pin and moves to / stays in
- * KEY_CHANGED until the user verifies again, also when the new code was scanned in person. Reading again the code that
- * was verified before unblocks it: that key is still the pinned one.
+ * KEY_CHANGED until the user verifies again. Reading the old code simply selects it for confirmation.
  */
 object ContactRules {
     const val MAX_NAME = 40
@@ -61,9 +60,7 @@ object ContactRules {
             existing.state == ContactState.PENDING && existing.key == key ->
                 Outcome(AddResult.UNCHANGED, if (inPerson) Contact(existing.id, existing.name, key, state, null) else null)
             existing.state == ContactState.PENDING -> Outcome(AddResult.REPLACED, Contact(existing.id, existing.name, key, state, null))
-            existing.key == key && existing.state == ContactState.KEY_CHANGED ->
-                Outcome(AddResult.UNCHANGED, Contact(existing.id, existing.name, key, ContactState.VERIFIED, null))
-            existing.key == key || existing.pendingKey == key -> Outcome(AddResult.UNCHANGED, null)
+            existing.shownKey == key -> Outcome(AddResult.UNCHANGED, null)
             else -> Outcome(AddResult.KEY_CHANGED, Contact(existing.id, existing.name, existing.key, ContactState.KEY_CHANGED, key))
         }
     }

@@ -21,7 +21,7 @@ internal object Sql {
         "CREATE TABLE message(id INTEGER PRIMARY KEY AUTOINCREMENT, contact INTEGER NOT NULL, mine INTEGER NOT NULL, " +
             "body BLOB NOT NULL, created INTEGER NOT NULL, received INTEGER NOT NULL, expires INTEGER NOT NULL, " +
             "envelope BLOB UNIQUE, secret BLOB, state INTEGER NOT NULL, taken INTEGER NOT NULL, unread INTEGER NOT NULL, " +
-            "unsupported INTEGER NOT NULL)",
+            "unsupported INTEGER NOT NULL, current_code INTEGER)",
         "CREATE INDEX message_contact ON message(contact, received)",
         "CREATE TABLE receive_key(public BLOB PRIMARY KEY NOT NULL, last_hour INTEGER NOT NULL, due_seen INTEGER)",
         "CREATE TABLE met(id INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER NOT NULL, via TEXT NOT NULL, differs INTEGER NOT NULL)",
@@ -103,9 +103,11 @@ internal object Sql {
     const val CONTACT_RENAME = "UPDATE contact SET name = ? WHERE id = ?"
     const val CONTACT_DELETE = "DELETE FROM contact WHERE id = ?"
 
-    private const val MESSAGE_COLUMNS = "id, contact, mine, body, created, received, expires, state, taken, unsupported, envelope, secret"
+    const val MESSAGE_ADD_CODE = "ALTER TABLE message ADD COLUMN current_code INTEGER"
+    const val PREVIOUS_CODE = "UPDATE message SET current_code = 0 WHERE contact = ? AND current_code = 1"
+    private const val MESSAGE_COLUMNS = "id, contact, mine, body, created, received, expires, state, taken, unsupported, envelope, secret, current_code"
     const val MESSAGE_INSERT = "INSERT OR IGNORE INTO message(contact, mine, body, created, received, expires, envelope, secret, state, " +
-        "taken, unread, unsupported) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)"
+        "taken, unread, unsupported, current_code) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 1)"
     /** Own messages have their time of writing in `received`, the others their time of arrival. */
     const val MESSAGES = "SELECT $MESSAGE_COLUMNS FROM message WHERE contact = ? ORDER BY received DESC, id DESC LIMIT ?"
     const val MESSAGE = "SELECT $MESSAGE_COLUMNS FROM message WHERE id = ?"
@@ -115,8 +117,8 @@ internal object Sql {
     const val MESSAGE_TAKEN = "UPDATE message SET taken = taken + 1 WHERE envelope = ? AND mine = 1 AND state = ? AND expires > ?"
     const val MESSAGE_DELETE = "DELETE FROM message WHERE id = ?"
     const val MESSAGES_DELETE = "DELETE FROM message WHERE contact = ?"
-    const val ON_WAY_TO = "SELECT $MESSAGE_COLUMNS FROM message WHERE contact = ? AND mine = 1 AND state = ? LIMIT 1000"
-    const val ON_WAY_COUNT = "SELECT count(*) FROM message WHERE mine = 1 AND state = ? AND expires > ?"
+    const val ON_WAY_TO = "SELECT $MESSAGE_COLUMNS FROM message WHERE contact = ? AND mine = 1 AND state = ? ORDER BY expires DESC LIMIT 1000"
+    const val ON_WAY_COUNT = "SELECT count(*), ifnull(sum(taken > 0), 0) FROM message WHERE mine = 1 AND state = ? AND expires > ?"
     const val LAST_WRITTEN = "SELECT max(created) FROM message WHERE mine = 1"
     const val UNREAD = "SELECT count(*) FROM message WHERE unread = 1"
     const val UNREAD_OF = "SELECT count(*) FROM message WHERE contact = ? AND unread = 1"
@@ -151,7 +153,7 @@ internal object Opening {
 }
 
 internal object Schema {
-    const val VERSION = 3L
+    const val VERSION = 4L
 
     /**
      * Creates the tables in a database that has none of this node, or checks that this version can use what it finds.
@@ -174,37 +176,43 @@ internal object Schema {
             db.query(Sql.META_GET, "schema") { if (it.isNull(0)) 0 else it.long(0) }.firstOrNull() ?: 0
         } catch (e: Exception) { throw IllegalStateException("The database cannot be read", e) }
         check(version <= VERSION) { "The database was written by a later version of DropNet ($version)" }
-        if (version == 1L || version == 2L) return db.transaction {
-            if (version == 1L) db.exec(Sql.DUE_ADD_CONTACT)
-            if (db.query(Sql.META_GET, "receipts") { it.long(0) }.firstOrNull() == 0L) {
-                db.exec(Sql.DUE_CLEAR)
-            } else {
-                db.exec(Sql.DUE_BAD_SIZE, RECEIPT_BYTES)
-                var after = ByteArray(0)
-                while (true) {
-                    val page = db.query(Sql.DUE_PAGE, after) {
-                        Triple(it.bytes(0), it.bytes(1), if (it.isNull(2)) null else it.long(2))
-                    }
-                    if (page.isEmpty()) break
-                    val senders = mutableMapOf<Long, ByteArray?>()
-                    for ((id, raw, saved) in page) {
-                        // Version two kept the contact after text deletion, even across a key replacement.
-                        val contact = if (version == 1L) db.query(Sql.DUE_OWNER, id) { it.long(0) }.firstOrNull() else saved
-                        val sender = if (contact == null) null else senders.getOrPut(contact) {
-                            db.contact(contact)?.contact?.key?.contactId
-                        }
-                        val receipt = try { Receipt(raw) } catch (_: IllegalArgumentException) { null }
-                        if (sender == null || receipt == null || !receipt.id.bytes.contentEquals(id) ||
-                            db.count(Sql.DELIVERED_HAS, sender, receipt.commit) == 0) db.exec(Sql.DUE_DELETE, id)
-                        else if (version == 1L) db.exec(Sql.DUE_ASSIGN, contact, id)
-                    }
-                    after = page.last().first
-                }
-            }
+        if (version in 1L..3L) return db.transaction {
+            // Previous releases reused the contact row. Its present code cannot identify an older message.
+            db.exec(Sql.MESSAGE_ADD_CODE)
+            if (version < 3) upgradeQueue(db, version)
             db.exec(Sql.META_SET, "schema", VERSION)
             Unit
         }
         check(version == VERSION) { "The database is not one of DropNet" }
+    }
+
+    private fun upgradeQueue(db: Db, version: Long) {
+        if (version == 1L) db.exec(Sql.DUE_ADD_CONTACT)
+        if (db.query(Sql.META_GET, "receipts") { it.long(0) }.firstOrNull() == 0L) {
+            db.exec(Sql.DUE_CLEAR)
+        } else {
+            db.exec(Sql.DUE_BAD_SIZE, RECEIPT_BYTES)
+            var after = ByteArray(0)
+            while (true) {
+                val page = db.query(Sql.DUE_PAGE, after) {
+                    Triple(it.bytes(0), it.bytes(1), if (it.isNull(2)) null else it.long(2))
+                }
+                if (page.isEmpty()) break
+                val senders = mutableMapOf<Long, ByteArray?>()
+                for ((id, raw, saved) in page) {
+                    // Version two kept the contact after text deletion, even across a key replacement.
+                    val contact = if (version == 1L) db.query(Sql.DUE_OWNER, id) { it.long(0) }.firstOrNull() else saved
+                    val sender = if (contact == null) null else senders.getOrPut(contact) {
+                        db.contact(contact)?.contact?.key?.contactId
+                    }
+                    val receipt = try { Receipt(raw) } catch (_: IllegalArgumentException) { null }
+                    if (sender == null || receipt == null || !receipt.id.bytes.contentEquals(id) ||
+                        db.count(Sql.DELIVERED_HAS, sender, receipt.commit) == 0) db.exec(Sql.DUE_DELETE, id)
+                    else if (version == 1L) db.exec(Sql.DUE_ASSIGN, contact, id)
+                }
+                after = page.last().first
+            }
+        }
     }
 }
 

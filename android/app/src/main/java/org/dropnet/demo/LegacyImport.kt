@@ -9,9 +9,18 @@ import java.nio.ByteBuffer
 
 /** The marker commits with the imported rows, so a crash before rename cannot duplicate history. */
 internal object LegacyImport {
+    fun archive(source: File) = File(source.parentFile, "dropnet-old.sqlite")
+
+    /** The source might still be needed to retry an import. Only the renamed copy is disposable. */
+    fun deleteArchive(source: File): Boolean {
+        val old = archive(source)
+        if (old.isFile) SQLiteDatabase.deleteDatabase(old)
+        return !old.exists()
+    }
+
     fun run(source: File, target: Db, node: NodeApi): Int {
         if (!source.exists()) return 0
-        val backup = File(source.parentFile, "dropnet-old.sqlite")
+        val backup = archive(source)
         check(!backup.exists())
         val skipped = target.transaction {
             target.exec("CREATE TABLE IF NOT EXISTS legacy_import(done INTEGER PRIMARY KEY)")

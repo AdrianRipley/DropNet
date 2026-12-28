@@ -110,7 +110,7 @@ class NodeTest {
         val replacement = testIdentity("new").public
         bob.db.exec(Sql.CONTACT_UPDATE, replacement.ed, replacement.x, ContactState.VERIFIED.ordinal, null, null, toAlice)
         bob.db.exec(Sql.DUE_INSERT, ByteArray(16), ByteArray(1), 0, 0, toCarol)
-        bob.db.exec(Sql.META_SET, "schema", 2)
+        restoreMessageTable(bob, 2)
         bob.db.failing = { it == Sql.META_SET }
         assertThrows(java.sql.SQLException::class.java) { bob.restart(close = false) }
         bob.db.failing = { false }
@@ -128,7 +128,7 @@ class NodeTest {
         repeat(2) { alice.node.send(toBob, "keep $it", 3) }
         meet(alice, bob)
         bob.node.close()
-        bob.db.exec(Sql.META_SET, "schema", 2)
+        restoreMessageTable(bob, 2)
         val seen = mutableListOf<String>()
         bob.db.seen = seen
         bob.restart(close = false)
@@ -266,7 +266,18 @@ class NodeTest {
         bob.db.raw("CREATE TABLE due(id BLOB PRIMARY KEY NOT NULL, raw BLOB NOT NULL, expires INTEGER NOT NULL, release_at INTEGER NOT NULL)")
         bob.db.raw("INSERT INTO due SELECT id, raw, expires, release_at FROM old_due")
         bob.db.raw("DROP TABLE old_due")
-        bob.db.raw("UPDATE meta SET value = 1 WHERE name = 'schema'")
+        restoreMessageTable(bob, 1)
+    }
+
+    /** Rebuild the old table using only operations available on the oldest supported SQLite. */
+    private fun restoreMessageTable(peer: Peer, version: Int) {
+        val columns = "id,contact,mine,body,created,received,expires,envelope,secret,state,taken,unread,unsupported"
+        peer.db.raw("ALTER TABLE message RENAME TO old_message")
+        peer.db.raw(Sql.SCHEMA.single { it.startsWith("CREATE TABLE message") }.replace(", current_code INTEGER", ""))
+        peer.db.raw("INSERT INTO message SELECT $columns FROM old_message")
+        peer.db.raw("DROP TABLE old_message")
+        peer.db.raw("CREATE INDEX message_contact ON message(contact, received)")
+        peer.db.exec(Sql.META_SET, "schema", version)
     }
 
     @Test fun schemaOneDropsTheEntireQueueWhenConfirmationsAreDisabled() {
@@ -1286,6 +1297,86 @@ class NodeTest {
         assertEquals(1, bob.count("due"))
     }
 
+    @Test fun returningToThePinRequiresTheShownCodeEvenAfterRestart() {
+        alice.node.send(toBob, "before", 3)
+        alice.node.addContact(bob.name, carol.code(), false)
+        val restored = alice.node.addContact(bob.name, bob.code(), false)
+        assertEquals(AddResult.KEY_CHANGED, restored.result)
+        assertEquals(bob.node.me, restored.contact!!.shownKey)
+        alice.restart()
+        assertEquals(ContactState.KEY_CHANGED, alice.node.contacts().single().state)
+        assertEquals(SendResult.NOT_VERIFIED, alice.node.send(toBob, "blocked", 3))
+        assertFalse(alice.node.verify(toBob, carol.node.me!!))
+        assertTrue(alice.node.verify(toBob, bob.node.me!!))
+        assertEquals(true, only(alice, toBob).currentCode)
+        assertEquals(SendResult.SAVED, alice.node.send(toBob, "after", 3))
+    }
+
+    @Test fun cancellingABlockedContactsQueueIsExplicitAtomicAndScoped() {
+        alice.node.send(toBob, "travelling", 3)
+        meet(alice, carol)
+        alice.node.send(toBob, "waiting", 3)
+        val other = alice.knows(carol)
+        alice.node.send(other, "keep", 3)
+        assertEquals(0, alice.node.cancelPending(toBob))
+        alice.node.addContact(bob.name, testIdentity("replacement").public.contactCode(), false)
+        alice.restart()
+        fun counts() = alice.node.overview().let { it.waiting to it.travelling }
+        assertEquals(2 to 1, counts())
+        var writes = 0
+        alice.db.failing = { it == Sql.MESSAGE_STATE && ++writes == 2 }
+        failure<java.sql.SQLException> { alice.node.cancelPending(toBob) }
+        alice.db.failing = { false }
+        assertEquals(2 to 1, counts())
+        assertEquals(2, alice.node.cancelPending(toBob))
+        assertEquals(0, alice.node.cancelPending(toBob))
+        assertEquals(1 to 0, counts())
+        assertEquals(listOf("travelling", "waiting"), alice.texts(toBob))
+        assertTrue(alice.node.messages(toBob, 2).all { it.state == MessageState.CANCELLED })
+        assertEquals(2, alice.count("receipt"))
+        bob.node.import(exported(alice).inputStream())
+        assertTrue(bob.texts(toAlice).isEmpty())
+        assertEquals(MessageState.WAITING, only(alice, other).state)
+    }
+
+    @Test fun aLateReceiptAfterReplacementIsForThePreviousCode() {
+        alice.node.send(toBob, "before", 3)
+        alice.node.addContact(bob.name, carol.code(), true)
+        assertTrue(alice.node.verify(toBob, carol.node.me!!))
+        alice.restart()
+        bob.node.import(exported(alice).inputStream())
+        assertEquals(listOf("before"), bob.texts(toAlice))
+        time.advance(61 * minute)
+        bob.node.maintain()
+        alice.node.import(exported(bob).inputStream())
+        val old = alice.node.chats().single().last
+        assertEquals(MessageState.DELIVERED, old.state)
+        assertEquals(false, old.currentCode)
+        alice.node.send(toBob, "after", 3)
+        alice.restart()
+        assertEquals(listOf(false, true), alice.node.messages(toBob, 2).map { it.currentCode })
+    }
+
+    @Test fun schemaThreePreservesMessagesButDoesNotGuessTheirCode() {
+        alice.node.send(toBob, "prior", 3)
+        alice.node.close()
+        restoreMessageTable(alice, 3)
+        alice.db.failing = { it == Sql.META_SET }
+        failure<java.sql.SQLException> { alice.restart(close = false) }
+        alice.db.failing = { false }
+        alice.restart(close = false)
+        assertNull(only(alice, toBob).currentCode)
+        meet(alice, bob)
+        time.advance(61 * minute)
+        bob.node.maintain()
+        meet(bob, alice)
+        assertEquals(MessageState.DELIVERED, only(alice, toBob).state)
+        assertNull(only(alice, toBob).currentCode)
+        assertEquals(listOf("prior"), bob.texts(toAlice))
+        assertEquals(SendResult.SAVED, alice.node.send(toBob, "next", 3))
+        assertEquals(listOf(null, true), alice.node.messages(toBob, 2).map { it.currentCode })
+    }
+
     @Test fun aContactWhoseKeyChangedNeitherReceivesNorIsShownUntilVerified() {
         alice.node.send(toBob, "before", 3)
         meet(alice, bob)
@@ -1354,6 +1445,53 @@ class NodeTest {
         assertEquals(listOf("hello", raw), bob.texts(toAlice))
     }
 
+    @Test fun oneTextMakesIndependentMessagesAndFileTransfersDoNotReportStorage() {
+        val toCarol = alice.knows(carol)
+        val fromAlice = carol.knows(alice)
+        alice.changes.clear()
+        assertEquals(SendResult.SAVED, alice.node.send(listOf(toBob, toCarol), " same ", 3))
+        assertEquals(listOf(Change.OFFER), alice.changes)
+        assertEquals(2, alice.count("message"))
+        assertEquals(2, alice.count("envelope"))
+        assertEquals(2, alice.db.raw("SELECT DISTINCT secret FROM message").size)
+        val data = exported(alice)
+        for (peer in listOf(bob, carol)) peer.node.import(data.inputStream())
+        assertEquals(listOf("same"), bob.texts(toAlice))
+        assertEquals(listOf("same"), carol.texts(fromAlice))
+        assertEquals(2 to 0, alice.node.overview().let { it.waiting to it.travelling })
+        time.advance(61 * minute)
+        bob.node.maintain()
+        alice.node.import(exported(bob).inputStream())
+        assertEquals(MessageState.DELIVERED, only(alice, toBob).state)
+        assertEquals(MessageState.WAITING, only(alice, toCarol).state)
+        assertTrue(alice.node.cancel(only(alice, toCarol).id))
+        assertEquals(0 to 0, alice.node.overview().let { it.waiting to it.travelling })
+    }
+
+    @Test fun manyRecipientsAreAllOrNoneEvenOnALateWriteFailure() {
+        val pending = alice.knows(carol, false)
+        fun send(ids: List<Long>) = alice.node.send(ids, "test", 3)
+        assertEquals(SendResult.NOT_VERIFIED, send(listOf(toBob, pending)))
+        assertEquals(SendResult.NOT_VERIFIED, send(listOf(toBob, 99L)))
+        assertEquals(SendResult.INVALID_RECIPIENTS, send(emptyList()))
+        assertEquals(SendResult.INVALID_RECIPIENTS, send(listOf(toBob, toBob)))
+        val ids = listOf(toBob) + (1..10).map {
+            alice.node.addContact("recipient $it", testIdentity("recipient $it").public.contactCode(), true).contact!!.id
+        }
+        assertEquals(SendResult.INVALID_RECIPIENTS, send(ids))
+        val ten = ids.take(10)
+        var writes = 0
+        alice.db.failing = { it == Sql.MESSAGE_INSERT && ++writes == 10 }
+        assertEquals(SendResult.FULL, send(ten))
+        alice.db.failing = { false }
+        assertEquals(10, writes)
+        assertEquals(0, alice.count("message"))
+        assertTrue(alice.node.hold.inventory().isEmpty())
+        assertEquals(SendResult.SAVED, send(ten))
+        assertEquals(10, alice.node.overview().waiting)
+        assertEquals(10, alice.node.chats().size)
+    }
+
     @Test fun sendingFollowsItsRules() {
         val node = alice.node
         assertEquals(SendResult.EMPTY, node.send(toBob, "  \n", 3))
@@ -1371,6 +1509,8 @@ class NodeTest {
         assertTrue(written.zipWithNext().all { (a, b) -> a.created < b.created })
         assertEquals(ENVELOPE_SIZES[1], (alice.db.raw("SELECT max(length(raw)) FROM envelope")[0][0] as Number).toInt())
         assertTrue(node.cancel(written[5].id))
+        val other = alice.knows(Peer("other", time))
+        assertEquals(SendResult.FULL, node.send(listOf(toBob, other), "too many", 1))
         assertEquals(SendResult.SAVED, node.send(toBob, "one left", 1))
         // The expiry is spread: not all on the same hour.
         assertTrue(written.drop(1).map { it.expires }.distinct().size > 3)

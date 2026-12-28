@@ -14,13 +14,15 @@ import org.dropnet.core.SendResult
 
 /** Turns values of the node into words. The states of a message are those of docs/ARCHITECTURE.md, section 4. */
 object Words {
-    fun state(context: Context, message: ChatMessage): String = when (message.state) {
-        MessageState.RECEIVED -> context.getString(R.string.state_received)
-        MessageState.WAITING -> context.getString(R.string.state_waiting)
-        MessageState.TRAVELLING -> context.getString(R.string.state_travelling_by, message.takenBy)
-        MessageState.DELIVERED -> context.getString(R.string.state_delivered)
-        MessageState.EXPIRED -> context.getString(R.string.state_expired)
-        MessageState.CANCELLED -> context.getString(R.string.state_cancelled)
+    fun state(context: Context, message: ChatMessage): String {
+        val label = if (message.state == MessageState.TRAVELLING)
+            context.resources.getQuantityString(R.plurals.state_travelling_by, message.takenBy, message.takenBy)
+        else context.getString(stateName(message.state))
+        return when (message.currentCode) {
+            true -> label
+            false -> context.getString(R.string.earlier_code, label)
+            null -> context.getString(R.string.unknown_code, label)
+        }
     }
 
     fun stateName(state: MessageState): Int = when (state) {
@@ -91,6 +93,7 @@ object Words {
 
     fun notSent(result: SendResult): Int = when (result) {
         SendResult.SAVED -> R.string.state_waiting
+        SendResult.INVALID_RECIPIENTS -> R.string.pick_limit
         SendResult.NOT_VERIFIED -> R.string.send_not_verified
         SendResult.NO_IDENTITY -> R.string.send_no_identity
         SendResult.EMPTY -> R.string.send_empty
