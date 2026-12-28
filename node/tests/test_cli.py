@@ -218,6 +218,29 @@ class CommandsTest(Case):
         self.make(self.root / name)
         return self.code(self.root / name)
 
+    async def test_multiple_sends_and_stop_while_the_code_is_in_doubt(self):
+        old = self.code(self.friend)
+        new = self.new_code('replacement')
+        self.ok('add', 'First', old, typed=['yes'])
+        self.ok('add', 'Second', self.new_code('other'), typed=['yes'])
+
+        def check():
+            self.assertIn(cli.text('chat.separate', n=2), self.ok('send', '--also', 'Second', 'First', 'shared'))
+            self.no(1, 'send', '--also', 'first', 'First', 'duplicate')
+            self.ok('add', 'First', new, typed=['y', ''])
+            self.no(1, 'send', '--also', 'First', 'Second', 'blocked')
+            self.assertNotIn('blocked', self.ok('messages', 'Second'))
+            self.ok('add', 'First', old, typed=['y', ''])
+            self.no(1, 'send', 'First', 'blocked')
+            self.assertIn(cli.text('detail.stopped', n=1), self.ok('cancel-pending', 'First'))
+            self.assertIn(cli.text('state.cancelled'), self.ok('messages', 'First'))
+            self.assertIn(cli.text('state.waiting'), self.ok('messages', 'Second'))
+            self.ok('add', 'First', old, typed=['yes'])
+            self.no(1, 'cancel-pending', 'First')
+        await self.off_and_on(check)
+        self.ok('add', 'First', new, typed=['y', 'yes'])
+        self.assertIn(cli.text('msg.earlier'), self.ok('messages', 'First'))
+
     async def test_the_right_person(self):
         self.ok('add', 'Team', self.new_code('first'), typed=['yes'])
         self.ok('add', 'Other', self.new_code('second'), typed=['yes'])
@@ -646,6 +669,46 @@ class SmallThingsTest(Case):
             self.ok('status')
             self.assertEqual('', capture.getvalue())
         self.assertEqual(previous, (logger.propagate, logger.handlers))
+
+    def test_start_requires_a_choice_or_an_explicit_carrier_or_service(self):
+        cli.load_texts('en')
+
+        def start(*words):
+            return cli.options_of(cli.parser().parse_args(words), self.root / 'unused').start
+        self.assertFalse(start('run'))
+        self.assertFalse(start('run', '--always-on', '--no-page'))
+        self.assertTrue(start('run', '--carrier'))
+        self.assertTrue(start('service', 'install'))
+        with mock.patch.dict(os.environ, {'SYSTEMD_EXEC_PID': str(os.getpid())}), mock.patch.object(sys, 'platform', 'linux'):
+            self.assertFalse(start('run'))
+            self.assertTrue(start('run', '--folder', 'unused'))
+
+    def test_scan_every_four_seconds_only_on_carriers_including_service(self):
+        cli.load_texts('en')
+        args = cli.parser().parse_args(['run', '--scan-every-4s'])
+        with self.assertRaises(cli.Stop) as refused:
+            cli.options_of(args, self.mine)
+        self.assertEqual(refused.exception.key, 'bad.scan')
+        args = cli.parser().parse_args(['service', 'install', '--carrier', '--scan-every-4s'])
+        self.assertIn('--scan-every-4s', cli.unit_text(args, self.root))
+        options = cli.options_of(args, self.root / 'unused')
+        self.assertTrue(options.scan_every_4s and options.start)
+        program = app.Program(self.root / 'unused', options)
+        self.addCleanup(program.close)
+        self.assertTrue(program._links[app.LinkKind.BLUETOOTH].scan_every_4s)
+
+    @unittest.skipUnless(sys.platform == 'linux', 'Linux carrier')
+    def test_wrong_clock_in_status_report_and_file_commands(self):
+        folder = self.root / 'carrier'
+        path = self.root / 'messages.dropnet'
+        with mock.patch('dropnet_node.node.time.time_ns', return_value=0):
+            self.make(folder, carrier=True)
+            self.assertIn('Waiting for the system clock', self.ok('status', folder=folder))
+            self.assertIn('clock_waiting=1', self.ok('status', '--report', folder=folder))
+            self.assertIn('Waiting for the system clock', self.no(1, 'export', path, folder=folder))
+            self.assertFalse(path.exists())
+            path.write_bytes(FILE_MAGIC)
+            self.assertIn('Waiting for the system clock', self.no(1, 'import', path, folder=folder))
 
     def test_carrier(self):
         folder = self.root / 'carrier'

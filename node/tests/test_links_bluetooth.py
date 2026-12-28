@@ -329,6 +329,36 @@ class BluetoothTest(unittest.IsolatedAsyncioTestCase):
         chosen = [(await link._window(fake, None, .05)).address for _ in range(6)]
         self.assertEqual(chosen, list('ABCABC'))
 
+    async def test_scan_period_is_opt_in_and_keeps_default_boost(self):
+        for moving, expected in ((False, [1, 9, 1, 4, 4]), (True, [.62, 3.38, .62, 3.38, .62])):
+            link = BluetoothLink(Node(), scan_every_4s=moving)
+            times = []
+
+            async def window(bleak, radio, duration):
+                times.append(duration)
+                if len(times) == 5:
+                    raise asyncio.CancelledError
+                return object() if len(times) == 3 else None
+
+            async def wait(seconds):
+                times.append(seconds)
+
+            async def central(*args):
+                pass
+
+            with patch.object(link, '_window', window), patch.object(link, '_central', central), \
+                    patch.object(asyncio, 'sleep', wait), self.assertRaises(asyncio.CancelledError):
+                await link._scan(object(), None)
+            self.assertEqual(times, expected)
+
+    async def test_no_role_is_reported_without_trying_to_scan(self):
+        link = BluetoothLink(Node())
+        link._started = asyncio.Event()
+        radio = SimpleNamespace(no_calls='no central role', state='scan_only')
+        with patch.object(asyncio, 'sleep', side_effect=asyncio.CancelledError), self.assertRaises(asyncio.CancelledError):
+            await link._scan(object(), radio)
+        self.assertEqual(link.state, 'no_roles')
+
     async def test_scan_filter_and_stop(self):
         scans = []
 

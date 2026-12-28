@@ -5,7 +5,7 @@ import importlib.util
 import io
 
 from .. import CARRIER_FILE
-from ..api import MessageState, SendResult, same_name
+from ..api import MAX_RECIPIENTS, MessageState, SendResult, same_name
 from ..envelope import MAX_TEXT_BYTES, PublicIdentity
 
 MAX_MESSAGES = 1000
@@ -41,7 +41,7 @@ def _message(m):
     mine = m.state is not MessageState.RECEIVED
     return {'id': m.id, 'text': m.text, 'mine': mine, 'state': m.state.value, 'takenBy': m.taken_by,
             'time': m.created if mine else min(m.created, m.received), 'expires': m.expires,
-            'unsupported': m.unsupported, 'unread': _unread(m)}
+            'unsupported': m.unsupported, 'unread': _unread(m), 'priorCode': m.prior_code}
 
 
 def state(host):
@@ -51,11 +51,14 @@ def state(host):
     return {
         'version': host.version,
         'running': host.running,
+        'welcome': host.welcome,
+        'clockWaiting': host.clock_waiting,
         'links': [{'kind': s.kind.value, 'state': s.state} for s in host.links()],
         'identity': _key(me) if me else None,
         'qr': me is not None and importlib.util.find_spec('segno') is not None,
         'receipts': node.receipts,
         'maxText': MAX_TEXT_BYTES,
+        'maxRecipients': MAX_RECIPIENTS,
         'maxMessages': MAX_MESSAGES,
         'maxImport': MAX_IMPORT_BYTES,
         'notices': OWN_NOTICES + list(host.notices),
@@ -84,11 +87,21 @@ def _field(body, name, kind):
     return value
 
 
-def _send(node, body):
+def _send(node, body, many=False):
     days = _field(body, 'days', int)
     if days not in (1, 3, 7):
         raise Invalid('days')
-    contact, text = _field(body, 'contact', int), _field(body, 'text', str)
+    text = _field(body, 'text', str)
+    if many:
+        people = _field(body, 'contacts', list)
+        if not 1 <= len(people) <= MAX_RECIPIENTS or any(type(c) is not dict for c in people):
+            raise Invalid('contacts')
+        known = {c.id: c.key.code() for c in node.contacts()}
+        ids = [_field(c, 'contact', int) for c in people]
+        if any(known.get(cid) != _field(c, 'key', str) for cid, c in zip(ids, people)):
+            return {'result': SendResult.NOT_VERIFIED.value}
+        return {'result': node.send_many(ids, text, days).value}
+    contact = _field(body, 'contact', int)
     if 'key' in body:
         key = _field(body, 'key', str)
         if not any(c.id == contact and c.key.code() == key for c in node.contacts()):
@@ -113,12 +126,17 @@ def _add(node, body):
     return {'result': result.value, 'contact': contact.id if contact else None}
 
 
-def _verify(node, body):
+def _shown(body):
     try:
         shown = PublicIdentity.parse(_field(body, 'key', str))
     except ValueError:
         raise Invalid('key') from None
-    return {'ok': node.verify(_field(body, 'contact', int), shown)}
+    return _field(body, 'contact', int), shown
+
+
+def _cancel_all(node, body):
+    count = node.cancel_pending(*_shown(body))
+    return {'ok': count is not None, 'n': count}
 
 
 def _read(node, body):
@@ -152,11 +170,13 @@ def _receipts(node, body):
 
 COMMANDS = {
     'send': _send,
+    'sendmany': lambda node, body: _send(node, body, many=True),
+    'cancelall': _cancel_all,
     'read': _read,
     'cancel': lambda node, body: {'ok': node.cancel(_field(body, 'message', int))},
     'delete': lambda node, body: {'ok': node.delete(_field(body, 'message', int))},
     'add': _add,
-    'verify': _verify,
+    'verify': lambda node, body: {'ok': node.verify(*_shown(body))},
     'rename': lambda node, body: {'result': node.rename(_field(body, 'contact', int),
                                                         _field(body, 'name', str)).value},
     'remove': _remove,

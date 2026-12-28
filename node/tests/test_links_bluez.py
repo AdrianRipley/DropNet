@@ -230,6 +230,40 @@ class BlueZTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.link.node.opened[1][-1].ended, 1)
         self.assertNotIn('AA:BB', str(self.events))
 
+    async def test_subscription_and_last_stage_without_peer_information(self):
+        await self.radio.start()
+        with self.assertRaises(ValueError):
+            await self.subscribe(1, 22)
+        reply = await self.fake.call(NOTIFY, CHAR, 'StartNotify')
+        self.assertTrue(reply.error_name)
+        sock = await self.subscribe(1)
+        self.assertTrue(await self.fake.write(1, b'\x80\x01private'))
+        self.assertEqual(await read(sock), b'\x80\x01private')
+        sock.close()
+        await wait_for(lambda: not self.link._active)
+        events = '\n'.join(self.events)
+        self.assertEqual(events.count('subscription=requested'), 3)
+        self.assertEqual(events.count('subscription=refused'), 2)
+        self.assertEqual(events.count('subscription=accepted'), 1)
+        self.assertIn('stage=send_hello', events)
+        for word in ('private', 'AA:BB', 'dev_', self.fake.device(1)):
+            self.assertNotIn(word, events)
+
+    async def test_missing_peripheral_role_is_explained_before_registration(self):
+        call = self.radio._call
+
+        async def central(*args):
+            result = await call(*args)
+            if args[2] == 'GetManagedObjects':
+                next(iter(result[0].values()))[ADAPTER]['Roles'] = Variant('as', ['central'])
+            return result
+
+        with patch.object(self.radio, '_call', central):
+            await self.radio.start()
+        self.assertEqual(self.radio.state, 'scan_only')
+        self.assertNotIn('RegisterApplication', self.fake.calls)
+        self.assertIn('no peripheral role', str(self.events))
+
     async def test_legacy_acquire_notify_mtu(self):
         await self.radio.start()
         opts = options(1, 185)
@@ -748,7 +782,7 @@ class BlueZTest(unittest.IsolatedAsyncioTestCase):
               patch('dropnet_node.links.bluez.BlueZ', private)):
             try:
                 await asyncio.wait_for(self.link.start(), 2)
-                self.assertEqual(self.link.state, 'on')
+                self.assertEqual(self.link.state, 'incoming_only')
                 await self.subscribe(1)
                 self.assertTrue(self.link.node.opened)
             finally:

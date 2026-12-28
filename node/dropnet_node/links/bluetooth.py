@@ -29,6 +29,13 @@ def _status(error):
 
 
 SCAN_RETRY = 5, 10, 20, 40, 60  # seconds before asking again for a scan that the system refused
+_STAGES = ('unknown', 'hello', 'sketch', 'diff', 'list', 'missing', 'data', 'ack', 'receipts', 'done')
+
+
+def _stage(frame):
+    return _STAGES[frame[0]] if frame and frame[0] < len(_STAGES) else 'unknown'
+
+
 SETUP_SECONDS = 15
 CLEANUP_SECONDS = 5
 
@@ -71,6 +78,7 @@ class _Meeting:
         self.started = time.monotonic()
         self.revision = link._revision
         self.session = None
+        self.stage = 'connect' if initiator else 'subscribe'
         self.mtu = self.sent = self.received = self.bytes = 0
         self._closing = asyncio.Event()
         self._peer_closed = False
@@ -84,6 +92,7 @@ class _Meeting:
         self.session = self.link.node.open(self.initiator, self.link._label(self.address), LinkKind.BLUETOOTH)
         if self.session is None:
             return False
+        self.stage = 'await_hello'
         self.session.start()
         return True
 
@@ -105,9 +114,11 @@ class _Meeting:
         if self._closing.is_set() or self._peer_closed or self.session.closed is not None:
             return False
         try:
+            self.stage = 'fragment'
             frame = self.codec.feed(value)
             self.bytes += len(value)
             if frame is not None:
+                self.stage = 'receive_' + _stage(frame)
                 self.received += 1
                 self.session.received(frame)
                 if self.session.closed not in (None, 'done'):
@@ -137,6 +148,7 @@ class _Meeting:
         while not self._closing.is_set() and not self._peer_closed:
             # One frame at a time: asking for the next one tells the session that this one has left.
             if (frame := self.session.poll()) is not None:
+                self.stage = 'send_' + _stage(frame)
                 async with asyncio.timeout(20):
                     for value in self.codec.split(frame):
                         if self._closing.is_set() or self._peer_closed:
@@ -192,7 +204,7 @@ class _Meeting:
                                      hidden=self.link.state != 'on')
         role = 'central' if self.initiator else 'peripheral'
         self.link._emit(f'{role} mtu={self.mtu} sent={self.sent} received={self.received} '
-                        f'bytes={self.bytes} {now - self.started:.1f} s {outcome.value}')
+                        f'bytes={self.bytes} stage={self.stage} {now - self.started:.1f} s {outcome.value}')
 
 
 class BluetoothLink:
@@ -202,7 +214,8 @@ class BluetoothLink:
     power-on when an adapter first appears. Later changes made by the user are always respected.
     """
 
-    def __init__(self, node, on_event=None, *, power_on=False):
+    def __init__(self, node, on_event=None, *, power_on=False, scan_every_4s=False):
+        self.scan_every_4s = scan_every_4s
         self.node, self.on_event, self.power_on = node, on_event, power_on
         self.state = 'off'
         self._task = None
@@ -386,18 +399,19 @@ class BluetoothLink:
         while True:
             if radio and radio.no_calls:
                 if radio.state == 'on':
-                    self._state('on')
+                    self._state('incoming_only')
                     self._emit(f'incoming only, {radio.no_calls}')
                     await radio.changed.wait()
                 else:
-                    self._state('unsupported')
+                    self._state('no_roles')
                     self._emit(radio.no_calls)
                     await asyncio.sleep(30)
                 return
             if bleak is None:
                 import bleak
             try:
-                device = await self._window(bleak, radio, 4 if time.monotonic() < boosted else 1)
+                duration = .62 if self.scan_every_4s else 4 if time.monotonic() < boosted else 1
+                device = await self._window(bleak, radio, duration)
             except _ScanRefused as refusal:
                 self._state(_status(refusal.__cause__))
                 if refused == 3:
@@ -419,7 +433,7 @@ class BluetoothLink:
                     continue
             if radio and radio.retry_due() and not self._active:
                 return
-            await asyncio.sleep(4 if time.monotonic() < boosted else 9)
+            await asyncio.sleep(3.38 if self.scan_every_4s else 4 if time.monotonic() < boosted else 9)
 
     async def _central(self, bleak, device, radio=None):
         # A connected peer may still be discovering our service before subscribing.
@@ -458,6 +472,7 @@ class BluetoothLink:
                 rx, tx = service.get_characteristic(RX), service.get_characteristic(TX)
                 if rx is None or tx is None or 'write' not in rx.properties or 'notify' not in tx.properties:
                     return
+                meeting.stage = 'subscribe'
                 await client.start_notify(tx, lambda _, value: meeting.receive(bytes(value)))
 
             def mtu():

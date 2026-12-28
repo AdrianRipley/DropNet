@@ -84,6 +84,10 @@ class Trial:
         args = [self.executable]
         if not default:
             args += ['run', '--folder', folder, '--loopback', *options]
+        if not default and '--carrier' not in options:
+            folder.mkdir(mode=0o700, exist_ok=True)
+            (folder / 'node.lock').touch()
+            (folder / 'program.json').write_text(json.dumps({'running': True, 'chosen': True}), encoding='utf-8')
         with tempfile.TemporaryFile() as output:
             before = time.monotonic()
             process = subprocess.Popen(
@@ -171,6 +175,8 @@ class Trial:
         browser.chmod(0o700)
         with self.node('data/dropnet', default=True, BROWSER=str(browser), DISPLAY=':dropnet-test'):
             self.until('Default launch opened its browser', opened.is_file)
+            status = self.cmd('status', who='data/dropnet')
+            check('Bluetooth: Off' in status and 'Local network: Off' in status, 'Links started without consent')
             address = opened.read_text(encoding='utf-8')
             check(address.startswith('file:///') and '#' not in address, f'The browser was given {address}')
             page = Path(unquote(urlsplit(address).path))
@@ -187,7 +193,7 @@ class Trial:
                 self.add('C', 'Anna', codes['A'])
             self.cmd('send', 'Carla', MESSAGE, who='A')
             carrier.enter_context(self.node('B', '--no-bluetooth', '--carrier'))
-            self.until('B picked up the message', lambda: 'by 1' in self.cmd('messages', 'Carla', who='A'))
+            self.until('B picked up the message', lambda: 'reports 1' in self.cmd('messages', 'Carla', who='A'))
             status = self.cmd('status', who='B')
             check("only carries other people's messages" in status
                   and "Other people's messages on board: 1 " in status,

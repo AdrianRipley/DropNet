@@ -34,7 +34,14 @@ async function check(page, address) {
     };
   });
   await page.goto(address);
-  await key('.center button');
+  await wait('.center button.primary');
+  expect(!await page.evaluate(() => data.running), 'welcome starts paused');
+  await key('.center button:not(.primary)');
+  await wait('.list .row');
+  expect(!await page.evaluate(() => data.running || data.welcome), 'keep paused');
+  await page.evaluate(() => { data.welcome = true; render(); });
+  await key('.center button.primary');
+  await page.waitForFunction(() => data.running && !data.welcome);
   await wait('.list .row');
   expect(await page.evaluate(() => window.cleaned), 'address before language load');
   expect(await page.evaluate(() => time(Date.UTC(2001, 2, 1)).includes('2001')), 'previous year');
@@ -96,11 +103,22 @@ async function check(page, address) {
   await wait('.messages li');
 
   await page.setViewportSize({width: 320, height: 640});
+  await input.fill('separate copies');
+  await key('.composer button[type=button]');
+  expect(await page.locator('dialog input').count() === 2, 'verified contacts only');
+  expect(await page.locator('dialog .primary').isDisabled(), 'choose another contact');
+  await key('dialog input:not(:disabled)', 'Space');
+  expect((await page.locator('dialog .primary').innerText()).includes('2'), 'count before send');
+  await key('dialog .primary');
+  await page.waitForFunction(() => data.chats.filter(c => c.last.text === 'separate copies').length === 2);
   await key('.back');
   expect(await focus('a[href="#/chat/1"]'), 'return to row');
   await key('[data-section="contacts"]');
   await key('a[href="#/contact/4"]');
   await wait('.changed');
+  await key('.changed button');
+  await key('dialog [data-confirm]');
+  await page.waitForFunction(() => document.querySelector('.toast')?.textContent === t('detail.stopped', { n: 0 }));
   const verify = page.locator('.comparison .primary');
   expect(await verify.isDisabled(), 'new code starts unconfirmed');
   await key('.comparison .check input', 'Space');
@@ -113,6 +131,12 @@ async function check(page, address) {
     'changing the displayed code clears confirmation');
   await click('[data-section="network"]');
   await wait('#language');
+  await page.evaluate(() => { data.clockWaiting = true; render(); });
+  expect(await page.getByText(words.en['banner.clockWaiting'], { exact: true }).isVisible(), 'clock warning');
+  expect(await page.locator('#import').isHidden() && await page.locator('a[download="messages.dropnet"]').isHidden(),
+    'no file exchanges while waiting for the clock');
+  await page.evaluate(() => { data.clockWaiting = false; render(); });
+  expect(await page.locator('#import').isVisible(), 'clock restored');
   await key('.network summary');
   for (const face of ['RethinkSans', 'SplineSansMono']) {
     expect(await page.locator(`.licences a[href="/OFL-${face}.txt"]`).isVisible(), face + ' licence');

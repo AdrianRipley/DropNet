@@ -233,7 +233,9 @@ function messageState(message) {
   const [word, count] = t(`state.${message.state}`, { n: message.takenBy }).split(' · ');
   return h('span', { class: 'state' },
     h('span', { class: 'tag' }, icon(message.state), word + (count ? ' ·' : '')),
-    count && h('span', { class: 'count' }, ' ', count));
+    count && h('span', { class: 'count' }, ' ', count),
+    message.mine && message.priorCode !== false &&
+      h('span', null, t(message.priorCode ? 'msg.earlier' : 'msg.unknown')));
 }
 
 function say(message, show = true) {
@@ -403,16 +405,16 @@ function gate(used) {
 }
 
 function intro() {
+  const choose = on => act('running', { on });
   show('intro', h('main', { class: 'center' }, h('div', { class: 'card' },
     signature(), rain('intro'), h('h1', null, t('intro.title')),
     h('p', null, t('intro.what')),
     h('p', null, t('intro.not')),
     h('p', null, t(data.identity ? 'intro.part' : 'intro.partCarrier')),
-    h('button', { class: 'primary', onclick: () => {
-      remember('dropnet_intro', '1');
-      render();
-      app.querySelector('#main h1')?.focus();
-    } }, t('intro.ok')))));
+    h('p', null, t('intro.stop')),
+    h('div', { class: 'actions' },
+      h('button', { class: 'primary', onclick: () => choose(true) }, t('intro.start')),
+      h('button', { onclick: () => choose(false) }, t('intro.later'))))));
 }
 
 function frame() {
@@ -430,7 +432,8 @@ function banners() {
   const list = [];
   if (offline) list.push(['offline', 'app.offline', false]);
   if (!data.running) list.push(['off', 'banner.off', true]);
-  else if (!data.links.some(link => link.state === 'on' || link.state === 'scan_only')) list.push(['noLink', 'banner.noLink', true]);
+  if (data.clockWaiting) list.push(['waiting', 'banner.clockWaiting', false]);
+  else if (data.running && !data.links.some(link => ['on', 'incoming_only', 'scan_only'].includes(link.state))) list.push(['noLink', 'banner.noLink', true]);
   if (data.overview.clock_suspect) list.push(['clock', 'banner.clock', false]);
   const here = location.hash === '#/network';
   sync(document.getElementById('banners'), list, item => item[0], () => here, ([, key, toNetwork]) =>
@@ -451,7 +454,8 @@ function route() {
 
 function render() {
   if (!data || screen === 'stopped') return;
-  if (!cookie('dropnet_intro')) { if (screen !== 'intro') intro(); return; }
+  if (data.welcome) { if (screen !== 'intro') intro(); return; }
+  const leavingIntro = screen === 'intro';
   if (screen !== 'main' || app.firstChild.dataset.identity !== (data.identity ? '1' : '')) frame();
 
   const unread = data.overview.unread;
@@ -480,7 +484,7 @@ function render() {
     view.update(where);
     flash = null;
     // After a change of page, keyboard and screen reader start from its title.
-    if (moved) main.querySelector('h1')?.focus();
+    if (moved || leavingIntro) main.querySelector('h1')?.focus();
   } else {
     view.update(where);
   }
@@ -589,27 +593,55 @@ function conversation(id) {
   const left = h('p', { class: 'small muted note', id: 'space', role: 'status', hidden: true });
   const sendButton = h('button', { class: 'primary', type: 'submit' }, t('chat.send'));
   const inputLabel = h('label', { for: 'text', class: 'sr' });
+  const several = h('button', { type: 'button', onclick: chooseRecipients }, t('chat.several'));
   const form = h('form', {
-    onsubmit: async event => {
-      event.preventDefault();
-      const sent = input.value;
-      if (sendButton.disabled) return;
-      sendButton.disabled = true;
-      const answer = await act('send', { contact: id, key: shownCode, text: trimmed(), days: Number(days.value) });
-      sendButton.disabled = false;
-      if (answer) {
-        say(t(`send.${answer.result}`), answer.result !== 'saved');
-        if (answer.result === 'saved') {
-          if (input.value === sent) { input.value = ''; drafts.delete(id); count(); }
-          scroll.scrollTop = scroll.scrollHeight;
-        }
-      }
-      input.focus();
-    },
+    onsubmit: event => { event.preventDefault(); send(); },
   }, inputLabel, input, left,
   h('div', { class: 'actions' }, h('label', { for: 'days' }, t('chat.days'), days), sendButton),
-  h('p', { class: 'small muted sr', id: 'hint' }, t('chat.hint')));
+  several, h('p', { class: 'small muted sr', id: 'hint' }, t('chat.hint')));
   input.setAttribute('aria-describedby', 'hint space');
+
+  function chooseRecipients() {
+    const people = [contact(id), ...data.contacts.filter(c => c.id !== id && c.state === 'verified')];
+    const boxes = people.map((c, i) => h('input', { type: 'checkbox', checked: !i, disabled: !i, onchange: countSelected }));
+    const accept = h('button', { class: 'primary', onclick: () => {
+      dialog.close();
+      send(people.filter((c, i) => boxes[i].checked).map(c => ({ contact: c.id, key: c.code })));
+    } });
+    function countSelected() {
+      const n = boxes.filter(box => box.checked).length;
+      boxes.forEach((box, i) => { box.disabled = !i || (!box.checked && n >= data.maxRecipients); });
+      accept.disabled = n < 2;
+      text(accept, t('chat.separate', { n }));
+    }
+    const dialog = h('dialog', { 'aria-labelledby': 'people', onclose: () => dialog.remove() },
+      h('h2', { id: 'people' }, t('chat.several')),
+      h('p', null, t('chat.private')),
+      people.map((c, i) => h('label', { class: 'check' }, boxes[i], h('bdi', null, c.name))),
+      h('div', { class: 'actions' }, h('button', { onclick: () => dialog.close() }, t('app.cancel')), accept));
+    countSelected();
+    document.body.append(dialog);
+    dialog.showModal();
+  }
+
+  async function send(contacts) {
+    const sent = input.value;
+    if (sendButton.disabled) return;
+    sendButton.disabled = true;
+    const answer = contacts
+      ? await act('sendmany', { contacts, text: trimmed(), days: Number(days.value) })
+      : await act('send', { contact: id, key: shownCode, text: trimmed(), days: Number(days.value) });
+    sendButton.disabled = false;
+    if (answer) {
+      if (contacts && answer.result === 'saved') say(t('chat.saved', { n: contacts.length }));
+      else say(t(`send.${answer.result}`), answer.result !== 'saved');
+      if (answer.result === 'saved') {
+        if (input.value === sent) { input.value = ''; drafts.delete(id); count(); }
+        scroll.scrollTop = scroll.scrollHeight;
+      }
+    }
+    input.focus();
+  }
 
   // Match str.strip() in the node, including line separators and excluding the byte order mark.
   function trimmed() {
@@ -738,6 +770,7 @@ function conversation(id) {
     text(disc, initial(c));
     disc.hidden = status.hidden = false;
     text(inputLabel, t('chat.input', { name: c.name }));
+    several.hidden = !data.contacts.some(other => other.id !== id && other.state === 'verified');
     if (mode !== c.state) {
       mode = c.state;
       status.className = `tag ${c.state}`;
@@ -896,7 +929,11 @@ function contactView({ id }) {
     rename.value = c.name;
     return [
       changed && h('section', { class: 'changed' }, icon('key_changed'),
-        h('div', null, h('h2', null, t('detail.changedTitle')), h('p', null, t('detail.changedText', { name: c.name })))),
+        h('div', null, h('h2', null, t('detail.changedTitle')), h('p', null, t('detail.changedText', { name: c.name })),
+          h('button', { onclick: () => confirm('detail.stop', 'detail.stopText', 'detail.stop', async () => {
+            const answer = await act('cancelall', { contact: id, key: c.code });
+            if (answer) say(t(answer.ok ? 'detail.stopped' : 'detail.verifyFailed', answer));
+          }) }, t('detail.stop')))),
       h('section', null,
         verified && h('p', null, h('a', { class: 'button primary', href: `#/chat/${id}` }, icon('compose'), t('detail.write'))),
         h('h2', null, t('detail.number', { name: c.name })),
@@ -1028,18 +1065,20 @@ function networkView() {
   });
 
   const card = (title, ...content) => h('section', { class: 'card' }, h('h2', null, t(title)), content);
+  const files = card('net.files', h('p', { class: 'muted' }, t('net.filesText')),
+    h('p', null, h('a', { class: 'button', href: `${base}export.dropnet`, download: 'messages.dropnet' }, icon('file'), t('net.export'))),
+    h('label', { for: 'import' }, t('net.import')), file, result);
   const node = h('div', { class: 'page network' },
     heading(t('net.title')),
     !me && h('p', { class: 'card' }, t('intro.partCarrier')),
-    card('net.part', h('label', { class: 'check' }, running, h('span', null, t('net.running')))),
+    card('net.part', h('label', { class: 'check' }, running, h('span', null, t('net.running'))),
+      h('p', { class: 'muted small' }, t('intro.stop'))),
     card('net.links', links),
     card('net.numbers', numbers),
     me && card('net.receiptsTitle',
       h('label', { class: 'check' }, receipts, h('span', null, t('net.receipts'))),
       h('p', { class: 'muted small' }, t('net.receiptsText'))),
-    card('net.files', h('p', { class: 'muted' }, t('net.filesText')),
-      h('p', null, h('a', { class: 'button', href: `${base}export.dropnet`, download: 'messages.dropnet' }, icon('file'), t('net.export'))),
-      h('label', { for: 'import' }, t('net.import')), file, result),
+    files,
     card('net.report', h('p', { class: 'muted' }, t('net.reportText')),
       h('p', null, h('button', { onclick: makeReport }, icon('report'), t('net.reportMake'))), report, reportActions),
     card('net.program',
@@ -1054,6 +1093,7 @@ function networkView() {
   function update() {
     const o = data.overview;
     running.checked = data.running;
+    files.hidden = data.clockWaiting;
     receipts.checked = data.receipts;
     sync(links, data.links.length ? data.links : [null], l => l?.kind || 'none', l => l?.state, l => h('li', null,
       l ? [h('strong', null, `${t(`link.${l.kind}`)}: `), t(`link.${l.state}`)] : t('net.noLinks')));

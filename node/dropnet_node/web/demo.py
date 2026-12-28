@@ -14,6 +14,7 @@ sys.path.append(str(Path(__file__).resolve().parents[2] / 'tests'))
 async def run(args):
     from fake_node import FakeHost, FakeNode
     host = FakeHost(FakeNode(identity=not args.carrier, sample=not args.empty, lang=args.lang))
+    host.welcome, host.running = True, False
     page = await serve(host, args.port)
     print(f'Demo with invented data, this address works once: {page.ticket(600)}', flush=True)
     if args.open:

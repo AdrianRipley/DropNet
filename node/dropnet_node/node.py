@@ -10,8 +10,8 @@ from contextlib import ExitStack
 from pathlib import Path
 
 from . import encounter, frames, store
-from .api import (AddResult, Change, Chat, ContactState, Imported, LinkKind, Outcome, Overview, SendResult, clean_name,
-                  same_name)
+from .api import (MAX_RECIPIENTS, AddResult, Change, Chat, ContactState, Imported, LinkKind, Outcome, Overview,
+                  SendResult, clean_name, same_name)
 from .envelope import (ENVELOPE_SIZES, MAX_TEXT_BYTES, NO_TOKEN, RECEIPT_BYTES, TEXT, Envelope, PublicIdentity,
                        Receipt, Rejected, is_live, new_secret, open_envelope, receive_key_of, seal)
 from .frames import KNOWN, REFUSED, STORED
@@ -21,7 +21,12 @@ from .policy import ALWAYS_ON, HOUR, PHONE, Budget, expiry, offers
 __all__ = ['Node', 'FolderInUse', 'PHONE', 'ALWAYS_ON']
 
 _BATCH = 16
+CLOCK_PATIENCE = 24 * HOUR
 _STORAGE_ERRORS = (sqlite3.OperationalError, sqlite3.IntegrityError, OSError)
+
+
+class _Full(Exception):
+    """Abort the whole local send, including any evictions."""
 
 
 def _check_write_error(exc):
@@ -79,10 +84,11 @@ class Node:
     """wall and elapsed return milliseconds. rng controls public choices only."""
 
     def __init__(self, folder, *, carrier=False, limits=PHONE, wall=_wall, elapsed=_elapsed, rng=None,
-                 _locked=False):
+                 _locked=False, clock_floor=0):
         if not carrier:
             from . import _crypto  # noqa: F401 - fail before taking the folder
         self._wall, self._elapsed = wall, elapsed
+        self._clock_floor, self._behind_since = clock_floor, None
         self._rng = rng or secrets.SystemRandom()
         self._limits, self._budget = limits, Budget(limits)
         self._links = set()
@@ -157,8 +163,32 @@ class Node:
         with locked(folder):
             _erase_files(folder)
 
+    def _too_early(self, wall):
+        if not self._clock_floor:
+            return False
+        early = wall < self._clock_floor
+        if early or wall >= self._store.highest - HOUR:
+            self._behind_since = None
+            return early
+        # The saved time can be the wrong one, after a clock that once ran far ahead.
+        # A plausible time that stays behind for a whole day is therefore accepted.
+        now = self._elapsed()
+        if self._behind_since is None:
+            self._behind_since = now
+        if now - self._behind_since < CLOCK_PATIENCE:
+            return True
+        self._store.highest = wall
+        self._behind_since = None
+        return False
+
+    @property
+    def clock_waiting(self):
+        return bool(self._clock_floor and self._too_early(self._wall()))
+
     def _now(self):
-        return self._store.time(self._wall())
+        wall = self._wall()
+        # Even reading status or closing the database must preserve the last good time.
+        return self._store.highest if self._too_early(wall) else self._store.time(wall)
 
     def _changed(self, change=Change.OTHER):
         if self.on_change:
@@ -258,10 +288,10 @@ class Node:
                 result = AddResult.UNCHANGED if old.key == key else AddResult.REPLACED
                 self._db.execute('UPDATE contact SET key=?,sender=?,state=? WHERE id=?',
                                  (raw, key.contact_id, state.value, number))
-            elif old.pending_key and key == old.key:
+            elif old.pending_key and key == old.key and in_person:
                 result, state = AddResult.UNCHANGED, ContactState.VERIFIED
                 self._db.execute("UPDATE contact SET state='verified',pending=NULL WHERE id=?", (number,))
-            elif key in (old.key, old.pending_key):
+            elif key == old.shown_key:
                 return AddResult.UNCHANGED, old
             else:
                 result = AddResult.KEY_CHANGED
@@ -277,7 +307,8 @@ class Node:
         if old is None or old.shown_key != shown:
             return False
         with self._store.transaction():
-            if old.pending_key:
+            if old.pending_key and old.key != shown:
+                self._db.execute('UPDATE message SET prior_code=1 WHERE contact=? AND prior_code=0', (contact,))
                 self._discard_confirmations(contact)
                 self._db.execute('UPDATE contact SET last=NULL,weekly=NULL WHERE id=?', (contact,))
             self._db.execute("UPDATE contact SET key=?,sender=?,state='verified',pending=NULL WHERE id=?",
@@ -308,24 +339,40 @@ class Node:
         self._db.execute('DELETE FROM due WHERE id IN (SELECT id FROM delivered WHERE sender='
                          '(SELECT sender FROM contact WHERE id=?))', (contact,))
 
-    def remove_contact(self, contact):
-        now = self._now()
+    def _stop_sends(self, contact):
+        hour = self._now() // HOUR
+        self._store.expire(hour)
+        ids = list(self._db.execute('SELECT id FROM message WHERE contact=? AND secret IS NOT NULL', (contact,)))
+        return sum(self._store.cancel(mid, hour) for mid, in ids)
+
+    def cancel_pending(self, contact, shown):
+        old = self._contact(contact)
+        if not old or old.state != ContactState.KEY_CHANGED or old.pending_key != shown:
+            return None
         with self._store.transaction():
-            self._store.expire(now // HOUR)
-            ids = list(self._db.execute('SELECT id FROM message WHERE contact=? AND secret IS NOT NULL LIMIT 200',
-                                        (contact,)))
-            for (mid,) in ids:
-                self._store.cancel(mid, now // HOUR)
+            stopped = self._stop_sends(contact)
+        self._changed(Change.OFFER if stopped else Change.OTHER)
+        return stopped
+
+    def remove_contact(self, contact):
+        with self._store.transaction():
+            stopped = self._stop_sends(contact)
             self._discard_confirmations(contact)
             self._db.execute('DELETE FROM contact WHERE id=?', (contact,))
         self._store.checkpoint()
-        self._changed(Change.OFFER if ids else Change.OTHER)
+        self._changed(Change.OFFER if stopped else Change.OTHER)
 
     def send(self, contact, text, days=3):
+        return self.send_many([contact], text, days)
+
+    def send_many(self, contacts, text, days=3):
         if not self.me:
             return SendResult.NO_IDENTITY
-        row = self._db.execute("SELECT * FROM contact WHERE id=? AND state='verified'", (contact,)).fetchone()
-        if row is None:
+        if not 1 <= len(contacts) <= MAX_RECIPIENTS or len(set(contacts)) != len(contacts):
+            return SendResult.INVALID_CONTACTS
+        rows = [self._db.execute("SELECT * FROM contact WHERE id=? AND state='verified'", (cid,)).fetchone()
+                for cid in contacts]
+        if None in rows:
             return SendResult.NOT_VERIFIED
         text = text.strip()
         if not text:
@@ -341,19 +388,25 @@ class Node:
         announcement = self._keys.extension(hour)
         if not announcement:
             raise OSError('no room for a current receive key')
-        with self._store.transaction():
-            self._store.highest = now
-            self._store.expire(hour)
-            if self._store.scalar('SELECT count(*) FROM message WHERE secret IS NOT NULL') >= self._limits.travelling:
-                return SendResult.FULL
-            key = row['weekly'] if row['last'] is not None and hour <= row['last'] else None
-            secret = new_secret()
-            env = seal(self._keys.identity, store.public(row['key']), text, now, expiry(now, days, self._rng),
-                       secret, ext=announcement, receive_key=key)
-            if not self._store.carry(env, None, now, 'own'):
-                return SendResult.FULL
-            self._db.execute('INSERT INTO message(contact,text,created,received,expires,state,eid,secret) '
-                             "VALUES (?,?,?,?,?,'waiting',?,?)", (contact, text, now, now, env.expires, env.id, secret))
+        try:
+            with self._store.transaction():
+                self._store.highest = now
+                self._store.expire(hour)
+                active = self._store.scalar('SELECT count(*) FROM message WHERE secret IS NOT NULL')
+                if active + len(rows) > self._limits.travelling:
+                    return SendResult.FULL
+                for row in rows:
+                    key = row['weekly'] if row['last'] is not None and hour <= row['last'] else None
+                    secret = new_secret()
+                    env = seal(self._keys.identity, store.public(row['key']), text, now, expiry(now, days, self._rng),
+                               secret, ext=announcement, receive_key=key)
+                    if not self._store.carry(env, None, now, 'own'):
+                        raise _Full
+                    self._db.execute('INSERT INTO message(contact,text,created,received,expires,state,eid,secret,prior_code) '
+                                     "VALUES (?,?,?,?,?,'waiting',?,?,0)",
+                                     (row['id'], text, now, now, env.expires, env.id, secret))
+        except _Full:
+            return SendResult.FULL
         self._last_send = now
         self._changed(Change.OFFER)
         return SendResult.SAVED
@@ -480,6 +533,8 @@ class Node:
 
     def maintain(self):
         wall = self._wall()
+        if self._too_early(wall):
+            return wall + 60_000
         try:
             return self._maintain(wall)
         except _STORAGE_ERRORS as exc:
@@ -523,6 +578,8 @@ class Node:
     # File exchange
 
     def export(self, out):
+        if self.clock_waiting:
+            raise OSError('waiting for clock')
         hour = self._now() // HOUR
         out.write(frames.FILE_MAGIC)
         n = 0
@@ -575,6 +632,8 @@ class Node:
             return
         seen = 0
         while seen < frames.MAX_FILE_ITEMS:
+            if self.clock_waiting:
+                raise OSError('waiting for clock')
             before = seen
             items = []
             done = damaged = False
@@ -635,7 +694,7 @@ class Node:
             self._changed(Change.OFFER)
 
     def open(self, initiator, neighbour, link):
-        if len(self._links) >= self._limits.links:
+        if self.clock_waiting or len(self._links) >= self._limits.links:
             return None
         if not initiator and sum(not s.engine.initiator for s in self._links) >= self._limits.incoming:
             return None
@@ -672,12 +731,21 @@ class Session:
     def _time(self):
         return self.node._elapsed() / 1000
 
+    def _active(self):
+        if self.outcome is not None:
+            return False
+        if self.node.clock_waiting:
+            self.engine.closed = 'error: clock'
+            self.engine.outbox.clear()
+            return False
+        return True
+
     def start(self):
-        if self.outcome is None:
+        if self._active():
             self.engine.start(self._time())
 
     def received(self, frame):
-        if self.outcome is not None or self.closed:
+        if not self._active() or self.closed:
             return
         try:
             if frame and frame[0] == 8:
@@ -690,11 +758,11 @@ class Session:
             self.engine.outbox.clear()
 
     def tick(self):
-        if self.outcome is None:
+        if self._active():
             self.engine.tick(self._time())
 
     def poll(self):
-        if self.outcome is not None:
+        if not self._active():
             return None
         try:
             return self._poll()

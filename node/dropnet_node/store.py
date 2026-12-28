@@ -28,7 +28,7 @@ CREATE TABLE contact(
 CREATE TABLE message(
     id INTEGER PRIMARY KEY AUTOINCREMENT, contact INTEGER REFERENCES contact(id) ON DELETE CASCADE,
     text TEXT, created INTEGER, received INTEGER, expires INTEGER, state TEXT, taken INTEGER DEFAULT 0,
-    unsupported INTEGER DEFAULT 0, unread INTEGER DEFAULT 0, eid BLOB UNIQUE, secret BLOB);
+    unsupported INTEGER DEFAULT 0, unread INTEGER DEFAULT 0, eid BLOB UNIQUE, secret BLOB, prior_code INTEGER);
 CREATE INDEX travelling ON message(expires) WHERE secret IS NOT NULL;
 CREATE INDEX unread ON message(contact) WHERE unread=1;
 CREATE TABLE envelope(
@@ -101,7 +101,7 @@ def contact(row):
 def message(row):
     return ChatMessage(row['id'], row['contact'], row['text'], row['created'], row['received'],
                        row['expires'] * HOUR, MessageState(row['state']), row['taken'], bool(row['unsupported']),
-                       bool(row['unread']))
+                       bool(row['unread']), None if row['prior_code'] is None else bool(row['prior_code']))
 
 
 class Store:
@@ -149,6 +149,9 @@ class Store:
                     db.executescript(_UPGRADE + _INDEXES)
                     self._upgrade_delivered(legacy_sender)
             if not create:
+                # Additive v2 extension. Old rows (also those written by an older app) have unknown provenance.
+                if not any(row['name'] == 'prior_code' for row in db.execute('PRAGMA table_info(message)')):
+                    db.execute('ALTER TABLE message ADD COLUMN prior_code INTEGER')
                 # Older databases may still have unpublished receipts after disabling or removing a contact.
                 with db:
                     db.execute('DELETE FROM due WHERE (SELECT receipts FROM meta)=0 OR NOT EXISTS (SELECT 1 FROM delivered d '

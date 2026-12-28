@@ -122,6 +122,23 @@ class FakeNode:
         self._changed(Change.OFFER)
         return SendResult.SAVED
 
+    def send_many(self, contacts, text, days):
+        if len(set(contacts)) != len(contacts):
+            return SendResult.INVALID_CONTACTS
+        if any(c not in self._contacts or self._contacts[c].state is not ContactState.VERIFIED for c in contacts):
+            return SendResult.NOT_VERIFIED
+        for cid in contacts:
+            result = self.send(cid, text, days)
+            if result is not SendResult.SAVED:
+                return result
+        return SendResult.SAVED
+
+    def cancel_pending(self, contact, shown):
+        found = self._contacts.get(contact)
+        if not found or found.pending_key != shown:
+            return None
+        return sum(self.cancel(m.id) for m in self._messages.values() if m.contact == contact)
+
     def cancel(self, message):
         found = self._messages.get(message)
         if not found or found.state not in _ON_WAY:
@@ -160,7 +177,7 @@ class FakeNode:
         elif old.state is ContactState.PENDING:
             result = AddResult.UNCHANGED if old.key == key else AddResult.REPLACED
             contact = dataclasses.replace(old, key=key, state=state)
-        elif key in (old.key, old.pending_key):
+        elif key == old.shown_key:
             result, contact = AddResult.UNCHANGED, old
         else:
             result = AddResult.KEY_CHANGED
@@ -173,6 +190,10 @@ class FakeNode:
         found = self._contacts.get(contact)
         if not found or found.shown_key != shown:
             return False
+        if shown != found.key:
+            for m in self._messages.values():
+                if m.contact == contact and m.state != MessageState.RECEIVED:
+                    self._messages[m.id] = dataclasses.replace(m, prior_code=True)
         self._contacts[contact] = Contact(contact, found.name, shown, ContactState.VERIFIED)
         self._changed()
         return True
@@ -238,6 +259,7 @@ class FakeHost:
     def __init__(self, node=None):
         self.node = node or FakeNode()
         self.running = True
+        self.clock_waiting = self.welcome = False
         self.erased = 0
         self.stop = asyncio.Event()
 
@@ -246,7 +268,7 @@ class FakeHost:
                 LinkStatus(LinkKind.NETWORK, 'on' if self.running else 'off')]
 
     async def set_running(self, on):
-        self.running = on
+        self.running, self.welcome = on, False
 
     def report(self):
         counters = ' '.join(f'{name}={value}' for name, value in self.node.counters().items())
