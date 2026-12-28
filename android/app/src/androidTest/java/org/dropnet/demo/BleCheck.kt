@@ -166,6 +166,9 @@ internal object BleCheck {
             check(read.await(3, TimeUnit.SECONDS))
             val line = report.lines().firstOrNull { "ble $role mtu=$mtu sent=$sent received=$received " in it && it.endsWith("MOVED") }
             check(finished && opened == 1 && ended == 1 && line != null) { report }
+            check(Regex("DropNet \\S+ build=\\d+ dex=[0-9a-f-]+ Android \\d+").matches(report.lineSequence().first())) { report }
+            check("role=phone mode=BACKGROUND radio=" in report)
+            check((if (central) "calls_ok=1 " else "answers_ok=1\n") in report) { report }
             if (screenOff) check("ble scan continuous" in report) { report }
             android.util.Log.i("DropNetTest", line.substringAfter(" ms "))
         } finally {

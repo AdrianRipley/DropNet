@@ -20,6 +20,9 @@ class Status(val text: String, val icon: Int, val problem: Boolean = false, val 
                 Host.Radio.OFF, Host.Radio.STARTING -> Status(ui.getString(R.string.status_starting), R.drawable.ic_network)
                 Host.Radio.ON -> Status(met(ui, overview), R.drawable.ic_network)
                 Host.Radio.ON_SCAN_ONLY -> Status(ui.getString(R.string.status_scan_only), R.drawable.ic_info)
+                Host.Radio.ON_ADVERTISE_ONLY -> Status(
+                    ui.getString(R.string.error_node) + " " + met(ui, overview), R.drawable.ic_warning, true)
+                Host.Radio.SCAN_FAILED -> problem(R.string.error_node)
                 Host.Radio.BLUETOOTH_OFF -> problem(R.string.status_bluetooth, R.string.turn_on) {
                     // The question needs a permission that may be missing; the settings do not.
                     val settings = Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
@@ -27,7 +30,7 @@ class Status(val text: String, val icon: Int, val problem: Boolean = false, val 
                     catch (_: SecurityException) { ui.start(settings) }
                     catch (_: ActivityNotFoundException) { ui.start(settings) }
                 }
-                Host.Radio.LOCATION_OFF -> problem(R.string.status_location, R.string.turn_on) {
+                Host.Radio.LOCATION_OFF, Host.Radio.LOCATION_OFF_VISIBLE -> problem(R.string.status_location, R.string.turn_on) {
                     ui.start(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
                 }
                 Host.Radio.NO_PERMISSION -> problem(R.string.status_permission, R.string.allow) { ui.askPermissions(host.missingPermissions()) }

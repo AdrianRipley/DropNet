@@ -26,7 +26,8 @@ internal fun scanAction(sdk: Int, optedIn: Boolean, active: Boolean, allowed: Bo
     else -> ScanAction.SHORT_JOB
 }
 
-internal fun freshScan(ageMillis: Long, connectable: Boolean) = connectable && ageMillis in 0L..15_000L
+internal const val FRESH_MS = 15_000L
+internal fun freshScan(ageMillis: Long, connectable: Boolean) = connectable && ageMillis in 0L..FRESH_MS
 
 /** One non-persistent handoff. A stream of matches must not continually replace a scheduled job. */
 internal class ScanHandoff<T> {
@@ -61,17 +62,38 @@ internal class ScanRuns {
     }
 }
 
-// The platform's minimum batch delay is 5 seconds. Use immediate results on simpler controllers.
-internal class ScanDelivery(filters: Boolean, batching: Boolean) {
-    var delay = if (filters && batching) 5000L else 0L
+// Android 16's BatchScanThrottler can wait 20–80 s with the screen off, longer than a sighting lasts.
+internal class ScanDelivery(filters: Boolean, batching: Boolean, sdk: Int) {
+    var delay = if (sdk < 36 && filters && batching) 5000L else 0L
         private set
     var callbackOnly = false
         private set
+    var failed = false
+        private set
 
-    fun rejected(throttled: Boolean) {
-        if (throttled) return
+    /** A late batch can change the delivery plan once. It is not a failed scan. */
+    fun results(fresh: Boolean, stale: Boolean, listener: Boolean): Boolean {
+        if (fresh) failed = false
+        if (fresh || !stale || !listener || delay == 0L) return false
+        delay = 0
+        return true
+    }
+
+    /** A new scan has run without an error. With nobody nearby there may never be a sighting. */
+    fun settled() { failed = false }
+
+    fun rejected(throttled: Boolean, listener: Boolean = true) {
+        failed = true
+        if (throttled || !listener) return
         if (delay > 0) delay = 0 else callbackOnly = true
     }
+}
+
+internal fun radioStatus(location: Boolean, scanFailed: Boolean, advertising: Boolean) = when {
+    !location -> if (advertising) Host.Radio.LOCATION_OFF_VISIBLE else Host.Radio.LOCATION_OFF
+    scanFailed -> if (advertising) Host.Radio.ON_ADVERTISE_ONLY else Host.Radio.SCAN_FAILED
+    advertising -> Host.Radio.ON
+    else -> Host.Radio.ON_SCAN_ONLY
 }
 
 internal class BlePauses {
@@ -177,7 +199,13 @@ internal class BleWindows(saved: String = "", interruptedAt: Long? = null) {
     }
 
     /** Monotonic time. The caller switches scanners only on a mode change or renewal. */
-    fun tick(now: Long, interactive: Boolean, outgoing: Boolean, listen: Boolean = false): Long {
+    fun tick(now: Long, interactive: Boolean, outgoing: Boolean, listen: Boolean = false,
+             location: Boolean = true): Long {
+        // Android 11 can cache a denial at registration. Resume with a new scan within the same quota.
+        if (!location) {
+            reset()
+            return Long.MAX_VALUE
+        }
         starts.removeAll { it > now || now - it >= 30_000 }
         fun earliest() = maxOf(retry, if (starts.size < 4) now else starts.first() + 30_000)
         if (listen != pending) {
@@ -212,17 +240,23 @@ internal class BleWindows(saved: String = "", interruptedAt: Long? = null) {
     }
 }
 
+internal class BleBackoff {
+    private var delay = 10_000L
+    fun failed(now: Long) = (now + delay).also { delay = minOf(300_000L, delay * 2) }
+    fun reset() { delay = 10_000L }
+}
+
 internal class BleAdvertising {
     var due = Long.MAX_VALUE
         private set
-    private var retry = 10_000L
+    private val retry = BleBackoff()
     var awaitingResult = false
         private set
 
     fun result(now: Long, success: Boolean, unsupported: Boolean = false) {
         awaitingResult = false
-        due = if (unsupported) Long.MAX_VALUE else now + if (success) 3_600_000L else retry
-        retry = if (success) 10_000L else minOf(300_000L, retry * 2)
+        if (success) retry.reset()
+        due = if (unsupported) Long.MAX_VALUE else if (success) now + 3_600_000L else retry.failed(now)
     }
 
     fun starting(now: Long) {

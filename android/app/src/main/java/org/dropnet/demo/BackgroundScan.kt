@@ -13,14 +13,16 @@ import android.content.*
 import android.os.Build
 import android.os.SystemClock
 
-internal fun ScanResult.usable() = freshScan(SystemClock.elapsedRealtime() - timestampNanos / 1_000_000, isConnectable)
+internal val ScanResult.seenMillis get() = timestampNanos / 1_000_000
+internal fun ScanResult.usable() = freshScan(SystemClock.elapsedRealtime() - seenMillis, isConnectable)
 
 /** A private, explicit target. The scanner must fill in the result list or error code. */
 class ScanReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != MATCH) return
+        val received = SystemClock.elapsedRealtime()
         val result = goAsync()
-        Participation.of(context).scanned(intent) { result.finish() }
+        Participation.of(context).scanned(intent, received) { result.finish() }
     }
 
     companion object {

@@ -17,7 +17,18 @@ import android.widget.Toast
 import org.dropnet.core.*
 import java.io.File
 import java.io.InputStream
+import java.util.zip.ZipFile
 import kotlin.random.Random
+
+internal enum class ParticipationMode { PAUSED, OPEN, BACKGROUND }
+
+// Older installations only stored backgroundWanted. False then meant paused after restart.
+internal fun participationMode(settings: Map<String, *>) = when (settings["backgroundWanted"]) {
+    true -> if ("whileOpenWanted" !in settings || settings["whileOpenWanted"] == false) ParticipationMode.BACKGROUND
+        else ParticipationMode.PAUSED
+    false -> if (settings["whileOpenWanted"] == true) ParticipationMode.OPEN else ParticipationMode.PAUSED
+    else -> ParticipationMode.PAUSED
+}
 
 /** Main-thread facade. Node, SQLite, events and all BLE callbacks share the worker looper. */
 class Participation private constructor(
@@ -33,6 +44,7 @@ class Participation private constructor(
             if (prefs.getBoolean("scanning", false)) SystemClock.elapsedRealtime() else null)
     }
     private var peers = BlePeers()
+    private var metrics = BleMetrics()
     private val handoff = ScanHandoff<ScanResult>()
     private val userStopped by lazy { ScanReceiver.userStopped(context) }
     private var calling: ScanRuns.Call? = null
@@ -53,16 +65,15 @@ class Participation private constructor(
     private val events = ReportEvents()
     private var visible = false
     private var service = false
-    private var interrupted = prefs.getBoolean("serviceRunning", false) || prefs.getBoolean("serviceDenied", false)
+    private var interrupted = prefs.all.let { it["serviceRunning"] == true || it["serviceDenied"] == true }
+    @Volatile private var mode = participationMode(prefs.all)
 
     override var radio = Host.Radio.OFF
         private set
-    override var participating = prefs.getBoolean("backgroundWanted", false)
-        private set
-    override var background = participating
-        private set
+    override val participating get() = mode != ParticipationMode.PAUSED
+    override val background get() = mode == ParticipationMode.BACKGROUND
     override var autostart: Boolean
-        get() = prefs.getBoolean("autostart", false)
+        get() = prefs.all["autostart"] == true
         set(value) {
             prefs.edit().putBoolean("autostart", value).apply()
             changed()
@@ -180,11 +191,11 @@ class Participation private constructor(
 
     // Keep scan extras and all address handling off the main thread. The scheduler sees only a job id.
     @Suppress("DEPRECATION")
-    internal fun scanned(intent: Intent, finish: () -> Unit) {
+    internal fun scanned(intent: Intent, received: Long, finish: () -> Unit) {
         worker.post {
             try {
                 val current = transport
-                val optedIn = prefs.getBoolean("backgroundWanted", false) && prefs.getBoolean("serviceRunning", false)
+                val optedIn = background && prefs.getBoolean("serviceRunning", false)
                 val action = scanAction(Build.VERSION.SDK_INT, optedIn, current != null,
                     current != null || missingPermissions().isEmpty(), current == null && userStopped)
                 if (action == ScanAction.IGNORE) {
@@ -199,14 +210,15 @@ class Participation private constructor(
                 val results = intent.getParcelableArrayListExtra<ScanResult>(BluetoothLeScanner.EXTRA_LIST_SCAN_RESULT)
                     ?: return@post
                 if (action == ScanAction.DELIVER) {
-                    current?.matches(results)
+                    current?.matches(results, received, listener = true)
                     return@post
                 }
-                if (shortCall != null) return@post
                 val now = SystemClock.elapsedRealtime()
+                for (result in results) metrics.sighting(result.seenMillis, received, now)
+                if (shortCall != null) return@post
                 val match = results.firstOrNull { it.usable() && peers.canCall(it.device.address, now) } ?: return@post
                 if (!handoff.offer(match, now)) return@post
-                worker.postDelayed({ handoff.expire(match) }, 15_000)
+                worker.postDelayed({ handoff.expire(match) }, FRESH_MS)
                 if (action == ScanAction.START_SERVICE) {
                     // Keep the broadcast alive until Android accepts the request.
                     context.startForegroundService(Intent(context, ParticipationService::class.java))
@@ -223,7 +235,7 @@ class Participation private constructor(
             val result = handoff.take()
             try {
                 if (transport != null || shortCall != null || result == null || !result.usable() ||
-                    !prefs.getBoolean("backgroundWanted", false) || missingPermissions().isNotEmpty()) return@post
+                    !background || missingPermissions().isNotEmpty()) return@post
                 val device = result.device
                 if (!peers.canCall(device.address, SystemClock.elapsedRealtime())) return@post
                 val label = peers.label(device.address)
@@ -232,8 +244,9 @@ class Participation private constructor(
                 val twoMegabit = runCatching {
                     context.getSystemService(BluetoothManager::class.java)?.adapter?.isLe2MPhySupported == true
                 }.getOrDefault(false)
-                if (!job.active || !result.usable() || !prefs.getBoolean("backgroundWanted", false)) return@post
-                val link = BleLink(device, true, worker, current, label, { false }, { it.lost() }) { _, outcome, line ->
+                if (!job.active || !result.usable() || !background) return@post
+                val link = BleLink(device, true, worker, current, label, metrics, ::catchUp, { false }, { it.lost() }) { _, outcome, line ->
+                    metrics.ended(true, outcome)
                     event(line)
                     encounter.ended(SystemClock.elapsedRealtime(), outcome, false, Random.nextLong(3000))
                     shortCall = null
@@ -295,9 +308,12 @@ class Participation private constructor(
     }
 
     override fun participate(on: Boolean, background: Boolean) {
-        participating = on
-        this.background = on && background
-        prefs.edit().putBoolean("backgroundWanted", this.background).apply {
+        mode = when {
+            !on -> ParticipationMode.PAUSED
+            background -> ParticipationMode.BACKGROUND
+            else -> ParticipationMode.OPEN
+        }
+        prefs.edit().putBoolean("backgroundWanted", this.background).putBoolean("whileOpenWanted", on && !background).apply {
             if (!this@Participation.background) {
                 interrupted = false
                 remove("serviceRunning")
@@ -362,7 +378,7 @@ class Participation private constructor(
             runCatching {
                 val current = open()
                 if (transport == null) {
-                    transport = BleTransport(context, worker, current, schedule, peers, ::arm, ::catchUp, ::radioChanged, ::event)
+                    transport = BleTransport(context, worker, current, schedule, peers, metrics, ::arm, ::catchUp, ::radioChanged, ::event)
                     if (!prefs.edit().putBoolean("scanning", true).commit()) event("scan quota save failed")
                 } else radioChanged(lastRadio)
                 transport!!.start(listen, foreground)
@@ -389,7 +405,7 @@ class Participation private constructor(
 
     private fun stopTransport() {
         shortCall?.stop()
-        if (!prefs.getBoolean("backgroundWanted", false)) {
+        if (!background) {
             handoff.reset()
             peers = BlePeers()
         }
@@ -441,6 +457,7 @@ class Participation private constructor(
                 }
                 check(prefs.edit().clear().commit())
                 events.clear()
+                metrics = BleMetrics()
                 origin = SystemClock.elapsedRealtime()
                 identityProblem = null
                 open()
@@ -454,10 +471,22 @@ class Participation private constructor(
     }
 
     override fun report(done: (String) -> Unit) {
+        val state = radio
+        val choice = mode
         worker.post {
             val text = buildString {
-                val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName
-                appendLine("DropNet $version Android ${Build.VERSION.RELEASE} ${Build.MODEL}")
+                val info = context.packageManager.getPackageInfo(context.packageName, 0)
+                // Read only ZIP metadata, on request. Development APKs often share the version code.
+                val stamp = runCatching {
+                    ZipFile(context.applicationInfo.sourceDir).use { apk ->
+                        apk.entries().asSequence().filter { it.name.startsWith("classes") && it.name.endsWith(".dex") }
+                            .joinToString("-") { it.crc.toString(16) }
+                    }
+                }.getOrNull()
+                @Suppress("DEPRECATION")
+                appendLine(reportHeader(info.versionName, info.versionCode, stamp, Build.VERSION.RELEASE,
+                    choice, state, SystemClock.elapsedRealtime() - origin))
+                metrics.report().forEach { appendLine(it) }
                 runCatching { open().counters() }.getOrDefault(emptyMap()).forEach { (name, count) ->
                     appendLine("$name=$count")
                 }
@@ -479,6 +508,13 @@ class Participation private constructor(
         internal fun of(context: Context, create: (Db, LocalIdentity?, KeyVault) -> NodeApi) =
             of(context).also { it.create = create }
     }
+}
+
+internal fun reportHeader(version: String?, build: Int, stamp: String?, release: String,
+                          mode: ParticipationMode, radio: Host.Radio, elapsed: Long): String {
+    val major = release.substringBefore('.').toIntOrNull()?.takeIf { it in 1..99 }
+    return "DropNet $version build=$build dex=${stamp.orEmpty().ifEmpty { "unknown" }} Android ${major ?: "?"}\n" +
+        "role=phone mode=$mode radio=$radio elapsed_ms=$elapsed"
 }
 
 internal class ReportEvents {

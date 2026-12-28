@@ -6,8 +6,160 @@ import org.junit.Test
 import org.dropnet.core.GattFrames
 import org.dropnet.core.Session.Outcome
 import org.dropnet.demo.BleSetup.Stage
+import org.dropnet.demo.BleSetup.Reason
 
 class BlePolicyTest {
+    @Test fun delayedDeliveryIsAvoidedWhereTheBatchFloorOutlastsTheSighting() {
+        for (sdk in 26..35) assertEquals(5000, ScanDelivery(true, true, sdk).delay)
+        for (sdk in 36..37) {
+            val scan = ScanDelivery(true, true, sdk)
+            assertEquals(0, scan.delay)
+            for (age in listOf(19_000L, 39_000L, 79_000L)) {
+                assertFalse(freshScan(age, true))
+                assertFalse(scan.results(fresh = false, stale = true, listener = true))
+                assertFalse(scan.failed)
+                assertFalse(scan.callbackOnly)
+            }
+            scan.rejected(false)
+            assertTrue(scan.callbackOnly)
+        }
+    }
+
+    @Test fun staleBatchFallsBackOnceAndASightingOrARunningScanClearsFailure() {
+        val scan = ScanDelivery(true, true, 35)
+        scan.rejected(throttled = true)
+        assertTrue(scan.failed)
+        assertFalse(scan.results(fresh = false, stale = false, listener = true))
+        assertTrue(scan.failed)
+        assertFalse(scan.results(fresh = false, stale = true, listener = false))
+        assertTrue(scan.results(fresh = false, stale = true, listener = true))
+        assertTrue(scan.failed)
+        assertEquals(0, scan.delay)
+        assertFalse(scan.results(fresh = false, stale = true, listener = true))
+        assertFalse(scan.callbackOnly)
+        assertFalse(scan.results(fresh = true, stale = true, listener = true))
+        assertFalse(scan.failed)
+        scan.rejected(throttled = true)
+        assertTrue(scan.failed)
+        scan.settled()
+        assertFalse(scan.failed)
+        val mixed = ScanDelivery(true, true, 35)
+        assertFalse(mixed.results(fresh = true, stale = true, listener = true))
+        assertEquals(5000, mixed.delay)
+    }
+
+    @Test fun locationOffDropsBothRegistrationsAndResumesWithinQuota() {
+        val windows = BleWindows()
+        windows.tick(0, true, false, true)
+        assertTrue(windows.pending)
+        assertEquals(BleWindows.Mode.FAST, windows.mode)
+        assertEquals(Long.MAX_VALUE, windows.tick(1, true, false, true, location = false))
+        assertFalse(windows.pending)
+        assertNull(windows.mode)
+        windows.tick(2, true, false, true)
+        assertTrue(windows.pending)
+        assertEquals("0,0,2,2", windows.checkpoint())
+        windows.tick(3, false, false, true, location = false)
+        assertEquals(30_000, windows.tick(4, false, false, true))
+        assertFalse(windows.pending)
+        windows.tick(30_000, false, false, true)
+        assertTrue(windows.pending)
+        val callback = BleWindows()
+        callback.tick(0, false, false)
+        callback.tick(1, false, false, location = false)
+        assertNull(callback.mode)
+        assertEquals(420_002, callback.tick(2, false, false))
+    }
+
+    @Test fun advertisingCannotHideFailedScanOrLocation() {
+        assertEquals(Host.Radio.ON, radioStatus(true, false, true))
+        assertEquals(Host.Radio.ON_SCAN_ONLY, radioStatus(true, false, false))
+        assertEquals(Host.Radio.ON_ADVERTISE_ONLY, radioStatus(true, true, true))
+        assertEquals(Host.Radio.SCAN_FAILED, radioStatus(true, true, false))
+        assertEquals(Host.Radio.LOCATION_OFF, radioStatus(false, true, false))
+        assertEquals(Host.Radio.LOCATION_OFF_VISIBLE, radioStatus(false, false, true))
+    }
+
+    @Test fun serverFailuresBackOffUntilReady() {
+        val retry = BleBackoff()
+        for (seconds in listOf(10, 20, 40, 80, 160, 300, 300)) {
+            assertEquals(123 + seconds * 1000L, retry.failed(123))
+        }
+        retry.reset()
+        assertEquals(10_456L, retry.failed(456))
+    }
+
+    @Test fun bothExplicitChoicesSurviveRestartAndOnlyBackgroundCanStartOnUpdate() {
+        val update = "android.intent.action.MY_PACKAGE_REPLACED"
+        for (background in listOf(true, false)) {
+            val saved = mapOf("backgroundWanted" to background, "whileOpenWanted" to !background)
+            val restored = participationMode(saved)
+            assertEquals(if (background) ParticipationMode.BACKGROUND else ParticipationMode.OPEN, restored)
+            assertEquals(background, BootReceiver.restart(update, restored == ParticipationMode.BACKGROUND, true))
+        }
+        assertEquals(ParticipationMode.BACKGROUND, participationMode(mapOf("backgroundWanted" to true)))
+        for (settings in listOf(emptyMap(), mapOf("backgroundWanted" to false),
+                mapOf("whileOpenWanted" to true), mapOf("backgroundWanted" to "true"),
+                mapOf("backgroundWanted" to false, "whileOpenWanted" to false),
+                mapOf("backgroundWanted" to true, "whileOpenWanted" to 1),
+                mapOf("backgroundWanted" to true, "whileOpenWanted" to true))) {
+            assertEquals(ParticipationMode.PAUSED, participationMode(settings))
+        }
+    }
+
+    @Test fun timeoutAndCallbackFailureAreNotInferredFromElapsedTime() {
+        val setup = BleSetup(0)
+        setup.advance(Stage.SEARCH, 10)
+        setup.failed(Reason.STAGE_TIMEOUT)
+        assertEquals(" connect_ms=10 search_ms=10000 stage=search reason=stage_timeout",
+            setup.report(10_010, Outcome.FAILED))
+        setup.arrived(Stage.SEARCH, 0, 20)
+        assertTrue("search_pending_ms=9990" in setup.report(10_010, Outcome.FAILED))
+        setup.dispatched(Stage.SEARCH, 30)
+        setup.advance(Stage.SIZE, 30)
+        setup.advance(Stage.SUBSCRIBE, 40)
+        assertTrue("stage=subscribe reason=stage_timeout search_status=0 search_queue_ms=10" in
+            setup.report(10_040, Outcome.FAILED))
+        setup.failed(Reason.SETUP_TIMEOUT)
+        assertTrue("stage=subscribe reason=setup_timeout" in setup.report(15_000, Outcome.FAILED))
+        setup.arrived(Stage.SUBSCRIBE, 133, 500)
+        setup.dispatched(Stage.SUBSCRIBE, 10_040)
+        setup.failed(Reason.CALLBACK)
+        val text = setup.report(10_040, Outcome.FAILED)
+        assertTrue("stage=subscribe reason=callback" in text)
+        assertTrue("subscribe_status=133 subscribe_queue_ms=9540" in text)
+        setup.advance(Stage.FIRST_FRAME, 10_041)
+        setup.received(10_042)
+        setup.failed(Reason.WRITE_TIMEOUT)
+        assertTrue("stage=transfer reason=write_timeout" in setup.report(20_042, Outcome.FAILED))
+    }
+
+    @Test fun reportHeaderIncludesOnlyMajorReleaseAndRelativeTime() {
+        fun header(os: String) = reportHeader("0.7.0-dev", 4, "abcd", os, ParticipationMode.OPEN,
+            Host.Radio.ON_ADVERTISE_ONLY, 1234)
+        assertEquals("DropNet 0.7.0-dev build=4 dex=abcd Android 16\n" +
+            "role=phone mode=OPEN radio=ON_ADVERTISE_ONLY elapsed_ms=1234", header("16.1.2"))
+        assertTrue("Android 8\n" in header("8.1.0"))
+        assertTrue("Android ?\n" in header("unexpected"))
+    }
+
+    @Test fun batteryCountersSeparateTransportDelayFromQueueAgeAndSumCappedHolds() {
+        val metrics = BleMetrics()
+        for (age in listOf(-1L, 0, 5000, 5001, 15000, 15001)) metrics.sighting(1, age + 1, age + 2)
+        metrics.queued(700)
+        metrics.queued(10)
+        metrics.attempt(true)
+        metrics.ended(true, Outcome.FAILED, 150_000)
+        metrics.attempt(false)
+        metrics.ended(false, Outcome.MOVED, 1750)
+        metrics.attempt(true)
+        metrics.ended(true, Outcome.IDLE)
+        assertEquals(listOf("ble arrival_le5s=2 arrival_5to15s=2 arrival_gt15s=1 arrival_future=1",
+            "ble dispatch_le5s=2 dispatch_5to15s=2 dispatch_gt15s=2 dispatch_future=0",
+            "ble calls=2 calls_ok=1 answers=1 answers_ok=1",
+            "ble link_wake_s=101 max_setup_queue_ms=700"), metrics.report())
+    }
+
     @Test fun anOfferCannotCancelScanBackoff() {
         val windows = BleWindows()
         windows.tick(0, true, false)
@@ -195,10 +347,10 @@ class BlePolicyTest {
     }
 
     @Test fun batchingRequiresBothCapabilitiesAndFreshConnectableResults() {
-        assertEquals(5000, ScanDelivery(true, true).delay)
-        assertEquals(0, ScanDelivery(false, true).delay)
-        assertEquals(0, ScanDelivery(true, false).delay)
-        assertEquals(0, ScanDelivery(false, false).delay)
+        assertEquals(5000, ScanDelivery(true, true, 35).delay)
+        assertEquals(0, ScanDelivery(false, true, 35).delay)
+        assertEquals(0, ScanDelivery(true, false, 35).delay)
+        assertEquals(0, ScanDelivery(false, false, 35).delay)
         assertFalse(freshScan(-1, true))
         assertFalse(freshScan(1, false))
         assertTrue(freshScan(0, true))
@@ -207,7 +359,7 @@ class BlePolicyTest {
     }
 
     @Test fun throttlingPreservesThePlanAndRejectionFallsBackInTwoSteps() {
-        val delivery = ScanDelivery(true, true)
+        val delivery = ScanDelivery(true, true, 35)
         delivery.rejected(true)
         assertEquals(5000, delivery.delay)
         delivery.rejected(false)
@@ -215,7 +367,7 @@ class BlePolicyTest {
         assertFalse(delivery.callbackOnly)
         delivery.rejected(false)
         assertTrue(delivery.callbackOnly)
-        val simple = ScanDelivery(false, false)
+        val simple = ScanDelivery(false, false, 35)
         simple.rejected(false)
         assertTrue(simple.callbackOnly)
     }

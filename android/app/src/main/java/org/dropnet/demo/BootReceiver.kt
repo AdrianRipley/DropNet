@@ -14,8 +14,9 @@ class BootReceiver : BroadcastReceiver() {
             return
         }
         // Most installations need no worker thread or service on boot.
-        val prefs = context.getSharedPreferences("node", Context.MODE_PRIVATE)
-        if (!restart(intent.action, prefs.getBoolean("backgroundWanted", false), prefs.getBoolean("autostart", false))) return
+        val settings = context.getSharedPreferences("node", Context.MODE_PRIVATE).all
+        val background = participationMode(settings) == ParticipationMode.BACKGROUND
+        if (!restart(intent.action, background, settings["autostart"] == true)) return
         val host = Participation.of(context)
         if (host.missingPermissions().isEmpty()) host.participate(true, true)
     }
