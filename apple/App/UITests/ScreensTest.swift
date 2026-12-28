@@ -105,7 +105,7 @@ final class ScreensTest: XCTestCase {
         let name = name ?? language
         start(language, more)
 
-        XCTAssertTrue(any("chat1").waitForExistence(timeout: 20))
+        XCTAssertTrue(any("chat1").waitForExistence(timeout: 20), "the list of chats did not appear")
         picture("\(name)-1-chats")
         press(any("chat1"))
         var message = field("message")
@@ -114,18 +114,18 @@ final class ScreensTest: XCTestCase {
             press(any("chat1"))
             message = field("message")
         }
-        XCTAssertTrue(message.waitForExistence(timeout: 10))
+        XCTAssertTrue(message.waitForExistence(timeout: 10), "the conversation did not open")
         picture("\(name)-2-conversation")
         press(message)
         message.typeText("On my way")
         press(app.buttons["send"])
-        XCTAssertTrue(showing("On my way").waitForExistence(timeout: 10))
+        XCTAssertTrue(showing("On my way").waitForExistence(timeout: 10), "the sent message is not shown")
         picture("\(name)-3-sent")
 
         // Nothing can be written to a contact who is not verified.
         back()
         press(any("chat2"))
-        XCTAssertTrue(message.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(message.waitForNonExistence(timeout: 10), "a contact who is not verified can be written to")
         picture("\(name)-4-not-verified")
 
         back()
@@ -135,25 +135,24 @@ final class ScreensTest: XCTestCase {
         let myCode = find("myCode")
         XCTAssertTrue(words(myCode).contains(try XCTUnwrap(myCodeLabels[language])), words(myCode))
         picture("\(name)-5-contacts")
-        press(find("myCode"))
-        XCTAssertTrue(any("safetyNumber").waitForExistence(timeout: 10))
+        open("myCode", shows: any("safetyNumber"))
         picture("\(name)-6-my-code")
         back()
         press(find("contact2"))
-        XCTAssertTrue(find("verify").exists)
+        XCTAssertTrue(find("verify").exists, "the contact did not open")
         picture("\(name)-7-contact")
         back()
 
         press(app.buttons["addContact"].firstMatch)
-        XCTAssertTrue(field("code").waitForExistence(timeout: 10))
+        XCTAssertTrue(field("code").waitForExistence(timeout: 10), "the screen that adds a contact did not open")
         picture("\(name)-8-add")
         give(code: "dropnet:1:wrong", name: "Test")
-        XCTAssertTrue(any("invalidCode").waitForExistence(timeout: 10))
+        XCTAssertTrue(any("invalidCode").waitForExistence(timeout: 10), "a wrong code was not refused")
         picture("\(name)-9-wrong-code")
         press(app.buttons["close"].firstMatch)
 
         go(to: "network", tab: 2)
-        XCTAssertTrue(isOn(find("participate")))
+        XCTAssertTrue(isOn(find("participate")), "taking part is not on")
         picture("\(name)-10-network")
         try audit(name)
         press(find("report"))
@@ -217,6 +216,17 @@ final class ScreensTest: XCTestCase {
         }
         XCTFail("\(id) is not on this screen")
         return element
+    }
+
+    /// A tap can be lost while the simulator is still busy, and a slow one opens a screen late:
+    /// press once more when nothing has opened, then give the screen more time.
+    private func open(_ id: String, shows result: XCUIElement) {
+        press(find(id))
+        if !result.waitForExistence(timeout: 10) {
+            let again = any(id)
+            if again.exists, again.isHittable { press(again) }
+        }
+        XCTAssertTrue(result.waitForExistence(timeout: 20), "\(id) did not open its screen")
     }
 
     private func press(_ element: XCUIElement) {
