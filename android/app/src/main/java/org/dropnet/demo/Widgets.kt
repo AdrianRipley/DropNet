@@ -4,12 +4,11 @@ package org.dropnet.demo
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.Context
-import android.content.res.ColorStateList
 import android.os.Build
 import android.text.SpannableStringBuilder
 import android.text.Spanned
-import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
+import android.text.style.TextAppearanceSpan
 import android.util.AttributeSet
 import android.view.Gravity
 import android.view.View
@@ -121,7 +120,8 @@ fun Context.titled(title: CharSequence, detail: CharSequence?): CharSequence =
         val start = length
         append(detail)
         setSpan(RelativeSizeSpan(0.875f), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        setSpan(ForegroundColorSpan(getColor(R.color.ink_soft)), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val ink = TextAppearanceSpan(null, 0, 0, getColorStateList(R.color.row_detail), null)
+        setSpan(ink, start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 
 /** The pieces most screens are made of, one below the other. */
@@ -155,16 +155,16 @@ class Column(context: Context) : LinearLayout(context) {
     /** A sentence with a sign in front. */
     fun point(icon: Int, text: CharSequence, style: Int = R.style.Words, above: Int = 12): TextView =
         words(text, style, above).apply {
-            sign(icon, R.color.accent)
+            sign(icon, R.color.rain_link)
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = context.dp(28)
         }
 
     /** Something to tap that leads elsewhere or does something. */
-    fun row(icon: Int, title: Int, detail: Int = 0, color: Int = R.color.accent, click: () -> Unit): TextView =
+    fun row(icon: Int, title: Int, detail: Int = 0, color: Int = R.color.icon_button, click: () -> Unit): TextView =
         words(context.titled(context.getText(title), if (detail == 0) null else context.getText(detail)), above = 0).apply {
             sign(icon, color)
-            if (color != R.color.accent) setTextColor(context.getColor(color))
+            if (color != R.color.icon_button) setTextColor(context.getColorStateList(color))
             minimumHeight = context.dp(56)
             pressable()
             setOnClickListener { click() }
@@ -174,6 +174,8 @@ class Column(context: Context) : LinearLayout(context) {
     fun switch(title: Int, detail: Int, change: (Boolean) -> Unit): Switch = put(Switch(context).apply {
         setTextAppearance(R.style.Words)
         text = context.titled(context.getText(title), context.getText(detail))
+        setTrackResource(R.drawable.switch_track)
+        thumbTintList = context.getColorStateList(R.color.switch_thumb)
         switchPadding = context.dp(16)
         minimumHeight = context.dp(56)
         pressable()
@@ -198,14 +200,14 @@ fun CompoundButton.show(on: Boolean) {
 fun TextView.sign(icon: Int, color: Int, gap: Int = 16) {
     setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
     compoundDrawablePadding = context.dp(gap)
-    compoundDrawableTintList = ColorStateList.valueOf(context.getColor(color))
+    compoundDrawableTintList = context.getColorStateList(color)
 }
 
 /** The state of the network, or something that keeps it from working together with the button that helps. */
 @SuppressLint("ViewConstructor")
 class StatusLine(context: Context) : LinearLayout(context) {
     private val words = TextView(context)
-    private val button = Button(context, null, 0, R.style.Action_Quiet)
+    private val button = Button(context, null, 0, R.style.Action_Notice)
 
     init {
         addView(words)
@@ -227,7 +229,7 @@ class StatusLine(context: Context) : LinearLayout(context) {
         val problem = status.problem
         arrange(resources.configuration.fontScale > 1.3f || status.text.length > 70)
         words.setTextAppearance(if (problem) R.style.Words_Warning else R.style.Words_Soft)
-        words.sign(status.icon, if (problem) R.color.on_warning else R.color.accent, if (problem) 12 else 16)
+        words.sign(status.icon, if (problem) R.color.rain_on_notice else R.color.rain_link, if (problem) 12 else 16)
         words.gravity = Gravity.CENTER_VERTICAL
         if (words.text.toString() != status.text) words.text = status.text
         button.visibility = if (status.action == 0) GONE else VISIBLE

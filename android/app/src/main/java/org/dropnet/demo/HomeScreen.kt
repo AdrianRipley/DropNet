@@ -37,7 +37,7 @@ class HomeScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
     private fun part(name: String): Bundle = args.getBundle(name) ?: Bundle().also { args.putBundle(name, it) }
 
     override fun create(): View {
-        nav.setBackgroundColor(ui.getColor(R.color.surface))
+        nav.setBackgroundColor(ui.getColor(R.color.rain_sheet))
         nav.gravity = Gravity.CENTER
         nav.orientation = if (wide) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
         item(CHATS, R.drawable.ic_chats, R.string.tab_chats)
@@ -58,15 +58,16 @@ class HomeScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
             gravity = Gravity.CENTER
             minimumHeight = ui.dp(64)
             setPadding(ui.dp(8), ui.dp(6), ui.dp(8), ui.dp(6))
-            setBackgroundResource(R.drawable.pressable)
+            setBackgroundResource(R.drawable.nav_pill)
             addView(ImageView(ui).apply {
+                isDuplicateParentStateEnabled = true
                 setImageResource(icon)
                 imageTintList = ui.getColorStateList(R.color.nav_text)
-                setBackgroundResource(R.drawable.nav_pill)
                 setPadding(ui.dp(18), ui.dp(3), ui.dp(18), ui.dp(3))
             }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
             addView(TextView(ui).apply {
                 setTextAppearance(R.style.Words_Soft)
+                isDuplicateParentStateEnabled = true
                 setTextColor(ui.getColorStateList(R.color.nav_text))
                 textSize = 13f
                 setText(label)
@@ -322,7 +323,12 @@ class PeopleAdapter(private val ui: ScreenActivity) : BaseAdapter() {
         words(R.id.avatar, Words.initial(row.contact.name))
         words(R.id.name, row.contact.name)
         words(R.id.time, row.time)
-        words(R.id.detail, row.detail).setCompoundDrawablesRelativeWithIntrinsicBounds(row.sign, 0, 0, 0)
+        words(R.id.detail, row.detail).apply {
+            val changed = row.contact.state == ContactState.KEY_CHANGED
+            setTextColor(ui.getColorStateList(if (changed) R.color.alert_text else R.color.row_detail))
+            setCompoundDrawablesRelativeWithIntrinsicBounds(row.sign, 0, 0, 0)
+            compoundDrawableTintList = if (changed) textColors else ui.getColorStateList(R.color.state_sign)
+        }
         words(R.id.unread, if (row.unread == 0) "" else ui.getString(R.string.number, row.unread)).contentDescription =
             ui.resources.getQuantityString(R.plurals.unread, row.unread, row.unread)
         return view

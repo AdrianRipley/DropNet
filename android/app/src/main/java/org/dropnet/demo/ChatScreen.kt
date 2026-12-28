@@ -107,7 +107,7 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         composer = ui.layoutInflater.inflate(R.layout.composer, footer, false).apply { visibility = View.GONE }
         footer.addView(blocked)
         footer.addView(composer)
-        footer.setBackgroundColor(ui.getColor(R.color.ground))
+        footer.setBackgroundColor(ui.getColor(R.color.rain_canvas))
         prepareComposer()
         return stacked(bar, body, footer)
     }
@@ -226,9 +226,11 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         val open = identity && person.state == ContactState.VERIFIED
         composer.visibility = if (open) View.VISIBLE else View.GONE
         blocked.visibility = if (open) View.GONE else View.VISIBLE
+        val changed = identity && person.state == ContactState.KEY_CHANGED
+        blockedText.setTextColor(ui.getColor(if (changed) R.color.rain_alert_ink else R.color.rain_text))
         blockedText.text = when {
             !identity -> text(R.string.send_no_identity)
-            person.state == ContactState.KEY_CHANGED -> text(R.string.chat_changed, name)
+            changed -> text(R.string.chat_changed, name)
             else -> text(R.string.chat_pending, name)
         }
         draftKept.visibility = if (contact in Memory.drafts) View.VISIBLE else View.GONE
@@ -353,15 +355,20 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
                     marginEnd = if (mine) 0 else ui.dp(48)
                 }
             }
+            val ink = ui.getColor(if (mine) R.color.rain_on_outgoing else R.color.rain_on_incoming)
             val content = Words.content(ui, message)
             view.findViewById<TextView>(R.id.text).apply {
                 text = content
                 setTextAppearance(if (message.unsupported) R.style.Words_Soft else R.style.Words)
+                setTextColor(ink)
             }
             val shown = Words.time(message)
             val time = if (Words.sameDay(shown, message.received)) Words.hour(ui, shown) else text(R.string.written_on, Words.dayAndHour(ui, shown))
             val state = if (mine) text(R.string.time_and_state, time, Words.state(ui, message)) else time
-            view.findViewById<TextView>(R.id.state).text = state
+            view.findViewById<TextView>(R.id.state).apply {
+                text = state
+                setTextColor(ink)
+            }
             view.contentDescription = listOfNotNull(if (newDay) day.text else null,
                 if (mine) text(R.string.from_you) else text(R.string.from_them, name), content, state).joinToString("\n")
             return view
