@@ -10,13 +10,11 @@ struct ConversationView: View {
     @EnvironmentObject private var node: Participation
     @EnvironmentObject private var router: Router
     @Environment(\.scenePhase) private var scene
-    @Environment(\.dynamicTypeSize) private var size
     @State private var person: Contact?
     @State private var messages: [ChatMessage] = []
     @State private var limit = 100
     @State private var loaded = false
     @State private var text = ""
-    @State private var days = 3
     @State private var sending = false
     @State private var problem: LocalizedStringKey?
     @State private var showsContact = false
@@ -163,9 +161,14 @@ struct ConversationView: View {
                 }
             }
             switch person?.state {
-            case .verified: composer
-            case .pending: blocked("Nothing is sent until you have verified this contact.", changed: false)
-            case .keyChanged: blocked("The code of this contact has changed. Nothing is sent until you verify it again.", changed: true)
+            case .verified:
+                if let person {
+                    MessageComposer(recipients: [person], text: $text, sending: $sending, problem: $problem) { sent in
+                        if router.drafts[contact] == sent { router.drafts[contact] = nil }
+                    }
+                }
+            case .pending: blocked("Verify this contact before writing.", changed: false)
+            case .keyChanged: blocked("New messages are blocked. Copies already passed on may still reach the old phone.", changed: true)
             case nil: EmptyView()
             }
         }
@@ -187,14 +190,27 @@ struct ConversationView: View {
             .background(changed ? Color("RainEmber") : Color("RainSecondary"), in: RoundedRectangle(cornerRadius: 20))
             Button { showsContact = true } label: { Text("Verify").frame(maxWidth: .infinity) }
                 .buttonStyle(RainAction())
+            if changed, let person { StopOutstanding(person: person) }
         }
         return ViewThatFits(in: .vertical) {
             notice.fixedSize(horizontal: false, vertical: true)
             ScrollView { notice }.frame(maxHeight: 320)
         }
     }
+}
 
-    private var composer: some View {
+struct MessageComposer: View {
+    let recipients: [Contact]
+    @Binding var text: String
+    @Binding var sending: Bool
+    @Binding var problem: LocalizedStringKey?
+    let saved: (String) -> Void
+
+    @EnvironmentObject private var node: Participation
+    @Environment(\.dynamicTypeSize) private var size
+    @State private var days = 3
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if size.isAccessibilitySize {
                 entry
@@ -243,7 +259,7 @@ struct ConversationView: View {
         Button(action: send) { Text("Send").frame(minWidth: 56) }
             .buttonStyle(RainAction())
             .keyboardShortcut(.return, modifiers: .command)
-            .disabled(sending || text.allSatisfy(\.isWhitespace) || (room ?? 0) < 0)
+            .disabled(recipients.isEmpty || sending || text.allSatisfy(\.isWhitespace) || (room ?? 0) < 0)
             .accessibilityIdentifier("send")
     }
 
@@ -264,23 +280,23 @@ struct ConversationView: View {
     private var room: Int? { MessageRoom.left(text) }
 
     private func send() {
-        guard !sending, !text.allSatisfy(\.isWhitespace) else { return }
+        guard !sending, !recipients.isEmpty, !text.allSatisfy(\.isWhitespace) else { return }
         sending = true
         problem = nil
-        let text = text, days = days, contact = contact
+        let text = text, days = days, recipients = recipients
         Task {
-            let result = try? await node.ask { try $0.send(contact: contact, text: text, days: days) }
+            let result = try? await node.ask { try $0.send(to: recipients, text: text, days: days) }
             sending = false
+            node.notices.afterSending(result)
             switch result {
             case .saved:
-                // Also when this view is gone: the text must not come back as if it had not been sent.
-                if router.drafts[contact] == text { router.drafts[contact] = nil }
                 if self.text == text { self.text = "" }
-            case .notVerified: problem = "Nothing is sent until you have verified this contact."
+                saved(text)
+            case .notVerified: problem = "Check your contacts again before writing."
             case .noIdentity: problem = "The keys of this device cannot be used now. See Network."
             case .empty: problem = "Write something first."
             case .tooLong: problem = "The message is too long."
-            case .full: problem = "Too many of your messages are still travelling. Cancel one or wait."
+            case .full: problem = "No room for more messages. Cancel a send or wait."
             case nil: problem = "The message could not be saved. It has not been sent."
             }
         }

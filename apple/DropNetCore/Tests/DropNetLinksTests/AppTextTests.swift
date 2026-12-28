@@ -89,7 +89,7 @@ final class AppTextTests: XCTestCase {
             if named.contains(text) { continue }
             // The rest is not shown, or shown as it is.
             let words = text.first.map { $0.isUppercase || $0.isNumber } == true || text.contains { $0.isLetter } && text.contains(" ")
-            let technical = text.hasPrefix("macOS %") || ["verbatim: ", "header = [", "Self.system, ", "log.add(", "reason: ", "forResource: ", "= read(", "correctionLevel = ",
+            let technical = ["verbatim: ", "log.add(", "reason: ", "forResource: ", "= read(", "correctionLevel = ",
                              ".lastPathComponent == ", "appending(path: ", "?? "].contains { before.hasSuffix($0) }
             XCTAssertTrue(!words || technical, "not in the catalog: \(before)\"\(text)\"")
         }

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import DropNetCore
+import DropNetLinks
 import Foundation
 import UserNotifications
 
@@ -7,11 +9,13 @@ import UserNotifications
 final class Notices {
     private static let id = "arrived"
 
-    /// Asked when the first contact is added, because only then messages can arrive.
-    func askPermission() {
+    private var alerts = ReplyAlerts()
+
+    func afterSending(_ result: SendResult?) {
         #if DEBUG
         if Participation.isInvented { return }
         #endif
+        guard alerts.shouldAsk(after: result) else { return }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 

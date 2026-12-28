@@ -65,16 +65,26 @@ Installing with another Apple ID, or removing the app, makes a new installation:
 **Mac.** The app has no Apple certificate and no notarisation, so macOS refuses it the first time. After trying to open
 it, use *System Settings → Privacy & Security → Open Anyway*. Do this only if the SHA-256 is the expected one.
 
+## Availability
+
+*Network* remembers your choice. Search and visibility show which Bluetooth roles are available. Scans have
+pauses. The link count includes connections being set up. A link alone says nothing about storage or delivery.
+
+On Mac, *Network → Open DropNet at login* is off by default. It registers the main app with the system.
+Approve it in System Settings if asked. Turning it off leaves the current session open. The network choice
+is independent, so a paused installation stays paused after login.
+
 ## Live Activity, a separate step
 
-From iOS 26 an app that has started a Live Activity keeps, in the background, the use of Bluetooth that it has on screen,
-according to Apple's documentation of Core Bluetooth. This has not been tried on devices, so it is not in the normal project:
+The optional build can request a Live Activity while the app is open. Build it with
 
 ```sh
 sh App/make-project.sh project.live-activity.yml
 ```
 
-This adds a small widget extension and a switch in *Network*, off at first.
+This adds a small widget extension and a switch in *Network*, off at first. The widget shows the time when
+at least one Bluetooth role was last confirmed available. After five minutes or without confirmation, it asks
+you to open DropNet to check. The widget can outlive the app. After swiping DropNet away, reopen it to resume.
 
 ## Known limits
 
@@ -91,7 +101,7 @@ This adds a small widget extension and a switch in *Network*, off at first.
   the other device was found. Devices behind a router of another network are not reached.
 - The local network needs a permission, and many public networks keep their devices apart. Two Apple devices can also
   meet without a router (peer-to-peer Wi-Fi), which uses more battery.
-- A Mac takes part while the app is running, also without a window, but not while it sleeps.
+- When enabled, a Mac can take part without a window while the app runs and the Mac is awake.
 - While the Keychain cannot be read, for example before the first unlock, a new installation waits and writes nothing.
   An installation that already exists carries envelopes, and shows its messages when the keys can be read again.
 - A copied message stays on this device and leaves the clipboard after 60 seconds, on a Mac also when

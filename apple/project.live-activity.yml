@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# project.yml plus a Live Activity that keeps the Bluetooth of the foreground in the background from iOS 26 on.
-# A separate step, because nobody has tried it on real devices yet: xcodegen --spec project.live-activity.yml
+# Optional Bluetooth availability snapshot. Build with xcodegen --spec project.live-activity.yml
 include: project.yml
 
 targets:

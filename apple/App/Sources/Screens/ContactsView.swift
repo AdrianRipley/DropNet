@@ -16,6 +16,12 @@ struct ContactsView: View {
                 .listRowBackground(Color("RainSecondary"))
                 .disabled(node.me == nil)
                 .accessibilityIdentifier("myCode")
+                NavigationLink { SeveralContactsView() } label: {
+                    Label("Write to several contacts", systemImage: "person.2").rainFont(.label)
+                }
+                .disabled(node.me == nil)
+                .accessibilityIdentifier("writeSeveral")
+                .rainRow()
             } footer: {
                 if node.me == nil { Text("The keys of this device cannot be used now. See Network.").rainFont(.detail) }
             }
@@ -69,6 +75,7 @@ extension Contact {
 }
 
 struct MyCodeView: View {
+    @EnvironmentObject private var router: Router
     @EnvironmentObject private var node: Participation
     @Environment(\.dynamicTypeSize) private var size
 
@@ -79,6 +86,13 @@ struct MyCodeView: View {
                     QRCode(text: me.code).frame(maxWidth: 320)
                     Text("Let the other person scan this code with DropNet, or send it to them. It holds no name.")
                         .multilineTextAlignment(.center)
+                    Text("Then swap roles. Each of you needs to verify the other.")
+                        .rainFont(.detail).foregroundStyle(RainDetail()).multilineTextAlignment(.center)
+                    Button { router.adding = .scan } label: {
+                        Label("Scan their code", image: "RainScan")
+                    }
+                    .buttonStyle(RainAction())
+                    .accessibilityIdentifier("scanOther")
                     let actions = size.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
                     actions {
                         Button { Clipboard.copy(me.code) } label: { Label("Copy", systemImage: "doc.on.doc") }
@@ -149,12 +163,21 @@ struct ContactView: View {
                     .padding(.vertical, 6)
                 } footer: {
                     switch person.state {
-                    case .verified: Text("Messages are locked for the key that you verified.")
+                    case .verified:
+                        if node.me == nil { Text("The keys of this device cannot be used now. See Network.") }
+                        else { Text("You can write now. They need to verify your code to see your messages.") }
                     case .pending: Text("This code arrived in a way that others could have changed. Compare the safety number before writing.")
-                    case .keyChanged: Text("A different code came with this name. It can be a new installation of your contact, or somebody else.")
+                    case .keyChanged: Text("New messages are blocked. Copies already passed on may still reach the old phone.")
                     }
                 }
                 .listRowBackground(person.state == .keyChanged ? Color("RainEmber") : Color("RainSheet"))
+                if person.state == .keyChanged {
+                    Section {
+                        StopOutstanding(person: person)
+                    } footer: {
+                        Text("Verify the code shown now, even if it is the one you had before.")
+                    }.rainRow()
+                }
                 Section {
                     SafetyNumber(number: person.shownKey.safetyNumber).frame(maxWidth: .infinity)
                     if person.state != .verified {
@@ -185,8 +208,8 @@ struct ContactView: View {
                             presenting: confirming) { shown in
             Button("Yes, verify this contact") { verify(shown) }
             Button("No", role: .cancel) {}
-        } message: { shown in
-            Text("From now on you can exchange messages with \(shown.name).")
+        } message: { _ in
+            Text("Then swap roles. Each of you needs to verify the other.")
         }
         .alert("Change the name", isPresented: $renames) {
             TextField("Name", text: $name)
@@ -240,6 +263,105 @@ struct ContactView: View {
             router.drafts[contact] = nil
             if router.chat == contact { router.chat = nil }
             dismiss()
+        }
+    }
+}
+
+struct StopOutstanding: View {
+    let person: Contact
+    @EnvironmentObject private var node: Participation
+    @State private var confirm = false
+    @State private var result: LocalizedStringKey?
+    @State private var stopping = false
+
+    var body: some View {
+        VStack {
+            Button("Stop all sends in this chat", role: .destructive) { confirm = true }
+                .tint(Color("RainAlertInk")).rainFont(.label)
+                .accessibilityIdentifier("stopOutstanding")
+                .disabled(stopping)
+                .confirmationDialog("Stop all sends in this chat?", isPresented: $confirm, titleVisibility: .visible) {
+                    Button("Cancel sending", role: .destructive) { stop() }
+                    Button("Keep", role: .cancel) {}
+                } message: {
+                    Text("Copies already passed on may still reach the old phone.")
+                }
+            if let result { Text(result).rainFont(.detail) }
+        }
+    }
+
+    private func stop() {
+        stopping = true
+        let shown = person
+        Task {
+            defer { stopping = false }
+            do {
+                let count = try await node.ask { try $0.cancelOutstanding(for: shown) }
+                if let count {
+                    result = count == 0 ? "No sends left to stop." : "Sending stopped here."
+                } else { result = "The contact changed meanwhile. Compare the number shown now." }
+            } catch { result = "Could not stop sending. Try again." }
+        }
+    }
+}
+
+private struct SeveralContactsView: View {
+    @EnvironmentObject private var node: Participation
+    @EnvironmentObject private var router: Router
+    @Environment(\.dismiss) private var dismiss
+    @State private var contacts: [Contact] = []
+    @State private var selected: [Contact] = []
+    @State private var text = ""
+    @State private var sending = false
+    @State private var problem: LocalizedStringKey?
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(contacts) { person in
+                    Toggle(isOn: choice(person)) {
+                        Text(verbatim: person.name).rainFont(.name)
+                    }
+                    .tint(Color("RainSwitchOn"))
+                    .disabled(sending || (selected.count >= 10 && !selected.contains(person)))
+                    .accessibilityIdentifier("recipient\(person.id)")
+                }
+            } header: {
+                Text("Choose up to 10 verified contacts. Each gets a separate message and sees no other recipients.")
+                    .rainFont(.detail).textCase(nil)
+            }
+            .rainRow()
+        }
+        .formStyle(.grouped)
+        .rainList()
+        .safeAreaInset(edge: .bottom) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Messages to send: \(selected.count)").rainFont(.label)
+                    .accessibilityIdentifier("sendCount")
+                if let problem { Text(problem).rainFont(.detail) }
+                MessageComposer(recipients: selected, text: $text, sending: $sending, problem: $problem) { _ in
+                    dismiss()
+                    router.chat = nil
+                    router.place = .chats
+                }
+            }
+            .padding().frame(maxWidth: 720).background(Color("RainCanvas"))
+        }
+        .navigationTitle("Write to several contacts")
+        .task(id: node.revision) {
+            guard let people = try? await node.ask({ try $0.contacts() }), !Task.isCancelled else { return }
+            contacts = people.filter { $0.state == .verified }
+            if !selected.allSatisfy({ contacts.contains($0) }) {
+                selected = []
+                problem = "Check your contacts again before writing."
+            }
+        }
+    }
+
+    private func choice(_ person: Contact) -> Binding<Bool> {
+        Binding { selected.contains(person) } set: { chosen in
+            if !chosen { selected.removeAll { $0.id == person.id } }
+            else if selected.count < 10, !selected.contains(person) { selected.append(person) }
         }
     }
 }

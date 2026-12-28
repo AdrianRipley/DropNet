@@ -5,6 +5,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 #if os(iOS)
 import UIKit
+#elseif os(macOS)
+import ServiceManagement
 #endif
 
 struct NetworkView: View {
@@ -24,6 +26,9 @@ struct NetworkView: View {
         Form {
             warnings
             participation
+            #if os(macOS)
+            LoginSetting()
+            #endif
             if let numbers { overview(numbers) }
             settings
             Section { EraseButton() }.rainRow()
@@ -60,15 +65,15 @@ struct NetworkView: View {
             Toggle("Take part in the network", isOn: Binding { node.participating } set: { node.participate($0) })
                 .rainFont(.label).tint(Color("RainSwitchOn"))
                 .accessibilityIdentifier("participate")
-            if node.participating {
-                LabeledContent("Bluetooth") { node.bluetooth.label }
-                LabeledContent("Local network") { networkLabel }
-                #if os(iOS)
-                if node.bluetooth == .denied || node.network == .denied {
-                    Button("Open Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
-                }
-                #endif
+            LabeledContent("Links opening or open") { Text(node.links.connections, format: .number).rainFont(.state) }
+            LabeledContent("Bluetooth search") { node.links.search.label }
+            LabeledContent("Bluetooth visibility") { node.links.advertising.label }
+            LabeledContent("Local network") { networkLabel }
+            #if os(iOS)
+            if node.links.search == .denied || node.links.advertising == .denied || node.links.network == .denied {
+                Button("Open Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
             }
+            #endif
         } footer: { footer.rainFont(.detail).foregroundStyle(RainDetail()) }
         .rainRow()
     }
@@ -87,13 +92,19 @@ struct NetworkView: View {
                 Text(numbers.carried, format: .number).rainFont(.state)
             } label: { Label("Carried for others", image: "RainCarried") }
             LabeledContent {
+                Text(numbers.waiting, format: .number).rainFont(.state)
+            } label: { Label("Waiting", image: "RainWaiting") }
+            LabeledContent {
                 Text(numbers.travelling, format: .number).rainFont(.state)
-            } label: { Label("Your messages travelling", image: "RainTravelling") }
+            } label: { Label("Travelling", image: "RainTravelling") }
             LabeledContent {
                 Text(numbers.bytes, format: .byteCount(style: .file)).rainFont(.state)
             } label: { Label("Space used", image: "RainStorage") }
         } header: {
             Text("Now").textCase(nil).rainFont(.title).foregroundStyle(Color("RainText"))
+        } footer: {
+            Text("Your message waits until a device reports saving it. A receipt confirms delivery. It says nothing about reading.")
+                .rainFont(.detail).foregroundStyle(RainDetail())
         }
         .rainRow()
     }
@@ -101,10 +112,11 @@ struct NetworkView: View {
     @ViewBuilder private var settings: some View {
         #if LIVE_ACTIVITY && os(iOS)
         Section {
-            Toggle("Stay active in the background", isOn: Binding { node.keepsActive } set: { node.keepsActive = $0 })
+            Toggle("Show Live Activity", isOn: Binding { node.keepsActive } set: { node.keepsActive = $0 })
                 .rainFont(.label).tint(Color("RainSwitchOn"))
+            if node.activityUnavailable { Text("Live Activity unavailable").rainFont(.detail) }
         } footer: {
-            Text("Shows a Live Activity. From iOS 26 it lets DropNet use Bluetooth in the background as on screen. It uses more battery.")
+            Text("Shows the last Bluetooth check for five minutes. May use more battery.")
                 .rainFont(.detail).foregroundStyle(RainDetail())
         }
         .rainRow()
@@ -113,7 +125,7 @@ struct NetworkView: View {
             Toggle("Delivery confirmations", isOn: receiptsBinding)
                 .rainFont(.label).tint(Color("RainSwitchOn"))
         } footer: {
-            Text("Your contacts learn that their message has reached your device, not whether you have read it. Without confirmations, copies travel until they expire.")
+            Text("Send a receipt when a message arrives here. Without a receipt, copies may travel until they expire.")
                 .rainFont(.detail).foregroundStyle(RainDetail())
         }
         .rainRow()
@@ -176,17 +188,17 @@ struct NetworkView: View {
 
     @ViewBuilder private var networkLabel: some View {
         #if os(iOS)
-        if node.network == .off { Sign("Only while the app is open", systemImage: "moon") } else { node.network.label }
+        if node.participating && node.links.network == .off { Sign("Only while the app is open", systemImage: "moon") } else { node.links.network.label }
         #else
-        node.network.label
+        node.links.network.label
         #endif
     }
 
     private var footer: Text {
         #if os(iOS)
-        return Text("When DropNet is not on the screen, an iPhone or iPad takes part less: iOS slows Bluetooth down, stops the local network, and only Apple devices that are looking for it can find it. If you close the app by swiping it away, it stops until you open it again. For a good exchange, keep DropNet open near other people.")
+        return Text("The switch saves your choice. In the background, the local network stops and Bluetooth is limited. If you swipe DropNet away, reopen it to resume.")
         #else
-        return Text("This Mac takes part while DropNet is running, also with the window closed, but not while the Mac sleeps.")
+        return Text("The switch saves your choice. DropNet can work with the window closed, while the app is running and the Mac is awake.")
         #endif
     }
 
@@ -257,7 +269,7 @@ extension LinkState {
         switch self {
         case .off: Sign("Off", systemImage: "circle")
         case .starting: Sign("Starting", systemImage: "circle.dotted")
-        case .on: Sign("Working", systemImage: "checkmark.circle")
+        case .on: Sign("Available", systemImage: "checkmark.circle")
         case .lookingOnly: Sign("Finds others, but cannot be found", systemImage: "circle.lefthalf.filled")
         case .poweredOff: Sign("Bluetooth is switched off", systemImage: "xmark.circle")
         case .denied: Sign("Not allowed in the settings of the system", systemImage: "hand.raised")
@@ -293,23 +305,73 @@ struct EraseButton: View {
     }
 }
 
+#if os(macOS)
+/// The system owns this preference. Opening the app at login never changes participation.
+private struct LoginSetting: View {
+    @Environment(\.scenePhase) private var phase
+    @State private var status: SMAppService.Status = .notRegistered
+    @State private var failed = false
+
+    var body: some View {
+        Section {
+            Toggle("Open DropNet at login", isOn: Binding(get: {
+                status == .enabled || status == .requiresApproval
+            }, set: change))
+            .rainFont(.label).tint(Color("RainSwitchOn"))
+            .accessibilityIdentifier("login")
+            if status == .requiresApproval {
+                Button("Approve in System Settings") { SMAppService.openSystemSettingsLoginItems() }
+            }
+            if failed { Text("Could not change the login setting.").rainFont(.detail) }
+            else if status == .notFound { Text("Not available on this device").rainFont(.detail) }
+        }
+        .rainRow()
+        .onAppear { refresh() }
+        .onChange(of: phase) { _, phase in if phase == .active { refresh() } }
+    }
+
+    private func refresh() {
+        #if DEBUG
+        if Participation.isInvented { return }
+        #endif
+        status = SMAppService.mainApp.status
+    }
+
+    private func change(_ on: Bool) {
+        #if DEBUG
+        if Participation.isInvented { status = on ? .enabled : .notRegistered; return }
+        #endif
+        failed = false
+        do {
+            if on { try SMAppService.mainApp.register() }
+            else { try SMAppService.mainApp.unregister() }
+        } catch { failed = true }
+        refresh()
+    }
+}
+#endif
+
 private struct ReportView: View {
     @EnvironmentObject private var node: Participation
     @State private var report = ""
 
     var body: some View {
         ScrollView {
-            Text(verbatim: report).rainFont(.time).textSelection(.enabled).padding()
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if report.isEmpty { ProgressView() }
+            else {
+                Text(verbatim: report).rainFont(.time).textSelection(.enabled).padding()
+                    .accessibilityIdentifier("reportText")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .safeAreaInset(edge: .top) {
-            Text("Model, versions, counters and recent events. No names, texts, keys, addresses or places. Nothing is sent unless you share it.")
+            Text("Review the versions, role, links, counts and times since startup before sharing.")
                 .rainFont(.detail).padding().frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color("RainSheet"))
         }
         .rainPage()
         .navigationTitle("Test report")
-        .toolbar { ShareLink(item: report).disabled(report.isEmpty) }
+        .toolbar { ShareLink(item: report).disabled(report.isEmpty).accessibilityIdentifier("shareReport") }
         .task { report = await node.report() }
     }
 }

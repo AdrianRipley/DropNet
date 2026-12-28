@@ -7,8 +7,14 @@ import SwiftUI
 /// verified contact.
 struct AddContactView: View {
     enum Start: Identifiable, Equatable {
-        case choose, code(String)
-        var id: String { if case .code(let code) = self { return code } else { return "" } }
+        case choose, scan, code(String)
+        var id: String {
+            switch self {
+            case .choose: return "choose"
+            case .scan: return "scan"
+            case .code(let code): return code
+            }
+        }
     }
 
     private enum Step: Equatable {
@@ -42,10 +48,11 @@ struct AddContactView: View {
     @State private var saving = false
     /// The contact with this name and another code: is it the same person?
     @State private var known: Contact?
+    @State private var scannedChange: Contact?
 
     init(start: Start) {
         if case .code(let code) = start { _step = State(initialValue: .name(code: code, scanned: false)) }
-        else { _step = State(initialValue: .choose) }
+        else { _step = State(initialValue: start == .scan ? .scan : .choose) }
     }
 
     var body: some View {
@@ -66,6 +73,11 @@ struct AddContactView: View {
                 step = .name(code: code, scanned: true)
                 return true
             }
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Paste") { step = .choose }.accessibilityIdentifier("pasteInstead")
+                }
+            }
         case .name(let code, let scanned): nameForm(code, scanned)
         case .done(let title, let text, let contact):
             ContentUnavailableView {
@@ -73,6 +85,12 @@ struct AddContactView: View {
             } description: {
                 Text(verbatim: text).rainFont(.body).foregroundStyle(RainDetail())
             } actions: {
+                if let scannedChange {
+                    StopOutstanding(person: scannedChange)
+                    Button("Verify scanned code") { verifyScan(scannedChange) }
+                        .buttonStyle(RainAction()).disabled(saving)
+                    if let problem { Text(problem.text).rainFont(.detail) }
+                }
                 if let contact {
                     Button("Open the contact") { dismiss(); router.show(chat: contact) }.buttonStyle(RainAction())
                 }
@@ -147,7 +165,7 @@ struct AddContactView: View {
                     Toggle("The code was on the screen of this person, who is here with me", isOn: $present)
                         .tint(Color("RainSwitchOn")).rainFont(.label)
                 } footer: {
-                    Text("Then the contact is verified at once. Otherwise you compare the safety number later.")
+                    Text("If the code has changed, confirm it separately. Otherwise a live scan verifies the contact.")
                         .rainFont(.detail).foregroundStyle(RainDetail())
                 }
                 .rainRow()
@@ -174,6 +192,21 @@ struct AddContactView: View {
         }
     }
 
+    private func verifyScan(_ shown: Contact) {
+        saving = true
+        Task {
+            defer { saving = false }
+            guard (try? await node.ask({ try $0.verify(contact: shown.id, shown: shown.shownKey) })) == true else {
+                problem = .notSaved
+                return
+            }
+            scannedChange = nil
+            step = .done(title: String(localized: "Verified"),
+                         text: String(localized: "You can write now. They need to verify your code to see your messages."),
+                         contact: shown.id)
+        }
+    }
+
     private func add(_ code: String, inPerson: Bool, samePerson: Bool = false) {
         saving = true
         problem = nil
@@ -188,21 +221,16 @@ struct AddContactView: View {
             let result = answer?.result
             let contact = result?.1
             switch result?.0 {
-            case .added, .replaced:
-                node.notices.askPermission()
-                if contact?.state == .verified {
-                    step = .done(title: String(localized: "Contact added"),
-                                 text: String(localized: "It is verified: you can write now."), contact: contact?.id)
-                } else {
-                    step = .done(title: String(localized: "Contact added"),
-                                 text: String(localized: "Compare the safety number before writing."), contact: contact?.id)
-                }
-            case .unchanged:
-                step = .done(title: String(localized: "Already in your contacts"),
-                             text: String(localized: "Nothing has changed."), contact: contact?.id)
+            case .added, .replaced, .unchanged:
+                let title = result?.0 == .unchanged ? String(localized: "Already in your contacts") : String(localized: "Contact added")
+                let text = contact?.state == .verified
+                    ? String(localized: "You can write now. They need to verify your code to see your messages.")
+                    : String(localized: "Compare the safety number before writing.")
+                step = .done(title: title, text: text, contact: contact?.id)
             case .keyChanged:
-                step = .done(title: String(localized: "This is a different code"),
-                             text: String(localized: "You already have a contact with this name and another code. Compare the safety number again before writing."),
+                if inPerson, contact?.shownKey.code == code { scannedChange = contact }
+                step = .done(title: String(localized: "Code changed"),
+                             text: String(localized: "Verify the code shown now, even if it is the one you had before."),
                              contact: contact?.id)
             case .duplicateKey: problem = .duplicateKey
             case .isSelf: problem = .isSelf

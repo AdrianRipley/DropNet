@@ -22,6 +22,10 @@ public protocol NodeAPI: AnyObject {
     func markRead(contact: Int64) throws
     /// `days` is 1, 3 or 7. The message is durable and on its way when this returns `.saved`.
     func send(contact: Int64, text: String, days: Int) throws -> SendResult
+    /// One separately sealed message per distinct verified contact. Recheck the selection before saving any.
+    func send(to recipients: [Contact], text: String, days: Int) throws -> SendResult
+    /// Stops all outstanding sends in this chat. Nil if the blocked contact has changed since the user saw it.
+    func cancelOutstanding(for shown: Contact) throws -> Int?
     /// Stops an own message and asks carriers to drop it. False if it is no longer on its way.
     func cancel(message: Int64) throws -> Bool
     /// Removes a message from this device only. An own message still on its way must be cancelled first.
@@ -87,8 +91,10 @@ public enum Outcome { case moved, idle, failed }
 public struct Overview {
     /// Envelopes of others on board.
     public var carried: Int
-    /// Own messages that still travel.
+    /// Own messages with no storage report, and those with at least one.
+    public var waiting: Int
     public var travelling: Int
+    public var onWay: Int { waiting + travelling }
     public var capacity: Int
     public var bytes: Int64
     /// Encounters completed in the last hour, and time of the last one.
@@ -100,9 +106,9 @@ public struct Overview {
     /// Several neighbours have a clock that differs from this one by more than an hour.
     public var clockSuspect: Bool
 
-    public init(carried: Int, travelling: Int, capacity: Int, bytes: Int64, encounters: Int, lastEncounter: Int64?,
+    public init(carried: Int, waiting: Int = 0, travelling: Int, capacity: Int, bytes: Int64, encounters: Int, lastEncounter: Int64?,
                 unread: Int, heldBack: Int, clockSuspect: Bool) {
-        self.carried = carried; self.travelling = travelling; self.capacity = capacity; self.bytes = bytes
+        self.carried = carried; self.waiting = waiting; self.travelling = travelling; self.capacity = capacity; self.bytes = bytes
         self.encounters = encounters; self.lastEncounter = lastEncounter; self.unread = unread
         self.heldBack = heldBack; self.clockSuspect = clockSuspect
     }
@@ -163,6 +169,9 @@ public enum SendResult { case saved, notVerified, noIdentity, empty, tooLong, fu
 
 public enum MessageState { case received, waiting, travelling, delivered, expired, cancelled }
 
+/// Older databases cannot tell which code a message was sealed for.
+public enum MessageCode { case current, earlier, unknown }
+
 public struct ChatMessage: Identifiable, Equatable {
     public var id: Int64
     public var contact: Int64
@@ -173,15 +182,16 @@ public struct ChatMessage: Identifiable, Equatable {
     public var received: Int64
     public var expires: Int64
     public var state: MessageState
-    /// Neighbours that took an own message; not a delivery receipt.
+    public var code: MessageCode
+    /// Storage reports for an own message. A neighbour can report more than once.
     public var takenBy: Int
     /// A kind of message this version cannot show; `text` is empty.
     public var unsupported: Bool
 
     public init(id: Int64, contact: Int64, text: String, created: Int64, received: Int64, expires: Int64,
-                state: MessageState, takenBy: Int = 0, unsupported: Bool = false) {
+                state: MessageState, takenBy: Int = 0, unsupported: Bool = false, code: MessageCode = .current) {
         self.id = id; self.contact = contact; self.text = text; self.created = created; self.received = received
-        self.expires = expires; self.state = state; self.takenBy = takenBy; self.unsupported = unsupported
+        self.expires = expires; self.state = state; self.takenBy = takenBy; self.unsupported = unsupported; self.code = code
     }
 }
 

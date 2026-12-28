@@ -328,6 +328,7 @@ final class NetworkLinks: Transport {
 
     private func open(_ link: Link) {
         links[ObjectIdentifier(link)] = link
+        engine.linksChanged?()
         tickWhileNeeded()
         link.connection.stateUpdateHandler = { [weak self, weak link] state in
             guard let self, let link, self.links[ObjectIdentifier(link)] != nil else { return }
@@ -348,7 +349,6 @@ final class NetworkLinks: Transport {
             return
         }
         link.driver = driver
-        engine.linksChanged?()
         driver.start()
         receive(link)
         pump(link)
@@ -394,8 +394,7 @@ final class NetworkLinks: Transport {
         // `cancel` still delivers what was sent before it.
         link.connection.cancel()
         let outcome = link.driver?.end() ?? .failed
-        let kind = link.name != nil ? "tcp client" : "tcp server"
-        engine.log.add(link.driver?.summary(kind, now: now, reason: reason) ?? "\(kind) \(reason)")
+        engine.log.ended(link.name != nil ? .client : .server, driver: link.driver, outcome: outcome, reason: reason)
         if record {
             if let name = link.name { ended(name, link.address, now, link.revision, outcome) }
             else { peers.guestLeft(link.address, now: now, outcome: outcome) }

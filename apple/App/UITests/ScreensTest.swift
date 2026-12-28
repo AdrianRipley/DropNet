@@ -22,9 +22,35 @@ final class ScreensTest: XCTestCase {
 
     #if os(iOS)
     func testDark() throws {
+        let previous = XCUIDevice.shared.appearance
         XCUIDevice.shared.appearance = .dark
-        defer { XCUIDevice.shared.appearance = .light }
+        defer { XCUIDevice.shared.appearance = previous }
         try everyScreen("en", name: "dark")
+    }
+
+    /// Check the app window itself. The device can report dark while the app still draws a light list.
+    private func darkChats() -> Bool {
+        guard let image = app.windows.firstMatch.screenshot().image.cgImage,
+              let gray = CGContext(data: nil, width: 32, height: 32, bitsPerComponent: 8, bytesPerRow: 32,
+                                   space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue),
+              let pixels = gray.data else { return false }
+        gray.draw(image, in: CGRect(x: 0, y: 0, width: 32, height: 32))
+        return withExtendedLifetime(gray) {
+            let samples = UnsafeBufferPointer(start: pixels.assumingMemoryBound(to: UInt8.self), count: 32 * 32)
+            return samples.filter { $0 < 128 }.count > samples.count / 2
+        }
+    }
+
+    private func requireDarkChats() {
+        if XCUIDevice.shared.appearance != .dark || !darkChats() {
+            XCUIDevice.shared.appearance = .dark
+            let deadline = Date().addingTimeInterval(20)
+            repeat {
+                if XCUIDevice.shared.appearance == .dark && darkChats() { return }
+                RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+            } while Date() < deadline
+            XCTFail("Dark appearance was requested but the device or the visible chats window is still light")
+        }
     }
 
     func testLargeText() throws {
@@ -39,10 +65,38 @@ final class ScreensTest: XCTestCase {
         let row = words(chat)
         XCTAssertTrue(row.contains("Code changed"), row)
         XCTAssertFalse(row.contains("Hello! This is my new phone."), row)
+        open("chat2", shows: any("stopOutstanding"))
+        press(find("stopOutstanding"))
+        press(button("Cancel sending"))
+        XCTAssertTrue(showing("Sending stopped here.").waitForExistence(timeout: 10))
+        XCTAssertFalse(any("message").exists)
+    }
+
+    func testSeparateMessages() {
+        start("en", ["-both-verified", "YES"])
+        XCTAssertTrue(any("chat1").waitForExistence(timeout: 20))
+        go(to: "contacts", tab: 1)
+        open("writeSeveral", shows: any("recipient1"))
+        press(find("recipient1"))
+        press(find("recipient2"))
+        XCTAssertTrue(words(any("sendCount")).contains("2"))
+        let message = field("message")
+        press(message)
+        message.typeText("Two messages")
+        press(app.buttons["send"])
+        XCTAssertTrue(any("sendCount").waitForNonExistence(timeout: 20))
+        for id in ["chat1", "chat2"] {
+            let chat = any(id)
+            XCTAssertTrue(chat.waitForExistence(timeout: 20))
+            let sent = NSPredicate(format: "label CONTAINS %@ OR title CONTAINS %@ OR value CONTAINS %@",
+                                   "Two messages", "Two messages", "Two messages")
+            let preview = XCTNSPredicateExpectation(predicate: sent, object: chat)
+            XCTAssertEqual(XCTWaiter.wait(for: [preview], timeout: 10), .completed, words(chat))
+        }
     }
 
     func testFirstStart() throws {
-        start("it", ["-first-start", "YES"])
+        start("it", ["-first-start", "YES", "-camera-denied", "YES"])
         XCTAssertTrue(app.buttons["start"].waitForExistence(timeout: 20))
         picture("first-it")
         press(find("notNow"))
@@ -50,10 +104,21 @@ final class ScreensTest: XCTestCase {
         go(to: "network", tab: 2)
         XCTAssertFalse(isOn(find("participate")))
         picture("first-network")
+        #if os(macOS)
+        let login = find("login")
+        XCTAssertFalse(isOn(login))
+        press(login)
+        XCTAssertTrue(isOn(login))
+        XCTAssertFalse(isOn(any("participate")))
+        press(login)
+        XCTAssertFalse(isOn(login))
+        #endif
 
         // Somebody new, from the code to the first message.
         go(to: "contacts", tab: 1)
-        press(app.buttons["addContact"].firstMatch)
+        open("myCode", shows: any("safetyNumber"))
+        open("scanOther", shows: any("pasteInstead"))
+        press(any("pasteInstead"))
         give(code: "dropnet:1:4UMp2bziLommwALk8fE_2RY4ZXtONQBtkGEupXgwcne4wSK066D-QB3HT0cqZGVqKyQQp2pMzOb5FGEAvafNFQ",
              name: "Test")
         press(button("Apri il contatto"))
@@ -115,6 +180,9 @@ final class ScreensTest: XCTestCase {
         start(language, more)
 
         XCTAssertTrue(any("chat1").waitForExistence(timeout: 20), "the list of chats did not appear")
+        #if os(iOS)
+        if name == "dark" { requireDarkChats() }
+        #endif
         picture("\(name)-1-chats")
         press(any("chat1"))
         var message = field("message")
@@ -146,12 +214,13 @@ final class ScreensTest: XCTestCase {
         XCTAssertTrue(words(myCode).contains(try XCTUnwrap(myCodeLabels[language])), words(myCode))
         picture("\(name)-5-contacts")
         open("myCode", shows: any("safetyNumber"))
+        XCTAssertTrue(any("scanOther").waitForExistence(timeout: 10))
         picture("\(name)-6-my-code")
-        back()
+        back(leaving: "safetyNumber", to: "myCode")
         press(find("contact2"))
         XCTAssertTrue(find("verify").exists, "the contact did not open")
         picture("\(name)-7-contact")
-        back()
+        back(leaving: "verify", to: "contact2")
 
         press(app.buttons["addContact"].firstMatch)
         XCTAssertTrue(field("code").waitForExistence(timeout: 10), "the screen that adds a contact did not open")
@@ -165,9 +234,14 @@ final class ScreensTest: XCTestCase {
         XCTAssertTrue(isOn(find("participate")), "taking part is not on")
         picture("\(name)-10-network")
         try audit(name)
-        press(find("report"))
+        open("report", shows: any("reportText"))
+        if name == "en" {
+            let preview = words(any("reportText"))
+            XCTAssertTrue(preview.contains("bluetooth_advertising="), preview)
+            XCTAssertTrue(any("shareReport").wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        }
         picture("\(name)-11-report")
-        back()
+        back(leaving: "reportText", to: "report")
         press(find("licences"))
         picture("\(name)-12-licences")
         back()
@@ -253,6 +327,16 @@ final class ScreensTest: XCTestCase {
         // In a sidebar the icon of a row has the same identifier as its text and cannot be touched on iPad.
         let text = app.staticTexts.matching(identifier: place).firstMatch
         press(text.waitForExistence(timeout: 5) ? text : any(place))
+    }
+
+    /// Do not start scrolling a list until the detail has gone and the list is ready.
+    private func back(leaving id: String, to target: String) {
+        let detail = any(id), row = any(target)
+        back()
+        if !detail.waitForNonExistence(timeout: 10), detail.exists, !row.exists || !row.isHittable { back() }
+        XCTAssertTrue(detail.waitForNonExistence(timeout: 20), "Back did not close \(id) after one retry")
+        XCTAssertTrue(row.waitForExistence(timeout: 20) && row.wait(for: \.isHittable, toEqual: true, timeout: 20),
+                      "Back closed \(id) but \(target) did not become visible")
     }
 
     /// With a sidebar the conversations have no button to go back.

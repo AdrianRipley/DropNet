@@ -17,7 +17,8 @@ extension Participation {
     }
 }
 
-private final class InventedLinks: Transport {
+private final class InventedLinks: BluetoothTransport {
+    var advertisingState: LinkState { state }
     private let engine: Engine
     private(set) var state = LinkState.off
     init(_ engine: Engine) { self.engine = engine }
@@ -62,6 +63,8 @@ final class FakeNode: NodeAPI {
         add(1, "Never mind, I found it.", 4, .cancelled, 1)
         add(1, "See you at the bridge at ten.", 2, .travelling, 3)
         add(1, "I will wait for you there.", 1, .waiting)
+        if ProcessInfo.processInfo.arguments.contains("-both-verified") { people[1].state = .verified }
+        if ProcessInfo.processInfo.arguments.contains("-changed-code") { add(2, "Waiting", 4, .waiting) }
         add(2, "Hello! This is my new phone.", 3, .received)
         unread = [lastID]
         if ProcessInfo.processInfo.arguments.contains("-changed-code") {
@@ -72,7 +75,8 @@ final class FakeNode: NodeAPI {
     }
 
     func overview() -> Overview {
-        Overview(carried: 128, travelling: texts.filter { $0.state == .travelling || $0.state == .waiting }.count,
+        Overview(carried: 128, waiting: texts.filter { $0.state == .waiting }.count,
+                 travelling: texts.filter { $0.state == .travelling }.count,
                  capacity: 4_096, bytes: 91_000, encounters: 7, lastEncounter: now - 240_000, unread: unread.count,
                  heldBack: 1, clockSuspect: false)
     }
@@ -100,6 +104,20 @@ final class FakeNode: NodeAPI {
         return .saved
     }
 
+    func send(to recipients: [Contact], text: String, days: Int) -> SendResult {
+        guard (1...10).contains(recipients.count), Set(recipients.map(\.id)).count == recipients.count,
+              recipients.allSatisfy({ $0.state == .verified && people.contains($0) }) else { return .notVerified }
+        for person in recipients { _ = send(contact: person.id, text: text, days: days) }
+        return .saved
+    }
+
+    func cancelOutstanding(for shown: Contact) -> Int? {
+        guard shown.state == .keyChanged, people.contains(shown) else { return nil }
+        let pending = texts.filter { $0.contact == shown.id && ($0.state == .waiting || $0.state == .travelling) }
+        for message in pending { _ = cancel(message: message.id) }
+        return pending.count
+    }
+
     func cancel(message: Int64) -> Bool {
         guard let index = texts.firstIndex(where: { $0.id == message }) else { return false }
         texts[index].state = .cancelled
@@ -118,9 +136,12 @@ final class FakeNode: NodeAPI {
     func addContact(name: String, code: String, inPerson: Bool) -> (AddResult, Contact?) {
         guard let key = try? PublicIdentity(code: code) else { return (.invalidCode, nil) }
         if key == me { return (.isSelf, nil) }
-        if let known = people.first(where: { $0.key == key }) { return (known.name == name ? .unchanged : .duplicateKey, known) }
+        if people.contains(where: { ($0.key == key || $0.pendingKey == key) && !sameName($0.name, name) }) {
+            return (.duplicateKey, nil)
+        }
         if let index = people.firstIndex(where: { sameName($0.name, name) }) {
-            let wasVerified = people[index].state != .pending && !inPerson
+            if people[index].key == key, people[index].state == .verified { return (.unchanged, people[index]) }
+            let wasVerified = people[index].state != .pending
             if wasVerified { people[index].pendingKey = key; people[index].state = .keyChanged }
             else { people[index].key = key; people[index].pendingKey = nil; people[index].state = inPerson ? .verified : .pending }
             onChange?(.other)
@@ -135,6 +156,9 @@ final class FakeNode: NodeAPI {
 
     func verify(contact: Int64, shown: PublicIdentity) -> Bool {
         guard let index = people.firstIndex(where: { $0.id == contact && $0.shownKey == shown }) else { return false }
+        if people[index].key != shown {
+            for i in texts.indices where texts[i].contact == contact && texts[i].state != .received { texts[i].code = .earlier }
+        }
         people[index].key = shown
         people[index].pendingKey = nil
         people[index].state = .verified
@@ -156,7 +180,7 @@ final class FakeNode: NodeAPI {
         onChange?(.other)
     }
 
-    func counters() -> [String: Int64] { ["envelopes": 128, "encounters": 7] }
+    func counters() -> [String: Int64] { ["envelopes_stored": 128, "encounters_done": 7] }
     func export() -> (Data, Int) { (Data("DropNet4".utf8), 1) }
     func importSteps(_ data: Data) -> () throws -> Imported? {
         var steps = [Imported(stored: 3, known: 2, refused: 0, damaged: false)]

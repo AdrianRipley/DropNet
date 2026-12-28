@@ -25,8 +25,10 @@ final class Participation: ObservableObject {
     @Published private(set) var phase = Phase.starting
     /// Changes when messages, contacts, numbers or links may have changed: ask again.
     @Published private(set) var revision = 0
-    @Published private(set) var bluetooth = LinkState.off
-    @Published private(set) var network = LinkState.off
+    @Published private(set) var links = LinkStatus()
+    #if LIVE_ACTIVITY && os(iOS)
+    @Published private(set) var activityUnavailable = false
+    #endif
     @Published private(set) var identityProblem: IdentityProblem?
     /// The user's wish to take part, also when no link can work right now.
     @Published private(set) var participating = false
@@ -37,7 +39,7 @@ final class Participation: ObservableObject {
 
     let notices = Notices()
     private let engine: Engine
-    private let bluetoothLinks: Transport
+    private let bluetoothLinks: BluetoothTransport
     private let networkLinks: Transport
     private let source: Source
     private let settings: UserDefaults
@@ -61,7 +63,7 @@ final class Participation: ObservableObject {
         case invented(NodeAPI, welcomed: Bool)
     }
 
-    init(engine: Engine, bluetooth: Transport, network: Transport, source: Source, settings: UserDefaults) {
+    init(engine: Engine, bluetooth: BluetoothTransport, network: Transport, source: Source, settings: UserDefaults) {
         self.engine = engine; bluetoothLinks = bluetooth; networkLinks = network
         self.source = source; self.settings = settings
         engine.run { [weak self] engine in
@@ -71,8 +73,8 @@ final class Participation: ObservableObject {
                 DispatchQueue.main.async { MainActor.assumeIsolated { self?.changed(change) } }
             }
             engine.linksChanged = { [weak self] in
-                let states = (bluetooth.state, network.state), linked = engine.slots.used > 0
-                DispatchQueue.main.async { MainActor.assumeIsolated { self?.linksChanged(states.0, states.1, linked: linked) } }
+                let status = LinkStatus(bluetooth, network, connections: engine.slots.used)
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.linksChanged(status) } }
             }
         }
         #if os(iOS)
@@ -201,13 +203,21 @@ final class Participation: ObservableObject {
         return done
     }
 
-    /// Versions, model, counters and events: no names, keys, texts or addresses.
+    /// The preview and the share sheet use this same snapshot.
     func report() async -> String {
-        let header = ["DropNet \(Self.version)", Self.system, "protocol 4"]
+        #if os(iOS)
+        let system: ReportSystem = UIDevice.current.userInterfaceIdiom == .pad ? .iPadOS : .iOS
+        #else
+        let system = ReportSystem.macOS
+        #endif
+        let version = Self.version, major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+        let bluetooth = bluetoothLinks, network = networkLinks
         return await withCheckedContinuation { answer in
             engine.run { engine in
                 let counters = (try? engine.node?.counters()) ?? [:]
-                answer.resume(returning: testReport(header: header, counters: counters, events: engine.log.lines))
+                let links = LinkStatus(bluetooth, network, connections: engine.slots.used)
+                answer.resume(returning: engine.log.report(version: version, system: system, major: major,
+                    carrier: engine.node?.me == nil, requested: engine.participating, links: links, counters: counters))
             }
         }
     }
@@ -215,19 +225,6 @@ final class Participation: ObservableObject {
     static var version: String {
         let info = Bundle.main.infoDictionary
         return "\(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))"
-    }
-
-    private static var system: String {
-        let version = ProcessInfo.processInfo.operatingSystemVersion
-        let number = "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)"
-        var model = utsname()
-        uname(&model)
-        let machine = withUnsafeBytes(of: &model.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-        #if os(iOS)
-        return "\(UIDevice.current.systemName) \(number), \(machine)"
-        #else
-        return "macOS \(number), \(machine)"
-        #endif
     }
 
     // MARK: Start
@@ -283,8 +280,8 @@ final class Participation: ObservableObject {
             self.welcomed = welcomed
             participating = welcomed
         } else {
-            welcomed = settings.bool(forKey: "welcomed")
-            participating = welcomed && settings.bool(forKey: "participating")
+            welcomed = savedChoice(settings.object(forKey: "welcomed"))
+            participating = welcomed && savedChoice(settings.object(forKey: "participating"))
         }
         apply()
     }
@@ -375,11 +372,18 @@ final class Participation: ObservableObject {
         tell()
     }
 
-    private func linksChanged(_ bluetooth: LinkState, _ network: LinkState, linked: Bool) {
-        self.linked = linked
+    private func linksChanged(_ status: LinkStatus) {
+        linked = status.connections > 0
         stayAwake()
-        if self.bluetooth != bluetooth { self.bluetooth = bluetooth }
-        if self.network != network { self.network = network }
+        if links != status {
+            #if LIVE_ACTIVITY && os(iOS)
+            let refresh = links.bluetoothAvailable != status.bluetoothAvailable
+            #endif
+            links = status
+            #if LIVE_ACTIVITY && os(iOS)
+            if refresh, participating, keepsActive { KeepActive.update(status) }
+            #endif
+        }
         tell()
     }
 
@@ -416,7 +420,7 @@ final class Participation: ObservableObject {
     var keepsActive: Bool {
         get {
             guard case .installation = source else { return false }
-            return settings.bool(forKey: "keepActive")
+            return savedChoice(settings.object(forKey: "keepActive"))
         }
         set {
             guard case .installation = source else { return }
@@ -430,7 +434,12 @@ final class Participation: ObservableObject {
     private func keepActive(_ on: Bool) {
         #if LIVE_ACTIVITY && os(iOS)
         guard case .installation = source else { return }
-        if on, keepsActive { if onScreen { KeepActive.start() } } else { KeepActive.stop() }
+        if on, keepsActive {
+            if onScreen { activityUnavailable = !KeepActive.start(links) }
+        } else {
+            activityUnavailable = false
+            KeepActive.stop()
+        }
         #endif
     }
 }
