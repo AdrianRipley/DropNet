@@ -1,8 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Rules of the static page that can be checked without a browser."""
+import importlib.metadata
 import json
 import re
+import shutil
+import subprocess
+import sys
+import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 import dropnet_node.web
@@ -200,15 +206,17 @@ def luminance(colour):
 
 
 class Colours(unittest.TestCase):
-    PAIRS = (('text', 'bg'), ('text', 'surface'), ('text', 'mine'), ('muted', 'bg'), ('muted', 'surface'),
-             ('muted', 'mine'), ('accent', 'bg'), ('accent', 'surface'), ('on-accent', 'accent'),
-             ('danger', 'bg'), ('danger', 'surface'), ('danger', 'mine'), ('good', 'bg'), ('good', 'surface'),
-             ('on-warn', 'warn'), ('bg', 'text'))
+    PAIRS = (('text', 'canvas'), ('text', 'sheet'), ('detail', 'canvas'), ('detail', 'sheet'),
+             ('detail', 'secondary'), ('state', 'canvas'), ('state', 'secondary'), ('link', 'canvas'),
+             ('alert-ink', 'canvas'), ('alert-ink', 'secondary'), ('on-link', 'link'), ('on-press', 'press'),
+             ('on-primary', 'primary'), ('on-primary-down', 'primary-down'), ('on-secondary', 'secondary'),
+             ('on-inactive', 'inactive'), ('on-avatar', 'avatar'), ('on-outgoing', 'outgoing'),
+             ('on-incoming', 'incoming'), ('on-ember', 'ember'), ('on-notice', 'notice'), ('on-nav', 'nav-selected'))
 
     def test_contrast_in_both_themes(self):
         blocks = re.findall(r':root\s*\{(.*?)\}', STYLE, re.S)
         self.assertEqual(2, len(blocks))
-        light, dark = (dict(re.findall(r'--([\w-]+):\s*(#[0-9a-f]{6});', block)) for block in blocks)
+        light, dark = (dict(re.findall(r'--rain-([\w-]+):\s*(#[0-9a-fA-F]{6});', block)) for block in blocks)
         self.assertEqual(set(light), set(dark))
         for theme in (light, dark):
             for front, back in self.PAIRS:
@@ -219,6 +227,35 @@ class Colours(unittest.TestCase):
         self.assertIn('prefers-color-scheme: dark', STYLE)
         self.assertIn('width=device-width', HTML)
         self.assertIsNone(re.search(r'\banimation\b|\btransition\b|@keyframes', STYLE))
+
+
+class Fonts(unittest.TestCase):
+    def test_local_faces_with_fallback(self):
+        self.assertCountEqual(['RethinkSans.ttf', 'SplineSansMono.ttf'], re.findall(r'url\("/([^"]+)"\)', STYLE))
+        self.assertEqual(2, STYLE.count('font-display: swap'))
+
+    def test_fonts_and_licences_in_wheel(self):
+        try:
+            version = importlib.metadata.version('setuptools')
+        except importlib.metadata.PackageNotFoundError:
+            self.skipTest('building the wheel needs setuptools')
+        if tuple(map(int, re.findall(r'\d+', version)[:3])) < (77, 0, 3):
+            self.skipTest('building the wheel needs setuptools >= 77.0.3')
+        source = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in ('README.md', 'LICENSE', 'pyproject.toml'):
+                shutil.copyfile(source / name, root / name)
+            shutil.copytree(source / 'dropnet_node', root / 'dropnet_node')
+            build = 'from setuptools.build_meta import build_wheel; build_wheel(".")'
+            built = subprocess.run([sys.executable, '-c', build],
+                                   cwd=root, capture_output=True, text=True)
+            self.assertEqual(0, built.returncode, built.stderr)
+            wheel, = root.glob('*.whl')
+            with zipfile.ZipFile(wheel) as package:
+                for face in ('RethinkSans', 'SplineSansMono'):
+                    for name in (face + '.ttf', f'OFL-{face}.txt'):
+                        self.assertEqual((STATIC / name).read_bytes(), package.read('dropnet_node/web/static/' + name))
 
 
 if __name__ == '__main__':

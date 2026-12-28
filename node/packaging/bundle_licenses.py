@@ -89,6 +89,8 @@ def license_files(analysis, packaging_dir):
         raise RuntimeError('The Python installation must include its LICENSE.txt')
 
     files = dict(wheel_licenses())
+    for name in ('OFL-RethinkSans.txt', 'OFL-SplineSansMono.txt'):
+        files[name] = packaging_dir.parent / 'dropnet_node' / 'web' / 'static' / name
     files['Python/LICENSE.txt'] = python_license
     files['OpenSSL/LICENSE.txt'] = packaging_dir / 'OpenSSL-LICENSE.txt'
     files['libffi/LICENSE.txt'] = packaging_dir / 'libffi-LICENSE.txt'

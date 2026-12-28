@@ -427,7 +427,7 @@
   "msg.unsupported": "Message incompatible avec cette version",
   "state.received": "Reçu",
   "state.waiting": "En attente",
-  "state.travelling": "En route · pris en charge par {n}",
+  "state.travelling": "En route · pris par {n}",
   "state.delivered": "Remis",
   "state.expired": "Expiré",
   "state.cancelled": "Annulé",
