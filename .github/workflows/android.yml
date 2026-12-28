@@ -95,7 +95,8 @@ jobs:
             adb install -r -g app/build/outputs/apk/debug/app-debug.apk
             adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             mkdir -p build/reports/relay
-            bash --noprofile --norc -c 'timeout 400 adb shell am instrument -w -r -e disposable true org.dropnet.demo.test/org.dropnet.demo.SelfTestInstrumentation | tr -d "\r" | tee build/reports/relay/instrumentation.txt; grep -Fxq "INSTRUMENTATION_RESULT: dropnet_status=passed" build/reports/relay/instrumentation.txt || { adb logcat -d -b crash -b main "AndroidRuntime:E" "TestRunner:V" "*:S" | tail -n 200 | tee build/reports/relay/crash.txt; exit 1; }'
+            adb shell run-as org.dropnet.demo mkdir -p files/shots
+            bash --noprofile --norc -c 'timeout 400 adb shell am instrument -w -r -e disposable true org.dropnet.demo.test/org.dropnet.demo.SelfTestInstrumentation | tr -d "\r" | tee build/reports/relay/instrumentation.txt; adb exec-out run-as org.dropnet.demo tar -c -C files shots > build/reports/relay/shots.tar; grep -Fxq "INSTRUMENTATION_RESULT: dropnet_status=passed" build/reports/relay/instrumentation.txt || { adb logcat -d -b crash -b main "AndroidRuntime:E" "TestRunner:V" "*:S" | tail -n 200 | tee build/reports/relay/crash.txt; exit 1; }'
 
       - name: Upload instrumentation result
         if: always()
