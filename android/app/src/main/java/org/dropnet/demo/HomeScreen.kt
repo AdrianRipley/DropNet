@@ -204,7 +204,9 @@ class ChatsTab(ui: ScreenActivity, args: Bundle, private val select: (Int) -> Un
         first.setOnClickListener { ui.open(if (alone) Place.ADD else Place.PICK) }
         write.visibility = if (data.chats.isEmpty()) View.GONE else View.VISIBLE
         adapter.show(data.chats.map { chat ->
-            PersonRow(chat.contact, preview(chat), 0, Words.short(ui, Words.time(chat.last)), chat.unread)
+            val time = Words.short(ui, Words.time(chat.last))
+            if (chat.contact.state == ContactState.KEY_CHANGED) PersonRow(ui, chat.contact, time, chat.unread)
+            else PersonRow(chat.contact, preview(chat), 0, time, chat.unread)
         })
     }
 
@@ -295,10 +297,11 @@ class PickScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
 }
 
 class PersonRow(val contact: Contact, val detail: String, val sign: Int, val time: String, val unread: Int) {
+    constructor(ui: ScreenActivity, contact: Contact, time: String = "", unread: Int = 0) :
+        this(contact, ui.getString(Words.contactState(contact.state)), Words.contactSign(contact.state), time, unread)
+
     companion object {
-        fun of(ui: ScreenActivity, contacts: List<Contact>) = contacts.map {
-            PersonRow(it, ui.getString(Words.contactState(it.state)), Words.contactSign(it.state), "", 0)
-        }
+        fun of(ui: ScreenActivity, contacts: List<Contact>) = contacts.map { PersonRow(ui, it) }
     }
 }
 
