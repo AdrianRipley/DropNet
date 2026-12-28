@@ -85,6 +85,8 @@ def check_statistics(folder, runs):
         conditions[condition][row['seed']][row['policy']] = row
     summaries = load(folder / 'summary.json')
     require(len(summaries) == len(groups) == 72)
+    require({tuple(r[k] for k in ('contacts', 'loss', 'capacity', 'policy')) for r in summaries}
+            == set(groups), 'missing or repeated summary')
     for saved in summaries:
         rows = groups[tuple(saved[k] for k in ('contacts', 'loss', 'capacity', 'policy'))]
         for metric in ('delivery_fraction', 'bytes_per_generated', 'peak_queue_bytes',
@@ -102,11 +104,15 @@ def check_statistics(folder, runs):
             require(totals[counter] == sum(r['counters'].get(counter, 0) for r in rows))
     paired = load(folder / 'paired.json')
     require(len(paired) == len(conditions) == 18)
+    require({tuple(r[k] for k in ('contacts', 'loss', 'capacity')) for r in paired}
+            == set(conditions), 'missing or repeated paired comparison')
     for saved in paired:
         condition = tuple(saved[k] for k in ('contacts', 'loss', 'capacity'))
         pairs = [conditions[condition][seed] for seed in sorted(conditions[condition])]
         differences = [p['epidemic']['delivery_fraction'] - p['direct']['delivery_fraction'] for p in pairs]
         check_interval(saved['epidemic_minus_direct'], differences)
+        require([point['seeds'] for point in saved['convergence']] ==
+                sorted({n for n in (10, 20, len(pairs)) if n <= len(pairs)}), 'invalid convergence sample')
         for point in saved['convergence']:
             check_interval(point, differences[:point['seeds']])
         for policy, reference, relative_key in (
@@ -264,8 +270,12 @@ def main():
     folder = args.folder.resolve()
     runs = load(folder / 'runs.json')
     by_key = {key(row): row for row in runs}
-    require(len(runs) == len(by_key) == 2160)
-    require(set(r['policy'] for r in runs) == {'direct', 'epidemic', 'inventory', 'compact'})
+    seeds = load(folder / 'config.json')['seeds']
+    require(type(seeds) is int and seeds >= 30 and len(runs) == len(by_key) == 72 * seeds)
+    require(all((count, seed, loss, capacity, policy) in by_key
+                for count in (40, 100, 240) for seed in range(seeds) for loss in (0, .25, .75)
+                for capacity in (2048, 65536) for policy in ('direct', 'epidemic', 'inventory', 'compact')),
+            'missing condition or seed')
     baseline_checks = []
     baseline_root = ROOT / 'fixtures' / 'baselines'
     for name, digest in load(baseline_root / 'SHA256SUMS.json').items():
@@ -311,7 +321,7 @@ def main():
     totals = {}
     for policy in ('direct', 'epidemic', 'inventory', 'compact'):
         rows = [r for r in runs if r['policy'] == policy]
-        require(len(rows) == 540)
+        require(len(rows) == 18 * seeds)
         totals[policy] = dict(runs=len(rows), generated=sum(r['generated'] for r in rows),
             delivered=sum(r['delivered'] for r in rows), total_bytes=sum(r['total_attempted_bytes'] for r in rows),
             payload_bytes=sum(r['attempted_bytes'] for r in rows),

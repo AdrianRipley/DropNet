@@ -53,9 +53,9 @@ def portable_command(arguments, root):
         option, separator, value = argument.partition('=')
         has_option_value = argument.startswith('-') and bool(separator)
         path = Path(value if has_option_value else argument)
-        if path.is_absolute():
+        if path.is_absolute() or '..' in path.parts:
             try:
-                value = str(path.relative_to(root))
+                value = str((root / path).resolve().relative_to(root.resolve()))
             except ValueError:
                 value = '<external-path>'
             argument = option + '=' + value if has_option_value else value
@@ -94,10 +94,11 @@ def inputs(seed, count, horizon=3600):
     return messages, sorted(contacts, key=lambda c: c.start)
 
 
-def run_one(messages, contacts, policy, seed, capacity, horizon):
-    # Ephemeral campaign stores are on disk; reproducible inputs and metrics are retained.
+def run_one(messages, contacts, policy, seed, capacity, horizon, *, memory=False):
+    # Only ephemeral run stores may opt out of disk. The restart demo always uses files.
     with tempfile.TemporaryDirectory(prefix='dropnet-') as tmp:
-        stores = {f'N{i:02d}': Store(Path(tmp) / f'{i}.sqlite', f'N{i:02d}', capacity, 256)
+        stores = {f'N{i:02d}': Store(':memory:' if memory else Path(tmp) / f'{i}.sqlite',
+                                     f'N{i:02d}', capacity, 256)
                   for i in range(20)}
         try:
             sim = Simulator(stores, policy, seed)
@@ -107,6 +108,7 @@ def run_one(messages, contacts, policy, seed, capacity, horizon):
             assert len(ids) == len(deliveries), 'dedup unexpectedly exhausted in campaign'
             latency = [time-created for _, time, created in deliveries]
             attempts = sim.counters['attempted_bytes']
+            generated = sim.counters['generated']
             in_flight = sum(event[3] == 'complete' for event in sim.events)
             assert sim.counters['attempts'] == sim.counters['completed_transfers'] + in_flight
             assert sim.counters['completed_transfers'] == sum(v for k, v in sim.counters.items() if k.startswith('outcome_'))
@@ -117,12 +119,12 @@ def run_one(messages, contacts, policy, seed, capacity, horizon):
             total_seconds = sim.counters['transmission_seconds'] + sim.counters.get('control_seconds', 0)
             return dict(pending_control_attempts=pending_control,
                         total_attempted_bytes=total_bytes, total_transmission_seconds=total_seconds,
-                        total_bytes_per_generated=total_bytes/len(messages),
+                        total_bytes_per_generated=total_bytes/generated if generated else None,
                         total_bytes_per_delivered=total_bytes/len(ids) if ids else None,
-                        generated=len(messages), delivered=len(ids), in_flight=in_flight,
-                        delivery_fraction=len(ids)/len(messages),
+                        generated=generated, delivered=len(ids), in_flight=in_flight,
+                        delivery_fraction=len(ids)/generated if generated else None,
                         median_latency=statistics.median(latency) if latency else None,
-                        attempted_bytes=attempts, bytes_per_generated=attempts/len(messages),
+                        attempted_bytes=attempts, bytes_per_generated=attempts/generated if generated else None,
                         bytes_per_delivered=attempts/len(ids) if ids else None,
                         peak_queue_bytes=max(s.peak for s in stores.values()),
                         counters=dict(sim.counters))
@@ -157,8 +159,13 @@ def restart_demo(folder):
 
 def aggregate(runs):
     groups = defaultdict(list)
+    seen = set()
     for row in runs:
-        groups[(row['contacts'], row['loss'], row['capacity'], row['policy'])].append(row)
+        key = (row['contacts'], row['loss'], row['capacity'], row['policy'])
+        if (key, row['seed']) in seen:
+            raise ValueError('duplicate run in campaign')
+        seen.add((key, row['seed']))
+        groups[key].append(row)
     summaries = []
     for (count, loss, capacity, policy), rows in sorted(groups.items()):
         summary = dict(contacts=count, loss=loss, capacity=capacity, policy=policy)
@@ -191,8 +198,10 @@ def aggregate(runs):
         by_seed = defaultdict(dict)
         for r in rows:
             by_seed[r['seed']][r['policy']] = r
-        differences = [v['epidemic']['delivery_fraction'] - v['direct']['delivery_fraction'] for v in by_seed.values()]
-        convergence = [dict(seeds=n, **interval(differences[:n])) for n in (10, 20, len(differences))]
+        differences = [by_seed[s]['epidemic']['delivery_fraction'] - by_seed[s]['direct']['delivery_fraction']
+                       for s in sorted(by_seed)]
+        convergence = [dict(seeds=n, **interval(differences[:n])) for n in sorted({10, 20, len(differences)})
+                       if n <= len(differences)]
         inventory = {}
         if all('inventory' in v for v in by_seed.values()):
             pairs = list(by_seed.values())
@@ -368,7 +377,7 @@ I contatori non elencati in un dizionario valgono zero. Nessun accesso alla rete
     (folder / 'report.html').write_text(text, encoding='utf-8')
 
 
-def campaign(folder, seeds=30):
+def campaign(folder, seeds=30, *, memory=False):
     if seeds < 30:
         raise ValueError('full campaign requires at least 30 paired seeds')
     folder = Path(folder)
@@ -389,8 +398,11 @@ def campaign(folder, seeds=30):
                   hop_limit=8, dedup_capacity=256, policies=['epidemic', 'direct', 'inventory', 'compact'],
                   loss_seed='100000 + exogenous seed', generator='random.Random(seed); messages first, contacts second',
                   command=portable_command(sys.argv, root), python=sys.version,
-                  platform=platform.platform(), sqlite=sqlite3.sqlite_version,
+                  platform=platform.platform(), sqlite=sqlite3.sqlite_version, memory=memory,
                   assumptions=ASSUMPTIONS)
+    if memory:
+        config['assumptions'] = ASSUMPTIONS | {
+            'persistence': 'Ephemeral SQLite in memory for campaign runs. Restart demo uses SQLite on disk.'}
     dump(folder / 'config.json', config)
     restart_demo(folder / 'demo')
     runs = []
@@ -404,7 +416,8 @@ def campaign(folder, seeds=30):
                 contacts = [Contact(**(asdict(c) | {'loss': loss})) for c in base_contacts]
                 for capacity in config['capacities']:
                     for policy in config['policies']:
-                        metrics = run_one(messages, contacts, policy, 100000+seed, capacity, config['horizon'])
+                        metrics = run_one(messages, contacts, policy, 100000+seed, capacity, config['horizon'],
+                                          memory=memory)
                         runs.append(dict(seed=seed, contacts=count, loss=loss, capacity=capacity, policy=policy, **metrics))
         print(f'Completed contacts={count}: {len(runs)} runs', flush=True)
         dump(folder / 'runs.json', runs)

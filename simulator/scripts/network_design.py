@@ -6,11 +6,12 @@
   python3 scripts/network_design.py report
 
 `run` appends one line per run to scripts/outputs/network-design/runs.jsonl and skips
-what is already there, so it can be stopped and repeated. `report` writes the compact
-NETWORK_DESIGN_RESULTS.json and prints the tables.
+what is already there, so it can be stopped and repeated. `report` writes a timestamped
+summary next to runs.jsonl and prints the tables. Both commands replay the historical model.
 """
 import argparse
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from datetime import datetime, timezone
 import gc
 import json
 from math import sqrt
@@ -25,7 +26,7 @@ from dropnet.netdesign import Design, simulate
 from dropnet.town import build
 
 RUNS = ROOT / 'scripts/outputs/network-design/runs.jsonl'
-RESULTS = ROOT / 'NETWORK_DESIGN_RESULTS.json'
+RESULTS = RUNS.parent / 'NETWORK_DESIGN_RESULTS.json'
 
 FAST, SLOW = (120.0, 1200.0), (600.0, 3600.0)
 BAD_RADIO = dict(fail=0.5, rate=2500.0, scan_active=(1.0, 30.0), scan_idle=(1.0, 120.0))
@@ -72,7 +73,7 @@ GROUPS = {
 def execute(name, scene, rules, seed):
     gc.disable()                       # no reference cycles worth collecting; about 10 % faster
     started = time.perf_counter()
-    metrics = simulate(build(seed=seed, **scene), Design(**rules), seed)
+    metrics = simulate(build(seed=seed, **scene), Design(**rules), seed, replay=True)
     return dict(case=name, seed=seed, seconds=round(time.perf_counter() - started, 1), **metrics)
 
 
@@ -81,6 +82,8 @@ def load():
     if RUNS.exists():
         for line in RUNS.read_text().splitlines():
             row = json.loads(line)
+            if (row['case'], row['seed']) in rows:
+                raise ValueError('duplicate case and seed')
             rows[row['case'], row['seed']] = row
     return rows
 
@@ -139,12 +142,26 @@ PAIRS = [
 PAIRED = ('delivered', 'delivered_24h', 'latency_p50_h', 'informed', 'data_kb', 'total_kb', 'airtime_min', 'queue_mean')
 
 
+def half_width(values):
+    """Keep the original rounding through 20 runs. Use conservative df=19 beyond it."""
+    if len(values) < 2:
+        return None
+    return T95[min(len(values) - 1, 19)] * statistics.stdev(values) / sqrt(len(values))
+
+
 def interval(values):
     values = [v for v in values if v is not None]
     if not values:
         return None
-    half = T95[len(values) - 1] * statistics.stdev(values) / sqrt(len(values)) if len(values) > 1 else 0.0
-    return [float(f'{statistics.fmean(values):.4g}'), float(f'{half:.2g}')]
+    half = half_width(values)
+    return [float(f'{statistics.fmean(values):.4g}'), None if half is None else float(f'{half:.2g}')]
+
+
+def cell(value, scale, sign=''):
+    if value is None:
+        return ''
+    mean, half = value
+    return f'{mean * scale:{sign}.3g}' + (f' ± {half * scale:.2g}' if half is not None else '')
 
 
 def table(cases, names, columns):
@@ -155,7 +172,7 @@ def table(cases, names, columns):
             for column in columns:
                 value = cases[name]['metrics'].get(column)
                 scale = 100 if column in SHARES else 1
-                cells.append('' if value is None else f'{value[0] * scale:.3g} ± {value[1] * scale:.2g}')
+                cells.append(cell(value, scale))
             print(f'| {name} | ' + ' | '.join(cells) + ' |')
     print()
 
@@ -170,6 +187,8 @@ COLUMNS = {
 
 def report():
     rows = load()
+    if not rows:
+        raise ValueError('no runs to report')
     cases = {}
     for group in GROUPS.values():
         for name, scene, rules in group:
@@ -177,27 +196,31 @@ def report():
             if mine and name not in cases:
                 metrics = {k: interval([r[k] for r in mine]) for k in mine[0] if k not in ('case', 'seed', 'seconds')}
                 cases[name] = dict(scene=scene, rules=rules, seeds=len(mine), seconds_max=max(r['seconds'] for r in mine),
+                                   seed_ids=[r['seed'] for r in mine],
                                    metrics={k: v for k, v in metrics.items() if v is not None},
                                    delivered_by_seed=[round(r['delivered'], 4) for r in mine])
     pairs = []
     for name, reference in PAIRS:
         seeds = sorted(s for c, s in rows if c == name and (reference, s) in rows)
         if len(seeds) > 1:
-            pairs.append(dict(case=name, reference=reference, seeds=len(seeds), difference={
+            pairs.append(dict(case=name, reference=reference, seeds=len(seeds), seed_ids=seeds, difference={
                 k: interval([rows[name, s][k] - rows[reference, s][k] for s in seeds
                              if rows[name, s][k] is not None and rows[reference, s][k] is not None]) for k in PAIRED}))
-    note = 'Model output, not radio measurements. Values are [mean, half width of the 95 % interval over seeds].'
-    RESULTS.write_text(json.dumps(dict(note=note, cases=cases, paired=pairs), indent=None, separators=(',', ':')) + '\n')
+    note = ('Historical model replay. Values are [mean, 95 % Student half width over seeds]. '
+            'One value has no interval. Degrees of freedom are capped at 19.')
+    result = RESULTS.with_name(datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ-') + RESULTS.name)
+    with result.open('x', encoding='utf-8') as out:
+        json.dump(dict(note=note, cases=cases, paired=pairs), out, separators=(',', ':'))
+        out.write('\n')
     for title, columns in COLUMNS.items():
         for group, items in GROUPS.items():
             print(f'### {group}: {title}\n')
             table(cases, [name for name, _, _ in items], columns)
     print('### paired differences\n\n| Case | Reference | Seeds | ' + ' | '.join(PAIRED) + ' |\n|---|---|---:|' + '---:|' * len(PAIRED))
     for pair in pairs:
-        cells = [f'{v[0] * (100 if k in SHARES else 1):+.3g} ± {v[1] * (100 if k in SHARES else 1):.2g}' if v else ''
-                 for k, v in pair['difference'].items()]
+        cells = [cell(v, 100 if k in SHARES else 1, '+') for k, v in pair['difference'].items()]
         print(f"| {pair['case']} | {pair['reference']} | {pair['seeds']} | " + ' | '.join(cells) + ' |')
-    print(f'\n{len(rows)} runs, {RESULTS.name}: {RESULTS.stat().st_size} bytes')
+    print(f'\n{len(rows)} runs, {result.relative_to(ROOT)}, {result.stat().st_size} bytes')
 
 
 if __name__ == '__main__':
