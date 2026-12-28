@@ -173,7 +173,9 @@ fun Context.state(sign: Int, words: CharSequence, time: CharSequence? = null): C
         setSpan(Face(resources.getFont(R.font.figures)), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
     val start = length
-    append("\u00A0\u00A0").append(words) // Spaces that do not let a line end between the sign and its words.
+    // No line ends between the sign and its words, nor inside the count that may follow them.
+    val name = words.toString().substringBefore(" · ")
+    append("\u00A0\u00A0").append(name).append(words.substring(name.length).replace(' ', '\u00A0').replaceFirst('\u00A0', ' '))
     setSpan(SignSpan(getDrawable(sign)!!.mutate()), start, start + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
 }
 
