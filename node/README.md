@@ -160,6 +160,35 @@ do not allow this, the command says so.
   If a browser in Flatpak or Snap cannot read the temporary file, open the address
   printed in the terminal. With `dropnet open` it takes a few seconds to appear.
 
+### Address privacy and incoming calls
+
+On Linux, DropNet checks the selected adapter when Bluetooth starts. If address
+privacy is off, nearby listeners may recognise this computer over time. If the
+check fails, treat the address as potentially stable. DropNet reads only the
+current settings reported by `/usr/bin/btmgmt -i INDEX info`. It discards the
+output and never requests extra privileges. Missing tools or denied access can
+leave the setting unknown. An enabled setting does not prove that the address
+in an advertisement changes. The [adapter identity](https://github.com/bluez/bluez/blob/master/doc/org.bluez.Adapter.rst)
+alone cannot tell you that either.
+
+On a **dedicated computer**, an administrator could try these options separately
+in the `[General]` section of [BlueZ main.conf](https://github.com/bluez/bluez/blob/master/src/main.conf)
+(usually `/etc/bluetooth/main.conf`). Check support in the installed version.
+Save the previous values, restart the Bluetooth service after a change and
+check both directions. Restore the settings if connections get worse.
+
+- `Privacy = device` requests private addresses while allowing peers that
+  use an identity address. Check the addresses visible to a separate observer.
+- `ReverseServiceDiscovery = false` may help if callers stall while both sides
+  look for services. It can also interfere with outgoing connections.
+
+Both settings affect the whole computer. Neither is a proven fix. DropNet
+changes neither. A report line with `subscription=missing` means that a
+connection ended without subscribing to DropNet notifications. It could have
+been for another service. The next search starts without the normal idle
+wait when outgoing calls are available. The limit on repeated refused scans
+still applies.
+
 ## Uninstall
 
 `pipx uninstall dropnet` removes only the program. The data, the service and the permission to start without
@@ -179,6 +208,12 @@ If you have already uninstalled it, delete the data folder below by hand.
 The data are in `~/.local/share/dropnet` (Linux), `~/Library/Application Support/DropNet` (macOS) or
 `%LOCALAPPDATA%\DropNet` (Windows), readable only by your user. They are not encrypted on the disk: whoever
 can use your account can read them. Do not copy the folder to another computer to use both.
+
+Someone nearby can [fill the store](../docs/STORE_PROTECTION.md#small-visits-and-local-writes)
+until every earlier copy carried for others is gone. Pending messages written
+here keep their place. Someone who recognises the other copies may then be
+able to tell which messages this computer wrote, even without reading them.
+Also check [Bluetooth address privacy](#address-privacy-and-incoming-calls).
 
 The program listens only on the local network and never calls Internet addresses. The devices of the same
 network can see that DropNet is there, but not names, codes or texts. The page is only for this computer.

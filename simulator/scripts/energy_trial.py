@@ -101,11 +101,10 @@ class Device:
         return True
 
     def admit(self, env, via):
-        self.remaining -= 1
         if env.id in self.inv:
-            self.budget.release(via, 1)
             self.status = KNOWN
         else:
+            self.remaining -= 1
             self.budget.consume(self.ms, via)
             self.status = REFUSED
             if self.budget.can_store(self.ms, via) and self.store(env, via):

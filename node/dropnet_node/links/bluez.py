@@ -9,6 +9,7 @@ is left to the central, as the protocol says.
 import asyncio
 import re
 import socket
+import subprocess
 import time
 from contextlib import ExitStack, suppress
 from types import SimpleNamespace
@@ -34,6 +35,27 @@ SERVICE_PATH = APP + '/service0'
 WRITE = SERVICE_PATH + '/char0'
 NOTIFY = SERVICE_PATH + '/char1'
 ADVERTISEMENT = '/org/dropnet/advertisement'
+
+
+# Unmeasured safety bound on the optional local query. Never request privileges.
+PRIVACY_TIMEOUT = 2
+
+
+def _address_privacy(adapter):
+    """The D-Bus address type identifies the adapter even when privacy is on."""
+    if not re.fullmatch(r'hci[0-9]+', adapter):
+        return None
+    try:
+        info = subprocess.run(['/usr/bin/btmgmt', '-i', adapter[3:], 'info'], check=True,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, timeout=PRIVACY_TIMEOUT)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for line in info.stdout.splitlines():
+        label, _, settings = line.partition(b':')
+        if label.strip() == b'current settings' and b'le' in settings.split():
+            return b'privacy' in settings.split()
+    return None
 
 
 class _Error(Exception):
@@ -143,6 +165,8 @@ class BlueZ:
         self._refused = set()
         self._registered = []
         self._pending = set()
+        self._unsubscribed = {}
+        self.rescan = asyncio.Event()
         self._settled = asyncio.Event()
         self._defer_until = 0
         self._retry = None
@@ -204,6 +228,8 @@ class BlueZ:
             if self.power_on:
                 await self._call(self.path, PROPS, 'Set', 'ssv', [ADAPTER, 'Powered', Variant('b', True)])
             return
+        if self.link.on_privacy and self.bus_address is None:
+            self.link.on_privacy(await asyncio.to_thread(_address_privacy, self.adapter))
         self.state = 'scan_only'
         if not supports(roles, 'peripheral'):
             self.link._emit('adapter has no peripheral role')
@@ -241,6 +267,9 @@ class BlueZ:
         # Connected does not say who initiated the link or which service they want.
         # All callers share one deadline, even when subscriptions never arrive.
         now = asyncio.get_running_loop().time()
+        # Keep a bounded record past the setup deadline, until subscription or loss.
+        if len(self._unsubscribed) < 16:
+            self._unsubscribed.setdefault(path, now)
         if not self._pending or now >= self._defer_until:
             self._pending.clear()
             self._settled.clear()
@@ -249,6 +278,7 @@ class BlueZ:
             self._pending.add(path)
 
     def _settle(self, path):
+        self._unsubscribed.pop(path, None)
         self._pending.discard(path)
         if not self._pending:
             self._settled.set()
@@ -333,7 +363,12 @@ class BlueZ:
             self.bus.disconnect()
 
     def _disconnected(self, path):
+        started = self._unsubscribed.get(path)
         self._settle(path)
+        if started is not None and not self._stopping:
+            elapsed = asyncio.get_running_loop().time() - started
+            self.link._emit(f'peripheral subscription=missing {elapsed:.1f} s')
+            self.rescan.set()
         self._used.discard(path)
         if path in self._subscriptions:
             self._subscriptions[path][0].abort()

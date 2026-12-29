@@ -430,14 +430,26 @@ function frame() {
 
 function banners() {
   const list = [];
-  if (offline) list.push(['offline', 'app.offline', false]);
-  if (!data.running) list.push(['off', 'banner.off', true]);
-  if (data.clockWaiting) list.push(['waiting', 'banner.clockWaiting', false]);
-  else if (data.running && !data.links.some(link => ['on', 'incoming_only', 'scan_only'].includes(link.state))) list.push(['noLink', 'banner.noLink', true]);
-  if (data.overview.clock_suspect) list.push(['clock', 'banner.clock', false]);
-  const here = location.hash === '#/network';
-  sync(document.getElementById('banners'), list, item => item[0], () => here, ([, key, toNetwork]) =>
-    h('p', { class: 'banner' }, icon('invalid'), h('span', null, t(key)), toNetwork && !here && h('a', { href: '#/network' }, t('banner.network'))));
+  if (offline) list.push(['app.offline']);
+  if (!data.running) list.push(['banner.off', 'network']);
+  if (data.clockWaiting) list.push(['banner.clockWaiting']);
+  else if (data.running) {
+    const bt = data.links.find(link => link.kind === 'bluetooth');
+    const working = data.links.some(link => ['on', 'incoming_only', 'scan_only'].includes(link.state));
+    if (bt?.state === 'off') list.push(['banner.bluetoothOff', 'network']);
+    else if (bt?.state === 'denied') list.push(['banner.bluetoothDenied', 'network']);
+    else if (bt?.state === 'no_adapter') list.push(['banner.noAdapter', 'network']);
+    else if (!working) list.push(['banner.noLink', 'network']);
+    else if (data.overview.encounters === 0 && data.overview.travelling) list.push(['banner.noMeeting', 'network']);
+    if (data.privacyWarning && bt && ['on', 'incoming_only', 'scan_only'].includes(bt.state))
+      list.push([data.privacyWarning]);
+  }
+  if (data.identity && data.overview.held_back) list.push(['banner.held', 'contacts', data.overview.held_back]);
+  if (data.overview.clock_suspect) list.push(['banner.clock']);
+  const here = route().name;
+  sync(document.getElementById('banners'), list, item => item[0], item => [here, item], ([key, target, n]) =>
+    h('p', { class: 'banner' }, icon('invalid'), h('span', null, t(key, { n })),
+      target && target !== here && h('a', { href: `#/${target}` }, t(target === 'network' ? 'banner.network' : 'nav.contacts'))));
 }
 
 // Routes

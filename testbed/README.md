@@ -35,7 +35,22 @@ After preparation rebuild both APKs when changing the app or instrumentation.
 Run just one Android role with `testbed/run.sh --role central` or
 `testbed/run.sh --role peripheral`. Add `--mtu 23` or `--mtu 517` for one MTU.
 Use `--scenario echo` or `--scenario close` to select one scenario.
-See below for the separate relay command.
+For Android as caller, two additional probes use MTU 517 by default.
+
+- `testbed/run.sh --scenario silent` advertises the service and ignores ATT
+  requests until Android disconnects. The same peer then answers normally.
+  The probe requires at least one ignored request, a disconnect and a new
+  connection with a complete four-frame echo in each direction.
+- `testbed/run.sh --scenario reverse` starts discovering Android services as
+  soon as Android connects. The discovery and the subscription must both
+  complete on that connection, followed by the same echo. Starting discovery
+  at connection time does not guarantee simultaneous requests on the air.
+
+`testbed/run.sh ci` runs the smoke and central relay cases and both extra
+probes on one emulator boot. Each relay process has a 340 s limit and each
+extra probe a 75 s process limit. These scenarios use the same disposable
+emulator guard as the default probe. They cannot establish how BlueZ handles
+the same calls. See below for the separate relay command.
 
 The runner starts a private adb server and a 2048 MiB, two-core emulator,
 enables Bluetooth, installs both APKs with runtime grants and runs the probe.

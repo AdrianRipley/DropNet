@@ -1,13 +1,21 @@
 # Which copies survive a full store?
 
-**Keep the current policy for now.** In sparse traffic, a clean phone received
+**A flood can remove every earlier carried copy and leave all five local
+writes.** The [small-visit study](#small-visits-and-local-writes) below
+shows when this happened. A neighbour that recognises its own load could
+infer authorship from the surviving offers. The measurements cover
+storage and a subsequent handoff to an empty receiver. They do not measure
+an observer's ability to identify authors.
+
+In the original study with 64 envelopes per visit and no local writes,
+a clean phone in sparse traffic received
 32.93 honest copies out of 64 with a fixed load label and just 2.20 with a
 fresh label per visit. None of the four alternatives reliably improved that
 second result. One device can still crowd out useful copies. An honest bridge
 may look exactly like one prolific source. This offline study of protocol 4
 changes no client defaults.
 
-## What was measured
+## Original study without local writes
 
 One relay starts with 600 honest copies spread over 20 temporary giver labels,
 an empty admission history and no local writes. There are 48 ten-minute windows.
@@ -28,7 +36,7 @@ at 71 min 30 s. The shared limit of 512 attempts is distinct from the 256 ordina
 stores. An unused reservation is returned. Charging every link its full room after
 refusals would give the wrong result.
 
-## Results
+## Original results
 
 The relay filled in every baseline run. Counts are means across 30 paired
 seeds. The relay sees 480 fresh honest copies in sparse visits or 3,840 in
@@ -111,6 +119,108 @@ On return, reserve and slow lost 20.43 [16.69, 24.17] and 19.07 [15.29,
 22.84] new handoffs respectively. A phone cannot rely on distinguishing
 a returning bridge from persistent unwanted traffic by volume alone.
 
+## Small visits and local writes
+
+A second study uses the current phone policy only. The same 600 carried
+copies and empty admission history now start alongside five local writes.
+The schedules above still give 960 load visits over eight hours, one every
+30 seconds. Only the supply per load visit changes. Sparse visits offer ten
+honest copies per window and dense visits offer eighty.
+
+These are descriptive means over 30 paired schedules and handoff seeds
+(7100–7129). “Initial” counts the earlier 600 and “new” counts later honest
+arrivals. “Left” counts copies at the relay. “Out” counts copies received
+in the following exchange with an empty phone, out of 64 total. The load
+accounts for the rest of each handoff. **All five local writes survived
+in every run.** They can be offered but the random sample may miss them.
+
+| Load | Batch | Initial left | New left | Load left | Initial out | New out | Own out |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| changing sparse | 1 | 600.00 | 480.00 | 960.00 | 17.53 | 14.97 | 0.37 |
+| changing sparse | 2 | 58.33 | 64.67 | 1920.00 | 2.10 | 2.03 | 0.07 |
+| changing sparse | 4 | 20.00 | 49.03 | 1973.97 | 0.63 | 1.10 | 0.13 |
+| changing sparse | 8 | 20.00 | 48.70 | 1974.30 | 0.53 | 1.63 | 0.17 |
+| changing sparse | 64 | 20.00 | 48.73 | 1974.27 | 0.83 | 1.53 | 0.17 |
+| fixed sparse | 1 | 600.00 | 480.00 | 960.00 | 17.53 | 14.97 | 0.37 |
+| fixed sparse | 2 | 600.00 | 480.00 | 963.00 | 18.50 | 15.67 | 0.27 |
+| fixed sparse | 4 | 600.00 | 480.00 | 963.00 | 18.97 | 14.50 | 0.13 |
+| fixed sparse | 8 | 600.00 | 480.00 | 963.00 | 18.50 | 14.60 | 0.17 |
+| fixed sparse | 64 | 600.00 | 466.77 | 976.23 | 19.33 | 13.90 | 0.20 |
+| changing dense | 1 | 482.50 | 600.50 | 960.00 | 15.10 | 19.13 | 0.10 |
+| changing dense | 2 | 50.50 | 72.50 | 1920.00 | 1.37 | 1.87 | 0.17 |
+| changing dense | 4 | 20.00 | 69.57 | 1953.43 | 0.60 | 2.47 | 0.10 |
+| changing dense | 8 | 20.00 | 70.63 | 1952.37 | 0.70 | 2.27 | 0.27 |
+| changing dense | 64 | 20.00 | 70.70 | 1952.30 | 0.77 | 1.87 | 0.20 |
+| fixed dense | 1 | 600.00 | 1383.77 | 59.23 | 18.30 | 43.83 | 0.07 |
+| fixed dense | 2 | 600.00 | 1383.77 | 59.23 | 16.97 | 45.00 | 0.17 |
+| fixed dense | 4 | 600.00 | 1383.80 | 59.20 | 18.20 | 43.67 | 0.17 |
+| fixed dense | 8 | 600.00 | 1383.80 | 59.20 | 19.07 | 43.07 | 0.10 |
+| fixed dense | 64 | 600.00 | 1383.77 | 59.23 | 17.73 | 44.23 | 0.10 |
+
+At one load envelope per visit in sparse traffic, all 600 earlier copies
+survived and the store still had three places free. At two, only 58.33 of
+them survived on average with changing labels, compared with 600 under a
+fixed label. At four or more with changing labels, 20 survived in every
+mixed run. None of the 600 mixed runs lost all the initial copies. The
+control below shows why the policy cannot guarantee a minimum.
+
+### Without other arrivals
+
+As a separate control, give the relay 1,080 visits with a different label
+every time and no other visitors. That takes three hours at ten-second
+intervals and nine hours at thirty-second intervals. This deterministic
+count uses the in-memory store model only, with the same initial conditions.
+There is no handoff or random draw in this control.
+
+| Batch | Initial left at 3 h | Own left at 3 h | Initial left at 9 h | Own left at 9 h |
+|---|---:|---:|---:|---:|
+| 1 | 600 | 5 | 600 | 5 |
+| 2 | 0 | 5 | 0 | 5 |
+| 4 | 20 | 5 | 20 | 5 |
+| 8 | 20 | 5 | 20 | 5 |
+| 64 | 39 | 5 | 20 | 5 |
+
+Two copies per visit removed all 600 earlier carried copies in both schedules.
+Once the store is full, a large group tends to lose a copy first. When
+groups are small, even a lone copy can meet the two-hour rule. Flooding
+with the largest allowed batch need not cause the most damage. One copy
+per visit here never fills the store.
+
+Local writes remain eligible for offers until ordinary removal, such as
+confirmation or expiry. A visitor that recognises its load could attribute
+other surviving offers to this device, especially in the absence of other
+arrivals. The counts measure selective retention. They do not measure
+an observer's accuracy or how often these visits could take place.
+
+### Replay with local writes
+
+From `simulator/`, run the mixed cases, then the control. Each JSON gives
+`means`, per-seed `runs` and `none_left` (runs losing all initial copies).
+Seed 7100 in each mixed case also checks every store decision, surviving
+IDs and labels, and inventory including remembered IDs against SQLite.
+
+```sh
+out=$(mktemp -d)
+for c in changing_sparse fixed_sparse changing_dense fixed_dense
+do
+    for b in 1 2 4 8 64
+    do
+        python3 -B scripts/store_trial.py "$c" --batch "$b" > "$out/$c-$b.json" || exit 1
+    done
+done
+cd scripts
+python3 -B -c 'import store_trial as t
+for seconds in (10, 30):
+    for batch in t.BATCHES:
+        h = t.Holding("base", 7100)
+        for i in range(605):
+            h.carry((0, i), f"prior{i % 20}" if i < 600 else None)
+        for visit in range(1, 1081):
+            h.receive(visit * seconds * 1000, str(visit), batch)
+        print(seconds, batch, sum(ms == 0 and i < 600 for ms, i in h.live),
+              sum(v is None for v in h.live.values()))'
+```
+
 ## Local decisions
 
 The common input is the temporary label assigned by the receiving link. A
@@ -147,7 +257,7 @@ on link with label g
     release unused attempts on close
 
 on DATA with label g
-    if already known: return KNOWN without charging an attempt
+    if already known: return KNOWN without charging an attempt, holding the reservation until close
     consume one reserved attempt
     if outside live interval: return REFUSED
     n = stores in window
@@ -218,7 +328,7 @@ a boundary is specified. These are logic examples, independent of wire vectors.
    all three before repeating. The fourth comes from the first or second list.
    No duplicates. Baseline may choose any four distinct eligible IDs.
 
-## Replay and limits
+## Original study replay and shared limits
 
 From `simulator/` in a full checkout, run each scenario separately.
 
@@ -236,8 +346,8 @@ To replay any one baseline seed against SQLite, from `simulator/scripts/` run
 This also reports the variety handoff from that same store.
 
 The [script](../simulator/scripts/store_trial.py) imports the sibling Python
-`Budget`, eviction thresholds and offer sampler. For seeds 7100, 7110 and 7120
-in **each** scenario it also runs the unmodified SQLite `Store.carry` for the
+`Budget`, eviction thresholds and offer sampler. In the original study, for seeds 7100, 7110
+and 7120 in each scenario it also runs the unmodified SQLite `Store.carry` for the
 baseline in one transaction. It rejects any difference in acceptance, final
 carried IDs and labels, or inventory including remembered IDs. Other repeats
 use the same arrival-ordered in-memory projection. The model generates only
@@ -260,7 +370,7 @@ first fill time since initialisation or null. `least` is the minimum new
 admissions across visiting honest labels. `attempts` includes refusals.
 `evictions` excludes every other kind of removal. Seeds 7100–7129 pair visits and
 offer seeds across rules. Random eviction has a separate stream. Different
-pools can change the draws. `intervals` reports individual 95% Student intervals
+pools can change the draws. In the original study, `intervals` reports individual 95% Student intervals
 over seeds. `changes` uses paired differences against base and a Bonferroni
 95% family across 8 scenarios × 4 alternatives × 5 measures (critical value
 4.090773, 29 degrees of freedom). The measures are new admissions, total honest

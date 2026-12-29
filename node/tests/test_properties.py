@@ -66,6 +66,51 @@ class Properties(unittest.TestCase):
                 continue
             self.assertEqual(candidate.strip(' \t\r\n'), identity.code())
 
+    def test_structured_plaintexts_after_decryption(self):
+        from dropnet_node import envelope as e
+        from dropnet_node._crypto import SUITE, X25519PublicKey
+
+        rng = self.rng
+        sender, recipient = (LocalIdentity(rng.randbytes(32), rng.randbytes(32)) for _ in range(2))
+        for i in range(240 * self.rounds):
+            case = i % 8
+            text = 'x' * rng.randint(*(1, 200) if (i // 8) % 2 else (400, 780))
+            ext = {4: rng.randbytes(rng.randrange(16)), 5: rng.randbytes(rng.randrange(16))}
+
+            def encrypt(plain, key, info):
+                # The sender changes the signed plaintext before sealing it. Every input
+                # must reach the decoder, even those with invalid lengths or padding.
+                data = bytearray(plain)
+                end = 40 + data[39]
+                if case == 1:
+                    data[39] = 1  # truncated extension header
+                elif case == 2:
+                    data[41] = rng.randrange(data[39], 256)
+                elif case == 3:
+                    data[42 + data[41]] = data[40]  # duplicate tag
+                elif case == 4:
+                    data[end] = rng.randrange(4, 256)
+                elif case == 5:
+                    data[end + 2 + rng.randrange(len(text))] = rng.randrange(0x80, 0xc0)
+                elif case == 6:
+                    data[rng.randrange(end + 2 + len(text) + 64, len(data))] = rng.randrange(1, 256)
+                elif case == 7:
+                    data[rng.randrange(len(data))] ^= 1 << rng.randrange(8)
+                return SUITE.encrypt(bytes(data), X25519PublicKey.from_public_bytes(key), info=info)
+
+            env = e.seal(sender, recipient.public, text, HOUR * policy.HOUR, HOUR + 72,
+                         rng.randbytes(16), ext=ext, encrypt=encrypt)
+            try:
+                message = e.open_envelope(env, recipient.public, [recipient.x_private], lambda _: sender.public)
+            except e.Rejected as error:
+                self.assertNotEqual(case, 0)
+                if case < 7:
+                    self.assertEqual(error.reason, 'PADDING' if case == 6 else 'MALFORMED')
+                self.assertNotEqual(error.reason, 'NOT_MINE')
+            else:
+                self.assertEqual(case, 0)
+                self.assertEqual((text, ext), (message.text, message.ext))
+
     def test_short_reads_match_complete_file_parser(self):
         rng = self.rng
 

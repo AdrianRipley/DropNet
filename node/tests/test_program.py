@@ -115,6 +115,9 @@ class ProgramTest(unittest.TestCase):
         programs = [Running(self, alice), Running(self, bob)]
         self.dropnet('send', alice, 'Bob', TEXT)
         self.until(lambda: TEXT in self.dropnet('messages', bob, 'Alice'))
+        reply = 'Taking the other path'
+        self.dropnet('send', bob, 'Alice', reply)
+        self.until(lambda: reply in self.dropnet('messages', alice, 'Bob'))
         # The text arrives before the encounter ends, and an encounter can end before the link is called working.
         for folder in (alice, bob):
             self.until(lambda: re.search('Encounters in the last hour: [1-9]', self.dropnet('status', folder)))
@@ -125,6 +128,7 @@ class ProgramTest(unittest.TestCase):
         self.ended_well(programs[0], signal.SIGINT)
         self.ended_well(programs[1])
         self.assertIn(TEXT, self.dropnet('messages', bob, 'Alice'))
+        self.assertIn(reply, self.dropnet('messages', alice, 'Bob'))
 
     @unittest.skipUnless(importlib.util.find_spec('zeroconf'), 'needs zeroconf')
     def test_a_computer_without_screen_carries_for_others(self):

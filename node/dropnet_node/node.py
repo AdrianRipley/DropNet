@@ -288,9 +288,6 @@ class Node:
                 result = AddResult.UNCHANGED if old.key == key else AddResult.REPLACED
                 self._db.execute('UPDATE contact SET key=?,sender=?,state=? WHERE id=?',
                                  (raw, key.contact_id, state.value, number))
-            elif old.pending_key and key == old.key and in_person:
-                result, state = AddResult.UNCHANGED, ContactState.VERIFIED
-                self._db.execute("UPDATE contact SET state='verified',pending=NULL WHERE id=?", (number,))
             elif key == old.shown_key:
                 return AddResult.UNCHANGED, old
             else:
@@ -835,10 +832,9 @@ class Session:
             _check_write_error(exc)
             status = REFUSED
             self.store.count('envelopes_refused')
-        self.remaining -= 1
-        if status == KNOWN:
-            budget.release(via, 1)
-        else:
+        # A known offer costs no attempt. Its reservation stays with this link until end().
+        if status != KNOWN:
+            self.remaining -= 1
             budget.consume(elapsed, via)
         if status == STORED:
             budget.record(elapsed, via)

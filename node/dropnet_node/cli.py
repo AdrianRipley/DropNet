@@ -439,6 +439,7 @@ def run(args):
         raise Stop('bad.in_use', EXIT_FOLDER) from None
 
     def ready(program):
+        program.on_warning = say
         say('run.on', version=program.version)
         if program.options.carrier:
             say('run.carrier')
@@ -493,6 +494,8 @@ def status(args):
     if node.on:
         for link in state['links']:
             print(f'{text("link." + link["kind"])}: {text("link." + link["state"])}')
+    if state.get('privacyWarning'):
+        say(state['privacyWarning'])
     if not state['identity']:
         say('run.carrier')
     overview = state['overview']

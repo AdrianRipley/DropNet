@@ -112,6 +112,9 @@ class Words(unittest.TestCase):
                 for state in ('waiting', 'travelling', 'delivered', 'expired', 'cancelled'):
                     self.assertIn(words['state.' + state].split(' · ')[0], words['chat.legend'])
                 self.assertIn('dropnet open', words['app.offline'])
+                self.assertIn('{n}', words['state.travelling'])
+                self.assertIn('{n}', words['banner.held'])
+                self.assertNotEqual(words['banner.privacyOff'], words['banner.privacyUnknown'])
         self.assertNotIn('never', STRINGS['en']['net.receiptsText'])
         self.assertNotIn('messages stay on hold', STRINGS['en']['detail.changedText'])
 

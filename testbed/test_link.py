@@ -10,7 +10,7 @@ from probe import verify_log
 
 
 class FramingTest(unittest.IsolatedAsyncioTestCase):
-    async def test_duplex_over_virtual_controllers(self):
+    def pair(self, mtu):
         from bumble.controller import Controller
         from bumble.device import Device
         from bumble.hci import Address
@@ -21,9 +21,43 @@ class FramingTest(unittest.IsolatedAsyncioTestCase):
             controller = Controller(str(index), link=air, public_address=address)
             return Link(Device.with_hci(str(index), address, controller, controller), mtu=mtu)
 
+        air = LocalLink()
+        return endpoint(1), endpoint(2)
+
+    async def test_caller_recovers_from_silence_and_allows_reverse_discovery(self):
+        from bumble.device import Peer
+
+        a, b = self.pair(517)
+        async with asyncio.timeout(10):
+            await asyncio.gather(a.device.power_on(), b.device.power_on())
+            try:
+                advertised = asyncio.Event()
+                advertise = b.advertise
+
+                async def start():
+                    await advertise()
+                    advertised.set()
+
+                with patch.object(b, 'advertise', start):
+                    async with asyncio.TaskGroup() as group:
+                        group.create_task(probe.silent(b))
+                        await advertised.wait()
+                        first = await a.device.connect(b.device.random_address)
+                        with self.assertRaises(TimeoutError):
+                            await asyncio.wait_for(Peer(first).discover_services(), .2)
+                        await first.disconnect()
+                discover = Peer.discover_services
+                with patch.object(Peer, 'discover_services', autospec=True, side_effect=discover) as reverse:
+                    await asyncio.gather(a.central(), probe.reverse(b))
+                    reverse.assert_awaited_once()
+                    self.assertIs(reverse.await_args.args[0].connection, b.connection)
+                await asyncio.gather(probe.exchange(a, 'peripheral'), probe.exchange(b, 'central'))
+            finally:
+                await asyncio.gather(a.device.power_off(), b.device.power_off())
+
+    async def test_duplex_over_virtual_controllers(self):
         for mtu, count in ((23, 54), (185, 6), (517, 2)):
-            air = LocalLink()
-            a, b = endpoint(1), endpoint(2)
+            a, b = self.pair(mtu)
             async with asyncio.timeout(10):
                 await asyncio.gather(a.device.power_on(), b.device.power_on())
                 try:
