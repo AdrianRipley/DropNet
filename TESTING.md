@@ -26,6 +26,18 @@ computer, packaging and virtual Bluetooth dependencies.
 | [Simulator](.github/workflows/python.yml) | `(cd simulator && python ../.github/ci/require-tests.py tests)`, then run the workflow's reference and campaign jobs. | Energy replay, local UDP and validation of 2,160 historical runs. Only simulator changes trigger the campaign automatically. |
 | [Candidates](.github/workflows/release.yml) | On a reviewed `v*` tag, extract the combined artifact and run `sha256sum --strict -c SHA256SUMS`. | Source, build record and unsigned packages. A checksum alone cannot authenticate them. |
 
+### Shorter runs
+
+A push does not repeat a workflow that has already passed in full on exactly the same files, as after a merge.
+Pushes to `work/**` open the Apple screens in English, in dark and with large text, without the other languages.
+Pull requests open them all. Before merging a branch by hand, run them all on it:
+
+```sh
+gh workflow run apple.yml --ref work/NAME
+```
+
+Without that run the main branch opens every language itself. Tags always run every check.
+
 ### Vectors and interoperability
 
 Install the computer dependencies first. The generator writes to a new directory.

@@ -21,7 +21,7 @@ jobs:
       narrow: true
       paths: >-
         android testbed node protocol .gitattributes .github/actions/android
-        .github/workflows/bluetooth.yml .github/workflows/changes.yml
+        .github/workflows/bluetooth.yml .github/workflows/changes.yml .github/ci/passed.py
         .github/ci/require-tests.py .github/ci/verify-wheels.py .github/ci/wheels.sha256
 
   relay:
