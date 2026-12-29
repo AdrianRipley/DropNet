@@ -28,11 +28,13 @@ To help without installing an app, [run a short offline check](CONTRIBUTING.md#s
 ## Why it exists
 
 DropNet aims to be a decentralised network of people who lend their devices to carry each other's messages.
-It rests on trust and mutual help. Its code is open to everyone.
+Nobody owns it and nobody stands above the others: it rests on trust and mutual help, and its code is open to
+everyone. Two ideas guide it:
 
-- **No central service.** Messages can move entirely offline. A file provider or network tunnel
-  can still use the Internet. Choose local storage to keep exports offline. When one device
-  goes quiet, others may still carry a copy.
+- **No centre to block.** Messages can move entirely without the Internet, and there is no central server,
+  company or provider in the middle that could be told to stop them. Copies wait on many devices: when one goes
+  quiet, others may still carry a copy. A cloud file provider or a network tunnel can still use the Internet:
+  choose local storage to keep exports offline.
 - **For when the Internet is off.** A storm or a disaster can break it, and somebody can switch it off on
   purpose. People still meet, and messages can move with them. This suits news that can wait, such as "we are
   all fine here", never a call for help.

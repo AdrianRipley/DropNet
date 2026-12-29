@@ -6,12 +6,13 @@ other's messages. This is a proposal, open to discussion: it says where we want 
 
 ## People are the network
 
-When two devices meet, they can carry other people's sealed messages without the keys
-to open them. Messages can move because people cross paths.
+When two devices meet, they pass on what the other lacks, including other people's sealed messages,
+without the keys to open them. Nobody has to go out of their way: messages move because people cross
+paths.
 
-More carriers helped in [a simulation](simulator/PARTICIPATION_STUDY.md).
-When one device goes quiet, others may still have a copy. More encounters
-can also spread unwanted traffic.
+The more people carry, the more messages can arrive, and the sooner. When one device goes quiet,
+others may still have a copy. So far only [a simulation](simulator/PARTICIPATION_STUDY.md) says so:
+real phones in real streets have yet to confirm it. More encounters can also spread unwanted traffic.
 
 ## No owners, no bosses
 
@@ -22,19 +23,21 @@ The idea has two roots. One is the trackers people hang on their keys, which str
 to find just by passing by. The other is anarchism, the idea of a society of equals that cooperates
 without hierarchies. You do not need to share that view to take part.
 
-Taking part is a choice. The apps wait for that choice before starting discovery
-or advertising. Starting a carrier explicitly also counts. People should decide
-how much space, traffic and battery they give. They choose their contacts, and
-communities their rules.
+Taking part is always a choice. The apps wait for that choice before starting discovery or
+advertising. Starting a carrier explicitly also counts. Whoever lends a device should also decide how
+much space, traffic and battery it gives. People choose their contacts, and communities their rules.
 
 The project itself is not there yet: one person still looks after the code. We want to share that
 work, as the [governance proposal](GOVERNANCE.md) says.
 
 ## No centre to block
 
-Talking to each other should not need anyone's permission. A message can travel
-without Internet access or a central register of who may write. People who choose a
-cloud file provider or use a tunnel may still send copies over the Internet.
+Talking to each other should not need anyone's permission. DropNet messages can travel without the
+Internet, so controlling the Internet is not enough to control them. There is no central server,
+company or provider in the middle that could be told to stop them, and no central register of who may
+write. This is how we want to make censorship harder.
+
+People who choose a cloud file provider or use a tunnel may still send copies over the Internet.
 
 ## For when the Internet is off
 
