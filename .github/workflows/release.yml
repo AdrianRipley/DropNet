@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Gather unsigned candidates
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+# Keep all downloads in this run. No cross-run tokens or release credentials.
+jobs:
+  android:
+    uses: ./.github/workflows/android-candidate.yml
+
+  apple:
+    uses: ./.github/workflows/apple.yml
+
+  programs:
+    uses: ./.github/workflows/programs.yml
+
+  node:
+    uses: ./.github/workflows/node.yml
+
+  gather:
+    needs: [android, apple, programs, node]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: '{unsigned-android-*,dropnet-apple-unsigned-*,dropnet-carrier,dropnet-linux-*,dropnet-windows-*}'
+          path: ${{ runner.temp }}/built
+      - name: Verify the inputs, archive the tagged tree and checksum the bundle
+        run: bash .github/ci/gather.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-candidates-${{ github.sha }}
+          path: ${{ runner.temp }}/candidates/
+          retention-days: 14
+          if-no-files-found: error

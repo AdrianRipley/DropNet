@@ -37,7 +37,6 @@ dependencies on first use. Start at the repository root on Linux without signing
 
 ```sh
 sha256sum --check .github/actions/android/wrapper.sha256
-cp .github/actions/android/verification-metadata.xml android/gradle/
 cd android
 sh gradlew --dependency-verification=strict :core:test :app:testDebugUnitTest :app:lintDebug \
   :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease

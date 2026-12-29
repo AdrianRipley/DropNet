@@ -49,6 +49,17 @@ new=$(code "$trial/update.apk")
 [[ "$old" == 4 && "$new" -gt "$old" ]]
 echo "Update preflight passed for codes $old to $new and the disposable certificate."
 
+# Only the hosted emulator needs a copy. Send the two APKs, never the temporary key.
+if [[ -n ${1:-} ]]; then
+    bash ../.github/ci/smoke/build.sh "$trial/runner"
+    mkdir -p "$1"
+    "$tools/apksigner" sign --ks "$DROPNET_KEYSTORE" --ks-key-alias "$DROPNET_KEY_ALIAS" \
+        --ks-pass env:DROPNET_STORE_PASSWORD --key-pass env:DROPNET_KEY_PASSWORD \
+        --out "$1/runner.apk" "$trial/runner/smoke-unsigned.apk"
+    "$tools/apksigner" verify "$1/runner.apk"
+    cp "$trial/update.apk" "$1/release.apk"
+fi
+
 # Reject a repository path at configuration time, before any file is opened for signing.
 if DROPNET_KEYSTORE="$PWD/app/build.gradle.kts" build --dry-run > "$trial/rejected" 2>&1; then
     echo "Unexpected acceptance of a repository signing path" >&2

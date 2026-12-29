@@ -4,22 +4,32 @@ name: Node for computers and nodes together
 on:
   push:
     branches: [main, 'work/**']
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
+  workflow_call: # release.yml builds v* tags once, in the same run as the other candidates.
 
 permissions:
   contents: read
 
 # A newer push replaces the run of an older one, except on main.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: node-${{ github.ref }}
   cancel-in-progress: ${{ github.ref_name != 'main' }}
 
 env:
   BROWSER: 'true'
 
 jobs:
+  shared:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 .github/ci/check-shared.py
+      - run: python3 .github/ci/test-release.py
+
   inputs:
     uses: ./.github/workflows/changes.yml
     with:
