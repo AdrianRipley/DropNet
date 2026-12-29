@@ -9,6 +9,7 @@
 #include <zephyr/random/random.h>
 #include <zephyr/storage/flash_map.h>
 #include "internal.h"
+#include "radio.h"
 
 BUILD_ASSERT(DN_FLASH == FIXED_PARTITION_SIZE(carrier_partition));
 BUILD_ASSERT(CONFIG_FLASH_LOAD_SIZE > 0 && CONFIG_FLASH_LOAD_OFFSET + CONFIG_FLASH_LOAD_SIZE
@@ -85,10 +86,14 @@ struct event {
 static struct event incoming;
 K_MSGQ_DEFINE(events,sizeof(struct event),8,4);
 static atomic_t overflow, down, found;
+static struct calls recent;
+static struct k_spinlock calls_lock;
 
 static bool post(struct event *e)
 {
     if (!k_msgq_put(&events,e,K_NO_WAIT)) return true;
+    // Drop this event without blocking. The main thread closes the link
+    // and discards queued events. Already committed copies stay in flash.
     atomic_set(&overflow,1);
     return false;
 }
@@ -157,8 +162,8 @@ static void disconnected(struct bt_conn *conn, uint8_t reason)
 {
     ARG_UNUSED(conn);
     ARG_UNUSED(reason);
-    atomic_set(&down,1);
     signal_event(STOP);
+    atomic_set(&down,1);
 }
 
 BT_CONN_CB_DEFINE(callbacks)={.connected=connected,.disconnected=disconnected};
@@ -184,13 +189,38 @@ static bool match(struct bt_data *field, void *arg)
     return true;
 }
 
+static uint32_t label(const bt_addr_le_t *addr)
+{
+    byte id[4];
+    sha h;
+    begin(&h,"");
+    feed(&h,boot_salt,sizeof boot_salt);
+    feed(&h,addr,sizeof *addr);
+    finish(&h,id,sizeof id);
+    return get32(id);
+}
+
+static void postpone(uint32_t peer)
+{
+    int64_t now=k_uptime_get();
+    k_spinlock_key_t key=k_spin_lock(&calls_lock);
+    pause_call(&recent,peer,now);
+    k_spin_unlock(&calls_lock,key);
+}
+
 static void scan(const bt_addr_le_t *addr, int8_t rssi, uint8_t type, struct net_buf_simple *buf)
 {
     ARG_UNUSED(rssi);
     if (type!=BT_GAP_ADV_TYPE_ADV_IND && type!=BT_GAP_ADV_TYPE_SCAN_RSP) return;
     bool ok=false;
     bt_data_parse(buf,match,&ok);
-    if (ok && atomic_cas(&found,0,1)) {
+    if (!ok || atomic_get(&found)) return;
+    uint32_t peer=label(addr);
+    int64_t now=k_uptime_get();
+    k_spinlock_key_t key=k_spin_lock(&calls_lock);
+    bool allowed=can_call(&recent,peer,now);
+    k_spin_unlock(&calls_lock,key);
+    if (allowed && atomic_cas(&found,0,1)) {
         struct event e={.type=FOUND,.addr=*addr};
         post(&e);
     }
@@ -289,31 +319,21 @@ static int send_value(struct bt_conn *c, bool caller, byte *data, uint16_t n)
     return bt_gatt_notify_cb(c,&note);
 }
 
-static uint32_t label(struct bt_conn *c)
-{
-    byte id[4];
-    sha h;
-    begin(&h,"");
-    feed(&h,boot_salt,sizeof boot_salt);
-    feed(&h,bt_conn_get_dst(c),sizeof(bt_addr_le_t));
-    finish(&h,id,sizeof id);
-    return get32(id);
-}
-
-static void run_link(struct bt_conn *c, bool caller, struct event *e)
+static bool run_link(struct bt_conn *c, bool caller, struct event *e)
 {
     static struct bt_gatt_exchange_params mtu={.func=mtu_ready};
     static byte frame[DN_FRAME], v[DN_VALUE];
     bool started=false, busy=false;
+    uint32_t peer=label(bt_conn_get_dst(c));
     byte seq=0;
     size_t n=0, at=0;
     int64_t deadline=k_uptime_get()+15000;
     if (caller && bt_gatt_exchange_mtu(c,&mtu)) mtu_ready(c,0,&mtu);
     while (!atomic_get(&down) && !atomic_get(&overflow)) {
-        if (!k_msgq_get(&events,e,K_MSEC(100))) {
+        if (!k_msgq_get(&events,e,K_MSEC(POLL_MS))) {
             if (e->type==STOP) break;
             if (e->type==(caller ? READY : SUBSCRIBED)) {
-                if (started || !dn_start(&session,&store,caller,false,label(c))) break;
+                if (started || !dn_start(&session,&store,caller,false,peer)) break;
                 started=true;
             } else if (e->type==(caller ? TX : RX)) {
                 if (!started) break;
@@ -340,19 +360,22 @@ static void run_link(struct bt_conn *c, bool caller, struct event *e)
     if (!caller && !atomic_get(&down)) {
         const byte close=0x80;
         bt_gatt_notify(c,&local.attrs[4],&close,1);
-        for (unsigned i=0; i<50 && !atomic_get(&down); i++) k_sleep(K_MSEC(100));
+        for (unsigned i=0; i<CLOSE_GRACE_MS && !atomic_get(&down); i+=POLL_MS)
+            k_sleep(K_MSEC(POLL_MS));
     }
-    while (!atomic_get(&down) && bt_conn_disconnect(c,BT_HCI_ERR_REMOTE_USER_TERM_CONN))
-        k_sleep(K_MSEC(100));
-    while (!atomic_get(&down)) k_sleep(K_MSEC(100));
+    bool closed=wait_down(c,&down);
     k_msgq_purge(&events);
     atomic_clear(&overflow);
     bt_conn_unref(c);
+    if (caller) postpone(peer);
+    return closed;
 }
 
-static void accept_event(struct event *e)
+static bool accept_event(struct event *e)
 {
-    if (e->type==CONNECTED) run_link(e->conn,incoming.type==TX,e);
+    // Without a confirmed disconnect the old callbacks may still run.
+    // Stop the carrier rather than reusing the single slot and its buffers.
+    return e->type!=CONNECTED || run_link(e->conn,incoming.type==TX,e);
 }
 
 int main(void)
@@ -372,7 +395,7 @@ int main(void)
         if (!dn_prepare(&store)) return 1;
         // A connection can win the race with stopping the advertiser.
         if (!k_msgq_get(&events,&e,K_MSEC(1000+sys_rand32_get()%2001))) {
-            accept_event(&e);
+            if (!accept_event(&e)) return 1;
             continue;
         }
         caller=!caller;
@@ -382,7 +405,11 @@ int main(void)
             int err=k_msgq_get(&events,&e,K_SECONDS(2));
             bt_le_scan_stop();
             if (err) continue;
-            if (e.type!=FOUND) { accept_event(&e); continue; }
+            if (e.type!=FOUND) {
+                if (!accept_event(&e)) return 1;
+                continue;
+            }
+            postpone(label(&e.addr)); // Include failed attempts. Inbound links stay open to all.
             struct bt_conn *pending;
             struct bt_conn_le_create_param create=*BT_CONN_LE_CREATE_CONN;
             create.timeout=800;
@@ -396,6 +423,6 @@ int main(void)
             bt_le_adv_stop();
             if (err) continue;
         }
-        accept_event(&e);
+        if (!accept_event(&e)) return 1;
     }
 }
