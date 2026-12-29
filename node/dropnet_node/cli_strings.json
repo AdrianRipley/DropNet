@@ -131,7 +131,13 @@
   "help.arguments": "argomenti",
   "bundle.licenses": "mostra le licenze incluse",
   "bundle.service": "To install DropNet as a service, install it with pipx. / Per installare DropNet come servizio, installalo con pipx.",
-  "bundle.close": "Press Enter to close / Premi Invio per chiudere."
+  "bundle.close": "Press Enter to close / Premi Invio per chiudere.",
+  "help.cancel-pending": "annulla gli invii in corso a un contatto il cui codice è cambiato",
+  "help.also": "aggiungi un contatto verificato, fino a 10 in tutto, un messaggio separato per ciascuno",
+  "cancel.changed": "Nessun cambio di codice in sospeso. Ricontrolla il contatto.",
+  "cancel.how": "Per annullare gli invii in corso usa dropnet cancel-pending NOME. Le copie precedenti possono ancora arrivare al vecchio telefono.",
+  "help.scan_every_4s": "solo per portatori alimentati, cerca vicini Bluetooth ogni 4 secondi",
+  "bad.scan": "Usa --scan-every-4s solo con un portatore."
  },
  "en": {
   "about": "DropNet carries encrypted messages from device to device when they meet, without Internet. It is a test version: it does not guarantee delivery and is not suitable for emergencies.",
@@ -265,7 +271,13 @@
   "help.arguments": "arguments",
   "bundle.licenses": "show the bundled licence texts",
   "bundle.service": "To install DropNet as a service, install it with pipx. / Per installare DropNet come servizio, installalo con pipx.",
-  "bundle.close": "Press Enter to close / Premi Invio per chiudere."
+  "bundle.close": "Press Enter to close / Premi Invio per chiudere.",
+  "help.cancel-pending": "cancel all pending sends to a contact whose code changed",
+  "help.also": "add a verified contact, up to 10 in all, one separate message each",
+  "cancel.changed": "No pending code change. Check the contact again.",
+  "cancel.how": "To cancel outstanding sends, use dropnet cancel-pending NAME. Earlier copies may still reach the old phone.",
+  "help.scan_every_4s": "powered carrier only, scan for Bluetooth neighbours every 4 seconds",
+  "bad.scan": "Use --scan-every-4s only with a carrier."
  },
  "fr": {
   "about": "DropNet transporte des messages chiffrés entre appareils qui se rencontrent, sans Internet. Cette version de test ne garantit pas la remise et ne convient pas aux urgences.",
@@ -399,7 +411,13 @@
   "help.arguments": "arguments",
   "bundle.licenses": "affiche les licences incluses",
   "bundle.service": "Pour utiliser DropNet comme service, installe-le avec pipx.",
-  "bundle.close": "Appuie sur Entrée pour fermer."
+  "bundle.close": "Appuie sur Entrée pour fermer.",
+  "help.cancel-pending": "annule les envois en cours pour un contact dont le code a changé",
+  "help.also": "ajoute un contact vérifié, 10 au total au maximum, un message distinct pour chacun",
+  "cancel.changed": "Aucun changement de code en attente. Revérifie le contact.",
+  "cancel.how": "Pour annuler les envois en cours, utilise dropnet cancel-pending NOM. Les copies précédentes peuvent encore arriver sur l’ancien téléphone.",
+  "help.scan_every_4s": "pour un relais alimenté, cherche des voisins Bluetooth toutes les 4 secondes",
+  "bad.scan": "Utilise --scan-every-4s uniquement avec un relais."
  },
  "es": {
   "about": "DropNet transporta mensajes cifrados entre dispositivos cuando se encuentran, sin Internet. Esta versión de prueba no garantiza la entrega ni sirve para emergencias.",
@@ -533,7 +551,13 @@
   "help.arguments": "argumentos",
   "bundle.licenses": "muestra las licencias incluidas",
   "bundle.service": "Para usar DropNet como servicio, instálalo con pipx.",
-  "bundle.close": "Pulsa Intro para cerrar."
+  "bundle.close": "Pulsa Intro para cerrar.",
+  "help.cancel-pending": "cancela los envíos en curso para un contacto cuyo código ha cambiado",
+  "help.also": "añade un contacto verificado, hasta 10 en total, un mensaje aparte para cada uno",
+  "cancel.changed": "No hay cambio de código pendiente. Revisa el contacto.",
+  "cancel.how": "Para cancelar los envíos en curso usa dropnet cancel-pending NOMBRE. Las copias anteriores aún pueden llegar al teléfono antiguo.",
+  "help.scan_every_4s": "solo para portadores con alimentación, busca vecinos Bluetooth cada 4 segundos",
+  "bad.scan": "Usa --scan-every-4s solo con un portador."
  },
  "de": {
   "about": "DropNet überträgt verschlüsselte Nachrichten, wenn Geräte sich begegnen, ganz ohne Internet. Diese Testversion garantiert keine Zustellung und ist für Notfälle ungeeignet.",
@@ -667,7 +691,13 @@
   "help.arguments": "Argumente",
   "bundle.licenses": "zeigt die mitgelieferten Lizenztexte",
   "bundle.service": "Um DropNet als Dienst zu verwenden, installiere es mit pipx.",
-  "bundle.close": "Drücke die Eingabetaste zum Schließen."
+  "bundle.close": "Drücke die Eingabetaste zum Schließen.",
+  "help.cancel-pending": "alle laufenden Sendungen an einen Kontakt mit geändertem Code abbrechen",
+  "help.also": "geprüften Kontakt hinzufügen, insgesamt bis zu 10, jeweils eine eigene Nachricht",
+  "cancel.changed": "Keine Codeänderung ausstehend. Prüfe den Kontakt erneut.",
+  "cancel.how": "Mit dropnet cancel-pending NAME brichst du laufende Sendungen ab. Frühere Kopien können das alte Telefon noch erreichen.",
+  "help.scan_every_4s": "nur für Träger mit Stromversorgung, alle 4 Sekunden nach Bluetooth-Geräten suchen",
+  "bad.scan": "Verwende --scan-every-4s nur für einen Träger."
  },
  "pt": {
   "about": "O DropNet transporta mensagens cifradas entre dispositivos quando se encontram, sem internet. Esta versão de teste não garante a entrega nem serve para emergências.",
@@ -801,6 +831,12 @@
   "help.arguments": "argumentos",
   "bundle.licenses": "mostra as licenças incluídas",
   "bundle.service": "Para usares o DropNet como serviço, instala-o com pipx.",
-  "bundle.close": "Prime Enter para fechar."
+  "bundle.close": "Prime Enter para fechar.",
+  "help.cancel-pending": "cancela os envios em curso para um contacto cujo código mudou",
+  "help.also": "adiciona um contacto verificado, até 10 no total, uma mensagem separada para cada um",
+  "cancel.changed": "Não há alteração de código pendente. Verifica o contacto de novo.",
+  "cancel.how": "Para cancelares os envios em curso usa dropnet cancel-pending NOME. As cópias anteriores ainda podem chegar ao telefone antigo.",
+  "help.scan_every_4s": "apenas para transportadores com alimentação, procura vizinhos Bluetooth a cada 4 segundos",
+  "bad.scan": "Usa --scan-every-4s apenas com um transportador."
  }
 }

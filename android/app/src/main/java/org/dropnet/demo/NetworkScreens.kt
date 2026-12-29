@@ -29,6 +29,7 @@ class NetworkTab(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
     private lateinit var receipts: Switch
     private lateinit var met: TextView
     private lateinit var carried: TextView
+    private lateinit var waiting: TextView
     private lateinit var travelling: TextView
     private lateinit var space: TextView
     private lateinit var held: TextView
@@ -42,12 +43,12 @@ class NetworkTab(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
             put(clock, 8).visibility = View.GONE
             taking = switch(R.string.take_part, R.string.take_part_detail) { on ->
                 ui.host.participate(on, ui.host.background)
-                if (on) askForWhatIsMissing()
+                if (on) ui.askForParticipation()
                 refresh()
             }
             this@NetworkTab.background = switch(R.string.background, R.string.background_detail) { on ->
                 ui.host.participate(ui.host.participating, on)
-                if (on) askForWhatIsMissing()
+                if (on) ui.askForParticipation()
                 refresh()
             }
             restart = switch(R.string.autostart, R.string.autostart_detail) { on -> ui.host.autostart = on; refresh() }
@@ -55,6 +56,7 @@ class NetworkTab(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
             section(R.string.now_title)
             met = point(R.drawable.ic_network, "")
             carried = point(R.drawable.ic_envelope, "")
+            waiting = point(R.drawable.ic_clock, "")
             travelling = point(R.drawable.ic_send, "")
             space = point(R.drawable.ic_phone, "")
             held = point(R.drawable.ic_lock, "")
@@ -74,8 +76,6 @@ class NetworkTab(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         }
         return stacked(Bar(ui, ui.getText(R.string.tab_network), false), page)
     }
-
-    private fun askForWhatIsMissing() = ui.askPermissions(ui.host.missingPermissions() + ui.missingNotifications())
 
     override fun refresh() {
         val host = ui.host
@@ -101,6 +101,7 @@ class NetworkTab(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
             listOfNotNull(last?.let { text(R.string.met_last, DateUtils.getRelativeTimeSpanString(it, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)) },
                 if (check) text(R.string.met_none_check) else null).joinToString("\n").ifEmpty { null })
         carried.text = numbers.getQuantityString(R.plurals.carried, overview.carried, overview.carried)
+        waiting.text = numbers.getQuantityString(R.plurals.waiting_count, overview.waiting, overview.waiting)
         travelling.text = numbers.getQuantityString(R.plurals.travelling, overview.travelling, overview.travelling)
         space.text = text(R.string.space_used, Formatter.formatShortFileSize(ui, overview.bytes))
         held.visibility = if (overview.heldBack == 0) View.GONE else View.VISIBLE
@@ -115,95 +116,51 @@ class NetworkTab(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
     private companion object { const val IMPORT = 20; const val EXPORT = 21 }
 }
 
-/** The notification of the app is useful, but the radio works without it: a refusal needs no further words. */
-fun ScreenActivity.missingNotifications(): List<String> =
-    if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
-        listOf(Manifest.permission.POST_NOTIFICATIONS) else emptyList()
+/** The optional notice is useful in background mode, once the radio can run. */
+internal fun participationPermissions(on: Boolean, background: Boolean, radio: List<String>, notice: String?) = when {
+    !on -> emptyList()
+    radio.isNotEmpty() -> radio
+    background && notice != null -> listOf(notice)
+    else -> emptyList()
+}
 
-/** Three short pages at the first start. */
+internal fun ScreenActivity.askForParticipation() {
+    val notice = if (Build.VERSION.SDK_INT >= 33 && !Choices.askedNotifications(this) &&
+        checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+        Manifest.permission.POST_NOTIFICATIONS else null
+    val names = participationPermissions(host.participating, host.background, host.missingPermissions(), notice)
+    if (notice != null && notice in names) Choices.setAskedNotifications(this)
+    askPermissions(names)
+}
+
+/** No permission prompt or participation until the person chooses a mode. */
 class WelcomeScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
-    private var step: Int
-        get() = args.getInt("step")
-        set(value) = args.putInt("step", value)
     private lateinit var page: WideScroll
-    private lateinit var steps: List<Column>
-    private lateinit var counter: TextView
-    private lateinit var next: Button
-    private lateinit var later: Button
-    private lateinit var background: Switch
-    private lateinit var footer: WideFrame
-    private lateinit var bar: Bar
-    override val lowerEdge: View get() = footer
+    override val lowerEdge: View get() = page
 
     override fun create(): View {
         page = ui.page {
-            steps = listOf(put(Column(ui)), put(Column(ui)), put(Column(ui)))
-        }
-        steps[0].apply {
             if (ui.resources.configuration.screenHeightDp > 480) put(ImageView(ui).apply { setImageResource(R.drawable.journey) }, 8)
-            points(R.string.welcome_title, listOf(R.drawable.ic_lock to R.string.welcome_1, R.drawable.ic_clock to R.string.welcome_2, R.drawable.ic_envelope to R.string.welcome_3))
-        }
-        steps[1].points(R.string.limits_title, listOf(R.drawable.ic_info to R.string.limits_1, R.drawable.ic_emergency to R.string.limits_2,
-            R.drawable.ic_clock to R.string.limits_3, R.drawable.ic_phone to R.string.limits_4))
-        steps[2].apply {
-            points(R.string.permissions_title, listOfNotNull(
-                R.drawable.ic_bluetooth to R.string.permission_bluetooth,
-                if (Build.VERSION.SDK_INT < 31) R.drawable.ic_place to R.string.permission_location else null,
-                if (Build.VERSION.SDK_INT >= 33) R.drawable.ic_bell to R.string.permission_notifications else null))
-            space(12)
-            this@WelcomeScreen.background = switch(R.string.background, R.string.background_detail) { args.putBoolean("background", it) }
+            point(R.drawable.ic_lock, ui.getText(R.string.welcome_1))
+            point(R.drawable.ic_emergency, ui.getText(R.string.welcome_2))
+            point(R.drawable.ic_bluetooth, ui.getText(R.string.permission_bluetooth))
+            if (Build.VERSION.SDK_INT < 31) point(R.drawable.ic_place, ui.getText(R.string.permission_location))
+            point(R.drawable.ic_bell, ui.getText(R.string.welcome_3))
             words(R.string.permissions_later, R.style.Words_Soft, 12)
+            button(R.string.only_open, above = 16) { choose(true, false) }
+            button(R.string.also_background, R.style.Action_Quiet) { choose(true, true) }
+            button(R.string.not_now, R.style.Action_Quiet) { choose(false, false) }
         }
-        val buttons = Column(ui).apply {
-            setPadding(ui.dp(20), ui.dp(4), ui.dp(20), ui.dp(16))
-            next = button(R.string.next, above = 4) { if (step < 2) go(step + 1) else begin() }
-            later = button(R.string.not_now, R.style.Action_Quiet, above = 8) { finished() }
-        }
-        footer = WideFrame(ui).apply { addView(buttons) }
-        bar = Bar(ui, "", false)
-        counter = bar.title
-        counter.setTextAppearance(R.style.Words_Soft)
-        return stacked(bar, page, footer)
+        return stacked(Bar(ui, ui.getText(R.string.welcome_title), false), page)
     }
 
-    private fun Column.points(title: Int, points: List<Pair<Int, Int>>) {
-        words(title, R.style.Words_Large, 16).also(::heading)
-        space(8)
-        for ((icon, text) in points) point(icon, ui.getText(text), above = 14)
-    }
+    override fun refresh() = shown()
 
-    private fun go(to: Int) {
-        step = to
-        page.scrollTo(0, 0)
-        refresh()
-        ui.backChanged()
-    }
-
-    override fun refresh() {
-        steps.forEachIndexed { i, column -> column.visibility = if (i == step) View.VISIBLE else View.GONE }
-        counter.text = text(R.string.welcome_step, step + 1, steps.size)
-        if (Build.VERSION.SDK_INT >= 28) view?.accessibilityPaneTitle = counter.text
-        next.setText(if (step < 2) R.string.next else R.string.allow_and_start)
-        later.visibility = if (step < 2) View.GONE else View.VISIBLE
-        background.show(args.getBoolean("background", true))
-        shown()
-    }
-
-    override val handlesBack: Boolean get() = step > 0
-    override fun back() = go(step - 1)
-
-    private fun begin() {
-        ui.host.participate(true, args.getBoolean("background", true))
-        val missing = ui.host.missingPermissions() + ui.missingNotifications()
-        if (missing.isEmpty()) finished() else ui.askPermissions(missing)
-    }
-
-    /** Whatever the answer was: the chats say in one line what is still missing. */
-    override fun permissionsAnswered(denied: List<String>) = finished()
-
-    private fun finished() {
+    private fun choose(on: Boolean, background: Boolean) {
+        ui.host.participate(on, background)
         Choices.setWelcomed(ui)
         ui.close(this)
+        if (on) ui.askForParticipation()
     }
 }
 
@@ -241,8 +198,6 @@ class ReportScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
     override fun create(): View {
         page = ui.page {
             words(R.string.report_text)
-            share = button(R.string.report_share, icon = R.drawable.ic_share, above = 16) { ui.shareText(report.text.toString()) }
-            copy = button(R.string.copy, R.style.Action_Quiet, R.drawable.ic_copy) { ui.copy(report.text.toString()) }
             report = words(R.string.report_loading, R.style.Words_Soft, 20).apply {
                 typeface = resources.getFont(R.font.figures)
                 setTextIsSelectable(true)
@@ -250,6 +205,8 @@ class ReportScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
                 highlightColor = ui.getColor(R.color.rain_canvas)
                 setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12))
             }
+            share = button(R.string.report_share, icon = R.drawable.ic_share, above = 16) { ui.shareText(report.text.toString()) }
+            copy = button(R.string.copy, R.style.Action_Quiet, R.drawable.ic_copy) { ui.copy(report.text.toString()) }
         }
         return stacked(Bar(ui, ui.getText(R.string.report_title), true), page)
     }
@@ -262,8 +219,7 @@ class ReportScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         copy.isEnabled = false
         ui.host.report { text ->
             if (!ui.has(this)) return@report
-            // Model and versions are in the report; only the person knows the rest.
-            report.text = listOf(text(R.string.report_fill), text).joinToString("\n\n")
+            report.text = text
             share.isEnabled = true
             copy.isEnabled = true
             shown()

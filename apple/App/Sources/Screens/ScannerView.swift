@@ -74,6 +74,12 @@ private final class Camera: NSObject, ObservableObject {
     private nonisolated let queue = DispatchQueue(label: "org.dropnet.camera")
 
     func start() async {
+        #if DEBUG
+        if Participation.isInvented, ProcessInfo.processInfo.arguments.contains("-camera-denied") {
+            state = .denied
+            return
+        }
+        #endif
         let allowed = await AVCaptureDevice.requestAccess(for: .video)
         // The view can be gone while the system asks.
         guard !Task.isCancelled else { return }

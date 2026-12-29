@@ -764,6 +764,24 @@ class Commands(Case):
         body['key'] = person.key.code()
         self.assertEqual('saved', (await self.post('send', body)).json()['result'])
 
+    async def test_separate_messages_check_every_code_and_stop_checks_the_change(self):
+        first, second = self.node.contacts()[:2]
+        contacts = [{'contact': c.id, 'key': c.key.code()} for c in (first, second)]
+        body = {'contacts': contacts, 'text': 'separate', 'days': 3}
+        for invalid in [[], contacts * 6, [1], [{}]]:
+            self.assertEqual(400, (await self.post('sendmany', dict(body, contacts=invalid))).status)
+        contacts[1]['key'] = first.key.code()
+        self.assertEqual('not_verified', (await self.post('sendmany', body)).json()['result'])
+        self.untouched()
+        contacts[1]['key'] = second.key.code()
+        self.assertEqual('saved', (await self.post('sendmany', body)).json()['result'])
+        self.assertEqual([(c.id, 'separate', 3) for c in (first, second)], self.node.sent)
+        changed = sample_identity(20).code()
+        self.node.add_contact(second.name, changed, False)
+        self.assertFalse((await self.post('cancelall', contacts[1])).json()['ok'])
+        self.assertEqual({'ok': True, 'n': 1},
+                         (await self.post('cancelall', dict(contacts[1], key=changed))).json())
+
     async def test_read_respects_the_server_cap(self):
         person = self.node.contacts()[0]
         for _ in range(3):

@@ -13,6 +13,8 @@ import android.graphics.SurfaceTexture
 import android.hardware.camera2.*
 import android.media.Image
 import android.media.ImageReader
+import android.net.Uri
+import android.provider.Settings
 import android.os.*
 import android.util.Size
 import android.view.*
@@ -85,8 +87,12 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
         close()
         if (failed || isFinishing || isDestroyed) return
         failed = true
-        AlertDialog.Builder(this).setMessage(message).setPositiveButton(android.R.string.ok, null)
-            .setOnDismissListener { finish() }.show()
+        val dialog = AlertDialog.Builder(this).setMessage(message).setPositiveButton(android.R.string.ok, null)
+        if (message == R.string.scan_denied) dialog.setNeutralButton(R.string.open_settings) { _, _ ->
+            val settings = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+            try { startActivity(settings) } catch (_: android.content.ActivityNotFoundException) { }
+        }
+        dialog.setOnDismissListener { finish() }.show()
     }
 
     private fun close() {

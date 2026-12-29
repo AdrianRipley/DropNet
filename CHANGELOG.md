@@ -5,8 +5,8 @@ All releases are experimental pre-releases for synthetic messages only.
 
 ## Unreleased (0.7.0-dev)
 
-Includes the work of 0.6.0-dev, which was never released. Nothing here has been tried on real devices:
-it has been checked on a computer, on emulators and, for Android and the computer program, over a virtual radio. The cryptography has had
+Includes the work of 0.6.0-dev, which was never released. Existing checks use
+computers, emulators and a virtual radio. The cryptography has had
 **no external review**. This version cannot talk to v0.5.0-demo or earlier.
 
 ### Added
@@ -17,7 +17,13 @@ it has been checked on a computer, on emulators and, for Android and the compute
   without identity and only carry messages of others.
 - **Programs that include Python** for Windows and Linux, and a carrier in one file for Linux computers that have it.
 - **Local network** link next to Bluetooth, on Apple devices and computers.
-- Delivery receipts that reach the sender, message states, lifetimes of 1, 3 or 7 days.
+- Storage reports, matching receipts when they return and lifetimes of 1, 3 or 7 days.
+- One text to up to ten verified contacts as separate messages in separate chats.
+- [Android release procedure](docs/ANDROID_RELEASE.md), optional external signing and
+  a manual workflow for unsigned candidates. Application ID unchanged, version code 5.
+- A Linux carrier waits when its clock is clearly wrong. Optional Bluetooth searches every
+  4 seconds for a powered carrier that moves.
+- Optional opening at login on Mac, off at first.
 - Identities and verified contacts, contact codes scanned with the camera or pasted, safety numbers.
 - Texts in English, Italian, French, Spanish, German and European Portuguese (machine-written translations,
   not yet checked by native speakers); a test report that the user shares by choice.
@@ -32,6 +38,12 @@ it has been checked on a computer, on emulators and, for Android and the compute
   fewer people carry for others and when many phones go silent.
 
 ### Changed
+- The apps and the computer program wait for a participation choice. The computer program
+  asks once after updating, because earlier builds saved "on" without asking. Reports for sharing use major OS versions
+  and elapsed times and omit device model and maker.
+- A changed contact code needs confirmation even to keep the previous one.
+  Outstanding sends to the earlier code can be stopped together. Copies already
+  handed over may still arrive there.
 - New screens: conversations, contacts and network; messages with their state and a way to cancel.
 - **Running by itself:** optional start after a restart of an Android phone, resuming when Bluetooth
   returns, notification of a new message without its text or sender.
@@ -62,16 +74,15 @@ it has been checked on a computer, on emulators and, for Android and the compute
 - The computer program needs much less memory when several meetings run together.
 - Interoperability runs fail on invalid selections and on nodes that do not stop properly.
 - Simulator: corrected timing, receipts and quotas, and a new [energy trial](simulator/ENERGY_TRIAL.md).
-- Android stores its data in a newer private format (schema 3), upgraded once at the first start: an older
-  build cannot open it afterwards.
+- Android and Apple apps upgrade their private database at first start. An older build may no
+  longer open it afterwards.
 
 ### Removed
 - Plaintext messages, including carrying those of older versions, and wire formats 1, 2 and 3.
-  Messages of the released demo are not carried over.
+  Demo messages are skipped. An in-place update can [leave the old plaintext on disk](docs/ANDROID_RELEASE.md#the-plaintext-demo).
 
 ### Still missing
-- Any test on real devices: radio, range, battery, background operation, manufacturer battery savers.
-- The Apple app in somebody's hands: GitHub's Macs build it, nobody has used it yet.
+- Evidence on radio range, battery use, background operation and power restrictions.
 - External review of the design and the code.
 
 ## v0.5.0-demo

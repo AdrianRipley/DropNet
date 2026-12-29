@@ -13,6 +13,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.system.Os
+import org.dropnet.core.ChatMessage
 import org.dropnet.core.ContactState
 import org.dropnet.core.Imported
 import org.dropnet.core.LocalIdentity
@@ -34,7 +35,8 @@ object ScreenCheck {
         try {
             for ((name, part) in listOf(
                 "first start" to ::firstStart, "my code" to ::myCode, "scanned in person" to ::scanned, "links" to ::links, "pasted" to ::pasted,
-                "every outcome of adding" to ::outcomes, "similar names" to ::similarNames, "verification" to ::verification, "chats" to ::chats, "writing" to ::writing, "first message" to ::firstMessage, "notification" to ::notification, "back" to ::back,
+                "every outcome of adding" to ::outcomes, "similar names" to ::similarNames, "verification" to ::verification, "chats" to ::chats,
+                "writing" to ::writing, "separate messages" to ::separateMessages, "earlier codes" to ::earlierCodes, "first message" to ::firstMessage, "notification" to ::notification, "back" to ::back,
                 "long conversation" to ::longConversation, "not verified" to ::notVerified, "status" to ::status, "network" to ::network,
                 "files" to ::files, "slow files" to ::slowFiles, "identity" to ::identity, "shared text" to ::sharedText, "shared file" to ::sharedFile, "erase" to ::erase, "kept state" to ::keptState,
             ).filter { test.part == null || test.part == it.first }.also { check(it.isNotEmpty()) { "no part ${test.part}" } }) try { fresh(); part() } catch (failure: Throwable) {
@@ -84,20 +86,20 @@ object ScreenCheck {
     // First start
 
     private fun firstStart() {
-        on.test.runOnMainSync { Choices.clear(on.context); host.participating = false }
+        on.test.runOnMainSync {
+            Choices.clear(on.context)
+            host.participating = false
+            on.context.getSharedPreferences("screens", 0).edit().putString("welcomed", "invalid").apply()
+        }
         on.open()
         on.see(R.string.welcome_title)
+        on.reach(on.words(R.string.welcome_2))
         on.look("01-welcome-what")
-        on.tap(R.string.next)
-        on.see(R.string.limits_1)
-        on.look("02-welcome-limits")
-        on.tap(R.string.next)
+        check(!host.participating && !Choices.askedNotifications(on.context))
+        on.turned { on.see(R.string.welcome_title) }
+        on.reach(on.words(R.string.not_now))
         on.see(R.string.permissions_later)
         on.look("03-welcome-permissions")
-        on.back()
-        on.see(R.string.limits_1)
-        on.turned { on.see(R.string.limits_1) }
-        on.tap(R.string.next)
         on.tap(R.string.not_now)
         on.see(R.string.empty_no_contacts_title)
         check(!host.participating) { "a refusal was taken for a yes" }
@@ -106,15 +108,37 @@ object ScreenCheck {
         on.closeAll()
         on.test.runOnMainSync { Choices.clear(on.context) }
         on.open()
-        on.tap(R.string.next)
-        on.tap(R.string.next)
-        on.tap(R.string.allow_and_start)
+        on.reach(on.words(R.string.only_open))
+        on.tap(R.string.only_open)
+        on.see(R.string.empty_no_contacts_title)
+        check(host.participating && !host.background && !Choices.askedNotifications(on.context))
+        on.test.runOnMainSync {
+            host.missing = InventedHost.BLUETOOTH
+            (on.speaking as MainActivity).onRequestPermissionsResult(1, host.missing.toTypedArray(), intArrayOf(-1, -1))
+        }
+        on.see(R.string.denied_text)
+        on.see(R.string.open_settings)
+        on.tap(R.string.not_now)
+        on.test.runOnMainSync {
+            host.missing = emptyList()
+            (on.speaking as MainActivity).onRequestPermissionsResult(2, emptyArray(), intArrayOf())
+        }
+        on.see(R.string.permission_notifications)
+        check(host.participating && !host.background)
+        on.tap(R.string.not_now)
+        on.closeAll()
+        on.test.runOnMainSync { Choices.clear(on.context); host.missing = emptyList(); host.participating = false }
+        on.open()
+        on.reach(on.words(R.string.also_background))
+        on.tap(R.string.also_background)
         on.see(R.string.empty_no_contacts_title)
         check(host.participating && host.background)
         on.look("04-chats-empty")
         on.tap(R.string.how_title)
         on.see(R.string.how_1)
         on.look("05-how-it-works")
+        on.reach(on.words(R.string.limits_1))
+        on.reach(on.words(R.string.limits_2))
         on.back()
         on.see(R.string.empty_no_contacts_title)
     }
@@ -164,14 +188,15 @@ object ScreenCheck {
         check(node.people.isEmpty()) { "added before the answer" }
         on.look("10-add-contact-in-person")
         on.tap(R.string.in_person_yes)
-        on.see(R.string.added_verified, "Marta")
+        on.see(R.string.chat_empty, "Marta")
+        on.see(R.string.send)
         check(person("Marta").state == ContactState.VERIFIED)
         on.look("11-contact-verified")
         // The other half: the other person scans too.
         on.tap(R.string.my_code_show)
         on.see(R.string.my_code_picture)
         on.back()
-        on.see(R.string.message_write)
+        on.see(R.string.send)
 
         on.back()
         on.see(R.string.empty_no_chats_title)
@@ -265,6 +290,20 @@ object ScreenCheck {
         on.see(R.string.added_changed, "Luca")
         check(person("Luca").state == ContactState.KEY_CHANGED)
         on.look("14-contact-key-changed")
+        val old = person("Luca").key
+        add(old.contactCode(), "Luca")
+        on.see(R.string.added_changed, "Luca")
+        check(person("Luca").state == ContactState.KEY_CHANGED && person("Luca").shownKey == old)
+        check(on.find(on.words(R.string.use_scan)) == null)
+        host.live {
+            val blocked = people.first { it.key == old }
+            letter(blocked, "one", MINUTE, MessageState.WAITING)
+            letter(blocked, "two", MINUTE, MessageState.TRAVELLING, 1)
+        }
+        on.reach(on.words(R.string.stop_previous))
+        on.tap(R.string.stop_previous)
+        on.until("both previous messages stopped") { node.letters.takeLast(2).all { it.state == MessageState.CANCELLED } }
+        check(person("Luca").state == ContactState.KEY_CHANGED)
     }
 
     /** Upper and lower case and wide letters do not make another name: a text must not go to the wrong one of two. */
@@ -282,7 +321,7 @@ object ScreenCheck {
             on.tap(R.string.back)
             on.see(R.string.empty_no_chats_title)
         }
-        // Scanned from the phone of the person: still one contact, blocked until the number was compared.
+        // Scanned from the phone of the person: still one contact, blocked until explicitly confirmed.
         on.open()
         on.tap(R.string.tab_contacts)
         on.tap(R.string.contact_add)
@@ -294,6 +333,10 @@ object ScreenCheck {
         on.tap(R.string.in_person_yes)
         on.see(R.string.added_changed, "Luca")
         check(node.people.size == 2 && person("Luca").state == ContactState.KEY_CHANGED)
+        val scanned = person("Luca").shownKey
+        on.reach(on.words(R.string.use_scan))
+        on.tap(R.string.use_scan)
+        on.until("confirmed the scanned code") { person("Luca").state == ContactState.VERIFIED && person("Luca").key == scanned }
 
         on.back()
         on.see(R.string.my_code_title)
@@ -401,6 +444,7 @@ object ScreenCheck {
         on.scroll()
         message("Perfetto, ci sono")
         on.see(R.string.meaning_travelling)
+        on.seeText(on.speaking.resources.getQuantityString(R.plurals.state_travelling_by, 2, 2))
         on.look("22-message-details")
         on.tap(R.string.close)
         on.gone(R.string.meaning_travelling)
@@ -413,6 +457,51 @@ object ScreenCheck {
     /** Opens the details of the message with this text. */
     private fun message(text: String) = on.until("open the message \"$text\"") {
         on.tapPart(text)
+    }
+
+    private fun earlierCodes() {
+        host.live {
+            val contact = person("Contact", ContactState.VERIFIED)
+            val now = System.currentTimeMillis()
+            letters += ChatMessage(1, contact.id, "Imported", now, now, now, MessageState.DELIVERED, 1, currentCode = null)
+            letters += ChatMessage(2, contact.id, "Prior", now + 1, now + 1, now + 1, MessageState.DELIVERED, 1, currentCode = false)
+        }
+        on.open()
+        val delivered = on.words(R.string.state_delivered)
+        on.see(R.string.earlier_code, delivered)
+        on.tapText("Contact")
+        on.seePart(on.words(R.string.earlier_code, delivered))
+        on.seePart(on.words(R.string.unknown_code, delivered))
+        message("Prior")
+        on.see(R.string.earlier_code, delivered)
+        on.see(R.string.meaning_delivered)
+    }
+
+    private fun separateMessages() {
+        populate()
+        on.open()
+        on.tap(R.string.message_new)
+        on.tap(R.string.pick_many)
+        on.see(R.string.pick_count, 0)
+        check(on.find("Sam") == null && on.find("Nonna Rosa") == null)
+        on.tapText("Luca")
+        on.see(R.string.pick_count, 1)
+        on.tapText("Marta")
+        on.see(R.string.pick_count, 2)
+        on.type("Separate copies")
+        on.turned { on.see(R.string.pick_count, 2); check(on.written() == "Separate copies") }
+        val before = node.letters.size
+        on.tap(R.string.send)
+        on.see(R.string.pick_count, 2)
+        on.tap(R.string.leave_it)
+        check(node.letters.size == before)
+        on.tap(R.string.send)
+        on.see(R.string.leave_it)
+        on.tap(R.string.send)
+        on.see(R.string.tab_chats)
+        val sent = node.letters.drop(before)
+        check(sent.size == 2 && sent.map { it.contact }.toSet() == setOf(person("Luca").id, person("Marta").id))
+        check(sent.all { it.text == "Separate copies" && it.state == MessageState.WAITING })
     }
 
     private fun writing() {
@@ -675,6 +764,9 @@ object ScreenCheck {
         on.until("the network is stopped") { !host.participating && !on.enabled(R.string.background) }
         on.tap(R.string.take_part)
         on.until("the network is on") { host.participating }
+        on.reach(on.speaking.resources.getQuantityString(R.plurals.waiting_count, 1, 1))
+        on.reach(on.speaking.resources.getQuantityString(R.plurals.travelling, 1, 1))
+        on.reach(on.words(R.string.receipts))
         on.tap(R.string.receipts)
         on.until("receipts are off") { !node.receipts && !on.checked(R.string.receipts) }
         on.tap(R.string.receipts)
@@ -684,8 +776,9 @@ object ScreenCheck {
         while (on.scroll()) Unit
         on.look("33-network-end")
         on.tap(R.string.report_title)
-        on.seePart("invented phone")
-        on.seePart(on.words(R.string.report_fill))
+        on.seeText(host.sampleReport)
+        on.reach(on.words(R.string.report_share))
+        check(on.enabled(R.string.report_share))
         on.look("34-report")
         on.back()
         on.tap(R.string.about_title)
@@ -878,8 +971,7 @@ object ScreenCheck {
         on.tap(R.string.erase_button)
         on.see(R.string.welcome_title)
         check(host.erased == 1 && Memory.drafts.isEmpty()) { "an unsent text was kept" }
-        on.tap(R.string.next)
-        on.tap(R.string.next)
+        on.reach(on.words(R.string.not_now))
         on.tap(R.string.not_now)
         on.see(R.string.empty_no_contacts_title)
     }

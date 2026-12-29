@@ -182,17 +182,20 @@ class BlueZ:
         def powered(p):
             return objects[p][ADAPTER]['Powered'].value
 
+        def supports(roles, role):
+            # Older daemons need not report roles.
+            return roles is None or role in roles.value or 'central-peripheral' in roles.value
+
         def preference(p):
             roles = objects[p][ADAPTER].get('Roles')
-            # Older daemons need not report roles. Prefer an explicit simultaneous
-            # capability when otherwise equivalent adapters are available.
-            return (powered(p), roles is None or 'central' in roles.value,
-                    ADS in objects[p] and GATT in objects[p],
+            # Prefer simultaneous roles when otherwise equivalent adapters are available.
+            return (powered(p), supports(roles, 'central'),
+                    ADS in objects[p] and GATT in objects[p] and supports(roles, 'peripheral'),
                     roles is not None and 'central-peripheral' in roles.value)
 
         self.path = max(adapters, key=preference)
         roles = objects[self.path][ADAPTER].get('Roles')
-        if roles and not {'central', 'central-peripheral'}.intersection(roles.value):
+        if not supports(roles, 'central'):
             self.no_calls = 'adapter has no central role'
         self._setup_pause = .25 if roles and 'central-peripheral' in roles.value else 1
         self.adapter = self.path.rsplit('/', 1)[1]
@@ -202,7 +205,11 @@ class BlueZ:
                 await self._call(self.path, PROPS, 'Set', 'ssv', [ADAPTER, 'Powered', Variant('b', True)])
             return
         self.state = 'scan_only'
+        if not supports(roles, 'peripheral'):
+            self.link._emit('adapter has no peripheral role')
+            return
         if ADS not in objects[self.path] or GATT not in objects[self.path]:
+            self.link._emit('advertising or GATT unavailable')
             self._retry = time.monotonic() + 60
             return
         try:
@@ -390,9 +397,19 @@ class BlueZ:
             if msg.path == ADVERTISEMENT and msg.interface == AD and msg.member == 'Release':
                 self.changed.set()
                 return Message.new_method_return(msg)
-            if msg.interface == CHAR and not self._stopping and not self.changed.is_set():
-                if msg.path == NOTIFY and msg.member == 'AcquireNotify' and msg.signature == 'a{sv}':
-                    return self._subscribe(msg, msg.body[0])
+            available = not self._stopping and not self.changed.is_set()
+            if msg.interface == CHAR and msg.path == NOTIFY and msg.member in ('AcquireNotify', 'StartNotify'):
+                self.link._emit('peripheral subscription=requested')
+                pending = False
+                try:
+                    if available and msg.member == 'AcquireNotify' and msg.signature == 'a{sv}':
+                        reply = self._subscribe(msg, msg.body[0])
+                        pending = reply is True  # result follows when the descriptor has been sent
+                        return reply
+                finally:
+                    if not pending:
+                        self.link._emit('peripheral subscription=refused')
+            if msg.interface == CHAR and available:
                 if msg.path == WRITE and msg.member == 'WriteValue' and msg.signature == 'aya{sv}':
                     if self._write(*msg.body):
                         return Message.new_method_return(msg)
@@ -434,8 +451,13 @@ class BlueZ:
             # Keep the sending descriptor alive until sendmsg completes.
             def sent(future):
                 remote.close()
-                if (future.cancelled() or future.exception()) and meeting is not None:
-                    meeting.abort()
+                failed = future.cancelled() or future.exception() is not None
+                if failed or meeting is None:
+                    self.link._emit('peripheral subscription=refused')
+                    if meeting is not None:
+                        meeting.abort()
+                else:
+                    self.link._emit('peripheral subscription=accepted')
 
             reply = Message.new_method_return(msg, 'hq', [0, mtu], [remote.fileno()])
             self.bus.send(reply).add_done_callback(sent)
@@ -479,6 +501,7 @@ class BlueZ:
         opts = {k: v.value for k, v in options.items()}
         if (opts.get('offset', 0) or opts.get('prepare-authorize') or opts.get('link', 'LE') != 'LE'
                 or opts.get('type', 'request') not in ('request', 'command')):
+            meeting.stage = 'invalid_write'
             meeting.close()
             return False
         meeting.negotiated(opts.get('mtu', opts.get('MTU', 0)))

@@ -120,10 +120,18 @@ extension ChatMessage {
     }
 
     var stateText: String {
+        switch code {
+        case .current: return status
+        case .earlier: return String(localized: "Earlier code") + " · " + status
+        case .unknown: return String(localized: "Code unknown") + " · " + status
+        }
+    }
+
+    private var status: String {
         switch state {
         case .received: return String(localized: "Received")
         case .waiting: return String(localized: "Waiting")
-        case .travelling: return String(localized: "Travelling · taken by \(takenBy)")
+        case .travelling: return String(localized: "Travelling · storage reports: \(takenBy)")
         case .delivered: return String(localized: "Delivered")
         case .expired: return String(localized: "Expired")
         case .cancelled: return String(localized: "Cancelled")
@@ -145,9 +153,9 @@ extension ChatMessage {
     var stateExplanation: Text? {
         switch state {
         case .received: return nil
-        case .waiting: return Text("No nearby device has taken it yet.")
-        case .travelling: return Text("Other devices carry it. This does not mean that it has arrived.")
-        case .delivered: return Text("It reached the other person's device. That does not mean it has been read.")
+        case .waiting: return Text("No storage report yet. A copy may already be on its way.")
+        case .travelling: return Text("Storage reported. The same device can report more than once.")
+        case .delivered: return Text("A matching receipt came back. Reading is unknown.")
         case .expired: return Text("The time is over without a confirmation. It may have arrived all the same.")
         case .cancelled: return Text("Asks the devices that carry it to discard it. It may have arrived already.")
         }

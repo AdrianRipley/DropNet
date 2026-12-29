@@ -9,7 +9,7 @@ from ..api import LinkKind, NodeApi
 
 @dataclass(frozen=True)
 class LinkStatus:
-    """`state` is one of off, on, scan_only, no_adapter, denied, unsupported, unavailable, failed."""
+    """`state` is one of off, on, scan_only, incoming_only, no_roles, no_adapter, denied, unsupported, unavailable, failed."""
     kind: LinkKind
     state: str
 
@@ -20,6 +20,8 @@ class Host(Protocol):
     folder: Path | None
     """The private folder of the data, where files in transit are kept; None only with an invented node."""
     version: str
+    clock_waiting: bool
+    welcome: bool
     running: bool
     """Whether the user wants this computer to take part, whatever the links can do right now."""
     notices: list[tuple[str, str]]

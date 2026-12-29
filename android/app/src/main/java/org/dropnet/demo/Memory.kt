@@ -9,6 +9,9 @@ import android.widget.Toast
  * never written to a file of the app (the system keeps them with the state of the screen). Main thread only.
  */
 object Memory {
+    /** The shared editor has its own draft. Contact row ids are positive. */
+    const val MANY = -1L
+
     /** Unsent text by contact. */
     val drafts = HashMap<Long, String>()
 

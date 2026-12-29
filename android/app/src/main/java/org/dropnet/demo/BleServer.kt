@@ -16,6 +16,7 @@ internal class BleServer(
     private val adapter: BluetoothAdapter,
     private val accept: (BluetoothDevice, Int) -> BleLink?,
     private val changed: () -> Unit,
+    private val ready: () -> Unit,
     private val advertised: (Boolean) -> Unit,
     private val failed: () -> Unit,
 ) : BluetoothGattServerCallback() {
@@ -132,6 +133,7 @@ internal class BleServer(
         if (stopping) return@post
         setupDue = Long.MAX_VALUE
         if (status != BluetoothGatt.GATT_SUCCESS) return@post failed()
+        ready()
         advertise()
         changed()
     }

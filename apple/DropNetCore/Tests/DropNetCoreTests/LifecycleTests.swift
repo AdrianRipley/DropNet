@@ -55,7 +55,9 @@ final class LifecycleTests: XCTestCase {
         XCTAssertEqual(try a.overview().bytes,1013)
         for _ in 1..<200 { XCTAssertEqual(try a.send(contact:id,text:"x",days:1),.saved) }
         XCTAssertEqual(try a.send(contact:id,text:"x",days:1),.full)
-        XCTAssertEqual(try a.overview().travelling,200)
+        XCTAssertEqual(try a.overview().onWay,200)
+        XCTAssertEqual(try a.overview().waiting,200)
+        XCTAssertEqual(try a.overview().travelling,0)
     }
 
     func testDeliveryMemoryAndDelayedPublication() throws {

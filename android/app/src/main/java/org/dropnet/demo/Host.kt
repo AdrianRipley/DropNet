@@ -46,16 +46,18 @@ interface Host {
     /** Deletes messages, contacts, envelopes and keys, then starts as a new installation. */
     fun eraseEverything(done: (Boolean) -> Unit)
 
-    /** Text of the test report: versions, phone model, counters and radio events; no names, keys, texts or addresses. */
+    /** App build, major OS version, role, radio states, counters and relative times for preview. */
     fun report(done: (String) -> Unit)
 
     enum class Radio {
         OFF, STARTING, ON,
         /** The phone can look for others but cannot be found by them. */
         ON_SCAN_ONLY,
+        /** Incoming connections are still possible after a scan failure. */
+        ON_ADVERTISE_ONLY, SCAN_FAILED,
         BLUETOOTH_OFF,
         /** Up to Android 11 the system finds Bluetooth devices only while location is on. */
-        LOCATION_OFF,
+        LOCATION_OFF, LOCATION_OFF_VISIBLE,
         NO_PERMISSION, UNSUPPORTED,
     }
 

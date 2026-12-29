@@ -19,15 +19,20 @@ the first 16 bytes of that fingerprint. Names are local labels.
 
 Codes must round-trip in canonical form. The implementations reject invalid
 public keys as specified in [section 2](../protocol/SPEC.md#2-identity-and-contacts-codes-and-safety-numbers-as-in-the-development-version).
-They use libraries for the cryptographic operations and project code for some
+The full nodes use libraries for cryptographic primitives and project code for some
 checks, including [Swift](../apple/DropNetCore/Sources/DropNetCore/PublicKeyCheck.swift)
-and [Python](../node/dropnet_node/ed25519_check.py).
+and [Python](../node/dropnet_node/ed25519_check.py). The keyless C carrier has
+its own [SHA-256 implementation](../carrier/core/sha256.c) for public data.
 
 Both people [verify the code](GUIDE.md#adding-a-person) independently. Confirmed
 in-person scanning or a full comparison over a trusted channel pins the key.
-Pasting alone leaves a contact pending. A changed key blocks new sends until
-resolved. Accepting a replacement clears the old receive key. Previously sealed
-copies stay addressed to the old keys.
+Pasting alone cannot verify a new contact or clear a changed-key warning.
+New sends stay blocked until the user explicitly confirms a code, including
+a return to the previous one. Accepting a replacement clears the old receive
+key. Messages already sealed for the earlier code can still travel. While
+blocked, the sender can cancel all outstanding sends to that code together.
+Copies handed over earlier may still arrive there. A matching receipt applies
+to the original message and says nothing about the replacement device.
 
 ### Where the keys are
 
@@ -134,6 +139,7 @@ announce the newest usable public key inside the signature and encryption.
 Contacts keep the announcement with the greatest last hour, breaking a tie by
 the greater public byte string. They fall back to the permanent key without a
 usable announcement, often for the first message. Receipts carry no update.
+One-way traffic may therefore keep using the permanent key indefinitely.
 
 - The private key remains available for delayed copies. Deletion requires
   observing `hour(now) > L + 192` twice, at least an hour apart. Sleep or clock

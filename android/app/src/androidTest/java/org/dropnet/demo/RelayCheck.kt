@@ -103,7 +103,7 @@ internal class RelayCheck(private val test: SelfTestInstrumentation) {
         ask { node ->
             val sent = node.messages(contact, 10)
             check(sent.size == 2 && sent.all { it.state == MessageState.DELIVERED })
-            check(node.overview().let { it.travelling == 0 && it.carried == 0 })
+            check(node.overview().let { it.waiting == 0 && it.travelling == 0 && it.carried == 0 })
         }
         status("delivered")
         if (cut) {
@@ -129,7 +129,7 @@ internal class RelayCheck(private val test: SelfTestInstrumentation) {
         status("released")
         encounter()
         ask { node ->
-            check(node.overview().let { it.travelling == 0 && it.carried == 0 })
+            check(node.overview().let { it.waiting == 0 && it.travelling == 0 && it.carried == 0 })
             check(node.messages(contact, 10).size == 4)
         }
         test.runOnMainSync { host.participate(false, false) }

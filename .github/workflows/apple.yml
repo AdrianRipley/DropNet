@@ -20,8 +20,10 @@ defaults:
     working-directory: apple
     shell: bash
 
-# Free Macs are few and a job that finds none is cancelled after some minutes: Intel and Apple silicon are both used,
-# and the pictures of the screens wait until the app has been built.
+# Free Macs are few, those with Apple silicon most of all, and a job that finds none is cancelled after some minutes:
+# the app is built on both kinds and the tests of the core use Intel. The screens need Apple silicon: on the Intel
+# Macs the simulators take more than an hour, and the Mac app waits for a system icon service that does not answer.
+# They wait until the app has been built. When no Mac is free they are cancelled before starting: run them again later.
 jobs:
   inputs:
     uses: ./.github/workflows/changes.yml
@@ -114,7 +116,7 @@ jobs:
     needs: app
     if: ${{ !cancelled() && needs.app.result != 'failure' && needs.app.result != 'skipped' }} # also when only one kind of Mac was free
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -133,6 +135,7 @@ jobs:
       - name: Open every screen with invented content
         env:
           DESTINATION: ${{ matrix.destination }}
+        timeout-minutes: 65 # a limit of the step keeps the pictures, that of the job does not
         run: |
           xcodebuild test -project DropNet.xcodeproj -scheme DropNet -destination "$DESTINATION" \
             -derivedDataPath output/build -resultBundlePath output/screens.xcresult -quiet

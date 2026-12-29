@@ -55,9 +55,13 @@ class Node(db: Db, private val identity: LocalIdentity?, vault: KeyVault, wall: 
         val day = stats.day(now)
         val differs = HashMap<String, Boolean>()
         for (met in day) differs[met.via] = met.differs
+        val (total, travelling) = db.query(Sql.ON_WAY_COUNT, MessageState.WAITING.ordinal, now) {
+            it.long(0).toInt() to it.long(1).toInt()
+        }.single()
         return Overview(
             carried = db.count(Sql.COUNT_CARRIED),
-            travelling = db.count(Sql.ON_WAY_COUNT, MessageState.WAITING.ordinal, now),
+            waiting = total - travelling,
+            travelling = travelling,
             capacity = Limits.CARRIED,
             bytes = db.query(Sql.BYTES) { it.long(0) }.single() + db.query(Sql.RECEIPT_BYTES) { it.long(0) }.single(),
             encounters = day.count { now - it.time < HOUR_MILLIS },
@@ -81,34 +85,43 @@ class Node(db: Db, private val identity: LocalIdentity?, vault: KeyVault, wall: 
         if (db.exec(Sql.MARK_READ, contact, last) > 0) changed(Change.OTHER)
     }
 
-    override fun send(contact: Long, text: String, days: Int): SendResult {
+    override fun send(contacts: List<Long>, text: String, days: Int): SendResult {
         val me = identity ?: return SendResult.NO_IDENTITY
-        val to = db.contact(contact)?.takeIf { it.contact.state == ContactState.VERIFIED }
-            ?: return SendResult.NOT_VERIFIED
+        if (contacts.size !in 1..MAX_RECIPIENTS || contacts.distinct().size != contacts.size)
+            return SendResult.INVALID_RECIPIENTS
+        val recipients = contacts.map { id ->
+            db.contact(id)?.takeIf { it.contact.state == ContactState.VERIFIED } ?: return SendResult.NOT_VERIFIED
+        }
         val clean = text.trim()
         if (clean.isEmpty()) return SendResult.EMPTY
-        if (clean.toByteArray().size > MAX_TEXT_BYTES) return SendResult.TOO_LONG
+        val body = clean.toByteArray()
+        if (body.size > MAX_TEXT_BYTES) return SendResult.TOO_LONG
         val now = clock.now()
-        if (db.count(Sql.ON_WAY_COUNT, MessageState.WAITING.ordinal, now) >= Limits.ON_THE_WAY) return SendResult.FULL
+        if (db.count(Sql.ON_WAY_COUNT, MessageState.WAITING.ordinal, now) + recipients.size > Limits.ON_THE_WAY)
+            return SendResult.FULL
         // Messages written in the same millisecond keep their order on the other side.
         val last = db.query(Sql.LAST_WRITTEN) { if (it.isNull(0)) null else it.long(0) }.single()
-        val created = if (last != null && last in now until now + 1_000) last + 1 else now
+        val first = if (last != null && last in now until now + 1_000) last + 1 else now
         val hour = now / HOUR_MILLIS
         val announcement = inbox.announcement(now)
         if (announcement.isEmpty()) return SendResult.FULL
-        val secret = Limits.secret(secure)
-        val envelope = Sealing.seal(me, to.contact.key, clean, created, Limits.expires(now, days, secure), secret,
-            ext = announcement, receiveKey = sealKey(to, hour).takeUnless { it.contentEquals(to.contact.key.x) })
-        // Envelope and message are written together or not at all; a failed write is reported like a store without room.
-        val saved = try {
+        // Seal separately before taking the write lock. No group or shared identifier is stored.
+        val messages = recipients.mapIndexed { index, to ->
+            val secret = Limits.secret(secure)
+            val envelope = Sealing.seal(me, to.contact.key, clean, first + index, Limits.expires(now, days, secure), secret,
+                ext = announcement, receiveKey = sealKey(to, hour).takeUnless { it.contentEquals(to.contact.key.x) })
+            envelope to secret
+        }
+        try {
             db.transaction {
-                if (!hold.write(envelope, now)) return@transaction false
-                check(db.insert(Sql.MESSAGE_INSERT, contact, 1, clean.toByteArray(), created, created,
-                    envelope.expires * HOUR_MILLIS, envelope.id.bytes, secret, MessageState.WAITING.ordinal, 0, 0) >= 0)
-                true
+                messages.forEachIndexed { index, (envelope, secret) ->
+                    val created = first + index
+                    check(hold.write(envelope, now))
+                    check(db.insert(Sql.MESSAGE_INSERT, recipients[index].contact.id, 1, body, created, created,
+                        envelope.expires * HOUR_MILLIS, envelope.id.bytes, secret, MessageState.WAITING.ordinal, 0, 0) >= 0)
+                }
             }
-        } catch (_: Exception) { false }
-        if (!saved) return SendResult.FULL
+        } catch (_: Exception) { return SendResult.FULL }
         changed(Change.OFFER)
         return SendResult.SAVED
     }
@@ -122,6 +135,17 @@ class Node(db: Db, private val identity: LocalIdentity?, vault: KeyVault, wall: 
         db.transaction { stop(found) }
         changed(Change.OFFER)
         return true
+    }
+
+    override fun cancelPending(contact: Long): Int {
+        if (db.contact(contact)?.contact?.state != ContactState.KEY_CHANGED) return 0
+        val now = clock.now()
+        val pending = db.query(Sql.ON_WAY_TO, contact, MessageState.WAITING.ordinal) { Stored(it, now) }.filter { it.onWay }
+        if (pending.isNotEmpty()) {
+            db.transaction { pending.forEach(::stop) }
+            changed(Change.OFFER)
+        }
+        return pending.size
     }
 
     /** The cancellation is recorded first; then the receipt takes the place of the envelope, for every carrier alike. */
@@ -181,6 +205,7 @@ class Node(db: Db, private val identity: LocalIdentity?, vault: KeyVault, wall: 
         if (old != null) {
             db.exec(Sql.CONTACT_UPDATE, contact.key.ed, contact.key.x, contact.state.ordinal, pending?.ed, pending?.x, id)
             if (old.key != contact.key) {
+                db.exec(Sql.PREVIOUS_CODE, id)
                 db.exec(Sql.CONTACT_RECEIVE_KEY, null, null, id)
                 db.exec(Sql.DUE_REMOVE, id)
             }
@@ -370,7 +395,7 @@ class Node(db: Db, private val identity: LocalIdentity?, vault: KeyVault, wall: 
         val message = ChatMessage(row.long(0), row.long(1), String(row.bytes(3), Charsets.UTF_8), row.long(4), row.long(5), expires,
             if (state != MessageState.WAITING) state else if (!onWay) MessageState.EXPIRED
             else if (row.long(8) > 0) MessageState.TRAVELLING else MessageState.WAITING,
-            row.long(8).toInt(), row.long(9) != 0L)
+            row.long(8).toInt(), row.long(9) != 0L, if (row.isNull(12)) null else row.long(12) == 1L)
     }
 
     private companion object {

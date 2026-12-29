@@ -6,7 +6,6 @@
     <!-- Everywhere -->
     <string name="ok">OK</string>
     <string name="back">Back</string>
-    <string name="next">Next</string>
     <string name="close">Close</string>
     <string name="copy">Copy</string>
     <string name="copied">Copied</string>
@@ -33,22 +32,21 @@
     <string name="chats_title">Chats</string>
 
     <!-- First start -->
-    <string name="welcome_step">%1$d of %2$d</string>
     <string name="welcome_title">Messages that travel with people</string>
-    <string name="welcome_1">What you write is encrypted and passes from phone to phone when they meet, without the Internet.</string>
-    <string name="welcome_2">It can take hours or days, until someone comes near the right person.</string>
-    <string name="welcome_3">Your phone also carries other people\'s messages. It cannot read them, and others cannot read yours.</string>
+    <string name="welcome_1">DropNet exchanges encrypted messages over Bluetooth without the Internet. Your phone also carries messages for others without reading them.</string>
+    <string name="welcome_2">Test version. Messages may arrive late or never. Do not rely on it in an emergency.</string>
+    <string name="welcome_3">In the background, DropNet also runs with the screen off. It uses some battery and can show a lasting notification.</string>
     <string name="limits_title">What it does not promise</string>
     <string name="limits_1">This is a test version. No outside expert has examined it.</string>
     <string name="limits_2">Do not rely on it in an emergency.</string>
     <string name="limits_3">A message may arrive late or never.</string>
     <string name="limits_4">People nearby can notice that your phone takes part.</string>
-    <string name="permissions_title">To meet other phones</string>
-    <string name="permission_bluetooth">Nearby devices: to find other phones over Bluetooth and exchange messages.</string>
+    <string name="permission_bluetooth">If you take part, this phone looks for nearby phones and can be detected by them.</string>
     <string name="permission_location">Location: this version of Android asks for it to search over Bluetooth. DropNet does not read your position.</string>
-    <string name="permission_notifications">Notifications: to tell you that a message has arrived, without showing its text.</string>
+    <string name="permission_notifications">Notifications show when DropNet is active or a message arrives, without its text. You can still take part without them.</string>
     <string name="permissions_later">You can refuse and use the app all the same. You can change your mind under “Network”.</string>
-    <string name="allow_and_start">Allow and start</string>
+    <string name="only_open">Only while the app is open</string>
+    <string name="also_background">Also in the background</string>
     <string name="denied_title">The permission is still missing</string>
     <string name="denied_text">Without it this phone cannot meet others. If Android no longer asks, you can grant it in the settings, under Permissions.</string>
 
@@ -60,7 +58,9 @@
         <item quantity="other">Active · %d encounters in the last hour</item>
     </plurals>
     <string name="status_scan_only">Active, but only this phone can look for others: they cannot find it.</string>
-    <string name="status_stopped">The network is stopped: nothing leaves and nothing arrives.</string>
+    <string name="status_advertise_only">Search failed. Other phones can still find this one.</string>
+    <string name="status_scan_failed">Search failed. Other phones cannot find this one either.</string>
+    <string name="status_stopped">Paused on this phone. Copies already shared may still travel.</string>
     <string name="status_bluetooth">Bluetooth is off.</string>
     <string name="status_location">Location is off. This version of Android needs it to find other phones.</string>
     <string name="status_permission">A permission is missing to meet other phones.</string>
@@ -79,7 +79,12 @@
     <string name="begin_2">Then the other way round: both codes are needed.</string>
     <string name="begin_3">Write to each other, with DropNet open on both phones. It can take a few minutes.</string>
     <string name="empty_no_chats_title">No messages yet</string>
-    <string name="empty_no_chats_text">Write to one of your contacts: the message leaves as soon as another phone with DropNet comes near.</string>
+    <string name="empty_no_chats_text">Write to a verified contact. Nearby phones taking part can carry your message.</string>
+    <string name="archive_warning">An old archive on this phone may contain unencrypted messages. Some may exist only there.</string>
+    <string name="archive_pending">An old database may still contain readable messages. Its import is unfinished.</string>
+    <string name="archive_delete">Delete the old archive</string>
+    <string name="archive_confirm">This permanently deletes only the old archive. Current chats, contacts and keys stay here.</string>
+    <string name="archive_failed">The old archive is still here. Try again.</string>
     <string name="preview_mine">You: %1$s</string>
     <plurals name="unread">
         <item quantity="one">%d unread message</item>
@@ -91,21 +96,30 @@
     </plurals>
     <string name="pick_title">Who do you want to write to?</string>
     <string name="pick_shared">Choose a contact. The text goes into the message field: you decide whether to send it.</string>
+    <string name="pick_many">Write to several contacts</string>
+    <string name="pick_limit">Choose up to 10 verified contacts. Each gets a separate message and sees no other recipients.</string>
+    <string name="pick_count">Separate messages · %d</string>
+    <string name="selected">Selected</string>
 
     <!-- Conversation. The words for the states are fixed in docs/ARCHITECTURE.md -->
     <string name="state_received">Received</string>
     <string name="state_waiting">Waiting</string>
     <string name="state_travelling">Travelling</string>
-    <string name="state_travelling_by">Travelling · taken by %d</string>
+    <plurals name="state_travelling_by">
+        <item quantity="one">Travelling · %d storage report</item>
+        <item quantity="other">Travelling · %d storage reports</item>
+    </plurals>
     <string name="state_delivered">Delivered</string>
     <string name="state_expired">Expired</string>
     <string name="state_cancelled">Cancelled</string>
+    <string name="earlier_code">Earlier code · %s</string>
+    <string name="unknown_code">Code unknown · %s</string>
     <string name="meaning_received">This message was written for you. The phones that carried it could not read it.</string>
-    <string name="meaning_waiting">No other phone has taken it yet. It will be offered at the next encounters.</string>
-    <string name="meaning_travelling">At least one other phone has taken it. That does not mean that it has arrived.</string>
-    <string name="meaning_delivered">It reached the other person’s device. That does not mean it has been read.</string>
+    <string name="meaning_waiting">No phone has reported storing a copy yet. One may already be on its way.</string>
+    <string name="meaning_travelling">At least one phone reported storing a copy. Reports can repeat and do not confirm delivery.</string>
+    <string name="meaning_delivered">A delivery receipt for this message came back. It does not say whether anyone read it.</string>
     <string name="meaning_expired">The time is over and no confirmation came back. It may have arrived all the same.</string>
-    <string name="meaning_cancelled">Asks the devices that carry it to discard it. It may have arrived already.</string>
+    <string name="meaning_cancelled">Cancellation asks phones to discard their copies. Earlier copies may still arrive.</string>
     <string name="meaning_unsupported">This message needs a newer version of DropNet.</string>
     <string name="message_unsupported">Message that this version cannot show</string>
     <string name="message_write">Write a message</string>
@@ -124,8 +138,7 @@
     <string name="details_arrived">Arrived here: %s</string>
     <string name="details_until">Travels until: %s</string>
     <string name="cancel_title">Cancel this message?</string>
-    <string name="cancel_text">Asks the devices that carry it to discard it. It may have arrived already.</string>
-    <string name="cancel_too_late">It is no longer on its way.</string>
+    <string name="cancel_too_late">No active message to cancel here.</string>
     <string name="delete_title">Delete this message?</string>
     <string name="delete_text">It disappears from this phone only.</string>
     <string name="delete_failed">It is still on its way. Cancel it first.</string>
@@ -134,7 +147,7 @@
     <string name="send_no_identity">The keys of this phone cannot be used, so you cannot write or receive. Your phone still carries other people\'s messages.</string>
     <string name="send_empty">Write something first.</string>
     <string name="send_too_long">The text is too long for one message.</string>
-    <string name="send_full">Too many of your messages are still travelling. Wait until some have arrived, or cancel one.</string>
+    <string name="send_full">No room for more messages. Wait or cancel a waiting or travelling message.</string>
     <string name="room_left">Space left: %1$d of %2$d</string>
     <string name="room_over">Too long by %d. Accents and emoji take more space.</string>
     <string name="lifetime_title">How long may it travel?</string>
@@ -142,11 +155,11 @@
     <string name="lifetime_1">For something that is useless tomorrow</string>
     <string name="lifetime_3">Good for most messages</string>
     <string name="lifetime_7">More chances to arrive</string>
-    <string name="chat_empty">No messages with %1$s yet. For %1$s to receive yours, your code must be among the verified contacts on the other phone too.</string>
+    <string name="chat_empty">Scan each other’s codes with %1$s. If you shared them as text, both of you need to verify the numbers.</string>
     <string name="chat_waiting">If %1$s is here with you, it can take a few minutes. After ten, check on both phones: DropNet open, “Take part in the network” on, Bluetooth on. Up to Android 11 location has to be on too.</string>
-    <string name="chat_travelling">Another phone has taken it. If %1$s is here and does not see it, your code must be among the verified contacts on the other phone. “Delivered” can appear more than an hour later.</string>
+    <string name="chat_travelling">A phone reported storing a copy. Check that you and %1$s verified each other. A receipt can take over an hour to return.</string>
     <string name="chat_pending">You cannot write to %1$s yet. First make sure that the code really belongs to %1$s: otherwise somebody else could read your messages.</string>
-    <string name="chat_changed">The code of %1$s has changed. Until you have verified the new one, nothing is sent.</string>
+    <string name="chat_changed">Verify the code of %1$s again before writing. Earlier copies may still reach the old phone.</string>
     <string name="chat_draft_kept">The text you have begun is kept.</string>
     <string name="verify_go">Verify now</string>
 
@@ -164,7 +177,10 @@
     <string name="number_title">Safety number</string>
     <string name="number_verified">The code of %1$s is verified. This is its safety number: you can compare it again whenever you like.</string>
     <string name="number_pending">The code has arrived, but it could have been swapped on the way. Comparing this number shows whether it really belongs to %1$s.</string>
-    <string name="number_changed">The code of %1$s is different from the one you had verified. It usually happens with a new phone or after reinstalling the app. It can also mean that somebody pretends to be %1$s. There is no hurry: nothing is sent until you have compared the new number.</string>
+    <string name="number_changed">A change of code can mean a reinstall or someone posing as %1$s. Verify again even if the old code is back. Copies already shared may still reach the old phone, even after cancellation.</string>
+    <string name="stop_previous">Cancel all messages still on their way to earlier codes</string>
+    <string name="previous_stopped">Cancellation requested. Earlier copies may still arrive.</string>
+    <string name="use_scan">Confirm the code I just scanned in person</string>
     <string name="number_how">In person or on a call where you recognise the voice, ask %1$s to open “Contacts”, “My code”, and to read out the safety number. All 13 groups must be the same.</string>
     <string name="number_same">The numbers are the same</string>
     <string name="number_different">They are different</string>
@@ -186,7 +202,7 @@
 
     <!-- New contact -->
     <string name="add_together">You are together</string>
-    <string name="add_together_text">Ask the other person to open “Contacts”, “My code”. Then point the camera at that screen.</string>
+    <string name="add_together_text">Open “My code” under “Contacts” and take turns scanning each other’s codes.</string>
     <string name="scan">Scan the code</string>
     <string name="scan_no_camera">This phone has no camera: ask for the code in writing.</string>
     <string name="add_apart">You are not together</string>
@@ -198,7 +214,7 @@
     <string name="code_received">Code received. It has to be verified before you can write.</string>
     <string name="add_other_code">Use another code</string>
     <string name="in_person_title">Was the code on the screen of %s, here with you?</string>
-    <string name="in_person_text">If you saw it on the phone of the person in front of you, the contact is verified at once. If it came in a photo, on paper or on another screen, answer no.</string>
+    <string name="in_person_text">Answer yes only if you scanned the phone of the person in front of you. Answer no for a photo, paper or another screen.</string>
     <string name="in_person_yes">Yes, we are together</string>
     <string name="in_person_no">No</string>
     <string name="same_name_title">You already have a contact called %s</string>
@@ -209,10 +225,10 @@
     <string name="added_pending">%1$s is now among your contacts. Before you can write, compare the safety number.</string>
     <string name="added_unchanged">You already had this code of %1$s, and it is verified.</string>
     <string name="added_still_pending">You already had this code of %1$s. It still has to be verified.</string>
-    <string name="added_still_changed">You already had this code of %1$s. Since the code has changed, compare the safety number to go on.</string>
+    <string name="added_still_changed">This code of %1$s still needs confirmation.</string>
     <string name="added_replaced">%1$s has a new code. The old one had never been verified; compare the number of this one.</string>
     <string name="added_replaced_verified">%1$s has a new code, and it is verified.</string>
-    <string name="added_changed">This code of %1$s is not the one you had verified. Nothing is sent until you have compared the new number.</string>
+    <string name="added_changed">New messages to %1$s are blocked until you verify this code again.</string>
     <string name="added_duplicate">You already have this code under another name. Look for it among your contacts.</string>
     <string name="added_self">This is your own code. You need the one of the other person.</string>
     <string name="added_bad_code">This is not a complete DropNet code. It begins with “dropnet:1:” and must be copied whole.</string>
@@ -223,7 +239,7 @@
     <string name="my_code_detail">To show to whoever wants to write to you</string>
     <string name="my_code_show">Show my code</string>
     <string name="my_code_show_why">The other person needs it to receive your messages</string>
-    <string name="my_code_text">Let the other person scan it. It contains no secret: it only serves to write to you.</string>
+    <string name="my_code_text">Let the other person scan this code. Scan theirs too. Only share this public code with people you choose.</string>
     <string name="my_code_picture">QR code with your contact code</string>
     <string name="scan_other">Now scan the other code</string>
     <string name="my_code_share">Share the code as text</string>
@@ -242,6 +258,10 @@
     <string name="now_title">On this phone now</string>
     <string name="met_none">No encounter in the last hour</string>
     <string name="met_none_check">If a phone with DropNet is near, it can take a few minutes. After ten, check on both: DropNet open, “Take part in the network” on, Bluetooth on. Up to Android 11 location has to be on too.</string>
+    <plurals name="waiting_count">
+        <item quantity="one">%d message of yours waiting</item>
+        <item quantity="other">%d messages of yours waiting</item>
+    </plurals>
     <plurals name="met">
         <item quantity="one">%d encounter in the last hour</item>
         <item quantity="other">%d encounters in the last hour</item>
@@ -257,14 +277,14 @@
     </plurals>
     <string name="space_used">%s of space used</string>
     <string name="files_title">Files</string>
-    <string name="files_text">Messages can also travel in a file: on a memory stick, or sent with another app. The file is encrypted like the messages.</string>
+    <string name="files_text">Message text is encrypted. Sizes, expiry times and receipts are visible. Files may carry copies for others. Choose local storage to stay offline. Some providers sync files online.</string>
     <string name="import_row">Import a file</string>
-    <string name="import_detail">Adds the messages in a .dropnet file</string>
+    <string name="import_detail">Carry messages and receipts from a .dropnet file</string>
     <string name="export_row">Export a file</string>
-    <string name="export_detail">Copies all envelopes on this phone to a .dropnet file</string>
+    <string name="export_detail">Copy envelopes and receipts. This does not back up chats or keys.</string>
     <string name="more_title">Settings and information</string>
     <string name="receipts">Delivery confirmations</string>
-    <string name="receipts_detail">When a message for you arrives here, a confirmation sets off towards its sender. If you turn this off, senders only see “Travelling” and then “Expired”.</string>
+    <string name="receipts_detail">Return a receipt when a message arrives here. Anyone with a copy can match it to its receipt. Turning this off still allows cancellations and receipts already in circulation.</string>
     <string name="share_app">Pass on the app</string>
     <string name="share_app_detail">To a phone nearby, without the Internet</string>
     <string name="how_detail">How messages travel and what the states mean</string>
@@ -274,7 +294,7 @@
 
     <!-- Files -->
     <string name="import_title">DropNet file</string>
-    <string name="import_question">This file holds encrypted messages, for you or for others. If you import it, this phone carries them to whoever they are for. Only messages for you can be read here.</string>
+    <string name="import_question">Carry this file’s messages and receipts, including copies for others? Message text is encrypted. Sizes, expiry times and receipts are visible. The app providing the file may use the Internet.</string>
     <string name="import_nothing">There is nothing here that DropNet can receive. Share a text or a .dropnet file.</string>
     <string name="import_button">Import the file</string>
     <string name="import_running">Reading the file…</string>
@@ -314,8 +334,7 @@
 
     <!-- Test report -->
     <string name="report_title">Test report</string>
-    <string name="report_text">It helps to understand how encounters between phones went. It contains the phone model, versions, numbers and times counted from the start: no names, texts, keys or places. Read it, then decide whether to share it. Fill in the first lines where you paste or send it.</string>
-    <string name="report_fill">To fill in, without names or places\nWhat I was doing:\nWhat happened:\nHow long I waited:\nOther phone, model and version:</string>
+    <string name="report_text">Review this report about nearby exchanges before deciding whether to share it.</string>
     <string name="report_loading">Preparing…</string>
     <string name="report_share">Share the report</string>
 

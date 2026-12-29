@@ -21,14 +21,14 @@ class SqlTest {
     private val tables = setOf("meta", "envelope", "receipt", "due", "delivered", "contact", "message", "receive_key", "met", "sqlite_master")
     private val names = tables + ("envelope_held envelope_opened message_contact name value id raw expires own via arrived opened held had " +
         "release_at until sender commitment ed x state pending_ed pending_x receive_last mine body created received secret taken unread " +
-        "unsupported public last_hour due_seen time differs type seen").split(" ")
+        "unsupported current_code public last_hour due_seen time differs type seen").split(" ")
     private val token = Regex("""'[^']*'|[A-Za-z_][A-Za-z_0-9]*|[0-9]+|<=|>=|[(),=<>+*?]|\s+""")
 
     /** Null if SQLite 3.18 on Android runs [sql] and it cannot return rows without bound; otherwise what is wrong. */
     private fun fault(sql: String): String? {
         if (sql in pragmas) return null
-        // The only migration. SQLite 3.18 supports adding a nullable column, not dropping or renaming one.
-        if (sql == "ALTER TABLE due ADD COLUMN contact INTEGER") return null
+        // SQLite 3.18 supports adding a nullable column, not dropping or renaming one.
+        if (sql == "ALTER TABLE due ADD COLUMN contact INTEGER" || sql == "ALTER TABLE message ADD COLUMN current_code INTEGER") return null
         val tokens = ArrayList<String>()
         var at = 0
         while (at < sql.length) {

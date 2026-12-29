@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import CoreFoundation
 import DropNetCore
 import Foundation
 
@@ -11,6 +12,39 @@ public enum LinkState: Equatable {
     /// The user has not allowed it.
     case denied
     case unsupported, failed
+}
+
+/// UserDefaults.bool also accepts numbers and strings. Only an explicit Boolean choice survives a restart.
+public func savedChoice(_ value: Any?) -> Bool {
+    guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return false }
+    return number.boolValue
+}
+
+/// The central and peripheral can become available independently.
+public protocol BluetoothTransport: Transport {
+    var advertisingState: LinkState { get }
+}
+
+public struct LinkStatus: Equatable {
+    public var search: LinkState = .off
+    public var advertising: LinkState = .off
+    public var network: LinkState = .off
+    public var connections = 0
+    public var bluetoothAvailable: Bool { search == .on || advertising == .on }
+
+    /// A snapshot of availability, never a promise that a link will remain open.
+    public func bluetoothCheck(at time: Date) -> (confirmed: Date?, stale: Date) {
+        (bluetoothAvailable ? time : nil, time.addingTimeInterval(300))
+    }
+
+    public init() {}
+
+    public init(_ bluetooth: BluetoothTransport, _ network: Transport, connections: Int) {
+        search = bluetooth.state
+        advertising = bluetooth.advertisingState
+        self.network = network.state
+        self.connections = connections
+    }
 }
 
 /// One kind of link. Every call comes on the engine's queue.
@@ -230,5 +264,18 @@ public enum MessageRoom {
     public static func left(_ text: String) -> Int? {
         let left = limit - text.utf8.count
         return left <= 100 ? left : nil
+    }
+}
+
+/// A saved message can get a reply. Do not interrupt pairing or ask after a failed attempt.
+public struct ReplyAlerts {
+    private var asked = false
+
+    public init() {}
+
+    public mutating func shouldAsk(after result: SendResult?) -> Bool {
+        guard result == .saved, !asked else { return false }
+        asked = true
+        return true
     }
 }

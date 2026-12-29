@@ -7,6 +7,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.SystemClock
 import org.dropnet.demo.BleSetup.Stage
+import org.dropnet.demo.BleSetup.Reason
 import org.dropnet.core.*
 import java.util.UUID
 
@@ -22,6 +23,8 @@ internal class BleLink(
     private val worker: Handler,
     private val node: NodeApi,
     private val label: String,
+    private val metrics: BleMetrics,
+    private val catchUp: () -> Unit,
     private val notifyPeer: (ByteArray) -> Boolean,
     private val requestClose: (BleLink) -> Unit,
     private val finished: (BleLink, Session.Outcome, String) -> Unit,
@@ -41,17 +44,20 @@ internal class BleLink(
     private var sent = 0
     private var received = 0
     private var bytes = 0
-    private val setupTimeout = Runnable { close() }
-    private val timeout = Runnable { close() }
+    private val setupTimeout = Runnable { fail(Reason.SETUP_TIMEOUT) }
+    private val timeout = Runnable { fail(if (ready()) Reason.WRITE_TIMEOUT else Reason.STAGE_TIMEOUT) }
     private val subscribeStep = Runnable { safely { subscribe() } }
     private val ticker = Runnable { tick() }
 
-    init { worker.postDelayed(setupTimeout, 15_000) }
+    init {
+        metrics.attempt(central)
+        worker.postDelayed(setupTimeout, 15_000)
+    }
 
     fun connect(context: Context, twoMegabit: Boolean) {
         prefer2M = twoMegabit
         gatt = runCatching { device.connectGatt(context, false, client, BluetoothDevice.TRANSPORT_LE) }.getOrNull()
-        if (gatt == null) close()
+        if (gatt == null) fail(Reason.REJECTED)
     }
 
     fun mtuChanged(value: Int) { mtu = value.coerceIn(23, 517) }
@@ -63,6 +69,8 @@ internal class BleLink(
         worker.removeCallbacks(setupTimeout)
         worker.removeCallbacks(timeout)
         setup?.advance(Stage.FIRST_FRAME, SystemClock.elapsedRealtime())
+        // Incoming CCC writes have already been answered. Keep storage off the GATT setup path.
+        catchUp()
         session = node.open(central, label, LinkKind.BLUETOOTH) ?: return@safely close()
         priority(true)
         if (prefer2M) runCatching {
@@ -137,6 +145,11 @@ internal class BleLink(
             else BluetoothGatt.CONNECTION_PRIORITY_BALANCED) }
     }
 
+    private fun fail(why: Reason) {
+        setup?.failed(why)
+        close()
+    }
+
     private fun close() {
         if (closed) return
         if (central) return lost()
@@ -156,6 +169,7 @@ internal class BleLink(
 
     // Explicit stop is an abort. A normal exchange waits for the final write in GattSender.
     fun stop() {
+        setup?.failed(Reason.STOPPED)
         if (!central) close()
         lost()
     }
@@ -174,15 +188,27 @@ internal class BleLink(
     }
 
     private inline fun safely(block: () -> Unit) {
-        if (!closed) try { block() } catch (_: Exception) { close() }
+        if (!closed) try { block() } catch (_: Exception) { fail(Reason.ERROR) }
     }
 
     private fun post(block: () -> Unit) { worker.post { safely(block) } }
 
+    private fun completed(stage: Stage, status: Int, success: () -> Unit) {
+        val arrived = SystemClock.elapsedRealtime()
+        setup?.arrived(stage, status, arrived)
+        post {
+            if (setup?.stage != stage) return@post
+            val now = SystemClock.elapsedRealtime()
+            setup.dispatched(stage, now)
+            metrics.queued(now - arrived)
+            if (status != BluetoothGatt.GATT_SUCCESS) fail(Reason.CALLBACK) else success()
+        }
+    }
+
     private fun discover() {
         if (setup?.stage != Stage.CONNECT) return
         setup.advance(Stage.SEARCH, SystemClock.elapsedRealtime())
-        check(gatt?.discoverServices() == true)
+        if (gatt?.discoverServices() != true) return fail(Reason.REJECTED)
         worker.postDelayed(timeout, 10_000)
     }
 
@@ -192,15 +218,15 @@ internal class BleLink(
         worker.removeCallbacks(subscribeStep)
         val notifications = checkNotNull(tx)
         val descriptor = checkNotNull(notifications.getDescriptor(CCC))
-        check(gatt?.setCharacteristicNotification(notifications, true) == true)
+        if (gatt?.setCharacteristicNotification(notifications, true) != true) return fail(Reason.REJECTED)
         descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-        check(gatt?.writeDescriptor(descriptor) == true)
+        if (gatt?.writeDescriptor(descriptor) != true) return fail(Reason.REJECTED)
         worker.postDelayed(timeout, 10_000)
     }
 
     private val client = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) = post {
-            if (status != BluetoothGatt.GATT_SUCCESS || newState == BluetoothProfile.STATE_DISCONNECTED) close()
+            if (status != BluetoothGatt.GATT_SUCCESS || newState == BluetoothProfile.STATE_DISCONNECTED) fail(Reason.DISCONNECTED)
             else if (newState == BluetoothProfile.STATE_CONNECTED) discover()
         }
 
@@ -212,23 +238,21 @@ internal class BleLink(
 
         // Ask for the size after discovery. A peer doing reverse discovery can also request an MTU.
         // With some peers this callback may still never come: the setup timer then ends the call.
-        override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) = post {
-            if (setup?.stage != Stage.SEARCH) return@post
-            check(status == BluetoothGatt.GATT_SUCCESS)
+        override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) = completed(Stage.SEARCH, status) {
             val service = checkNotNull(gatt.getService(SERVICE))
             rx = checkNotNull(service.getCharacteristic(RX))
             tx = checkNotNull(service.getCharacteristic(TX))
             worker.removeCallbacks(timeout)
-            setup.advance(Stage.SIZE, SystemClock.elapsedRealtime())
+            setup?.advance(Stage.SIZE, SystemClock.elapsedRealtime())
             if (mtu > 23 || !gatt.requestMtu(517)) subscribe()
             else worker.postDelayed(subscribeStep, 3000)
         }
 
-        override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) = post {
-            if (setup?.stage != Stage.SUBSCRIBE) return@post
-            check(descriptor.uuid == CCC && status == BluetoothGatt.GATT_SUCCESS)
-            activate()
-        }
+        override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) =
+            completed(Stage.SUBSCRIBE, status) {
+                check(descriptor.uuid == CCC)
+                activate()
+            }
 
         override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
             worker.post { sent(status) }

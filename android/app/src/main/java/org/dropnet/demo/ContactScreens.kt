@@ -73,8 +73,8 @@ class ContactScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
     private lateinit var page: WideScroll
     private lateinit var note: TextView
     private lateinit var state: TextView
-    private lateinit var showMine: Button
-    private lateinit var showMineLater: View
+    private lateinit var stop: Button
+    private lateinit var useScan: Button
     private lateinit var write: Button
     private lateinit var explanation: TextView
     private lateinit var how: TextView
@@ -92,12 +92,13 @@ class ContactScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
                 visibility = View.GONE
             }
             state = words("", R.style.Words_State, 12)
-            showMine = button(R.string.my_code_show, icon = R.drawable.ic_qr, above = 16) { ui.open(Place.MY_CODE) }
             write = button(R.string.message_write, icon = R.drawable.ic_edit, above = 16) { ui.showChat(who) }
-            showMineLater = row(R.drawable.ic_qr, R.string.my_code_show, R.string.my_code_show_why) { ui.open(Place.MY_CODE) }
+            row(R.drawable.ic_qr, R.string.my_code_show, R.string.my_code_show_why) { ui.open(Place.MY_CODE) }
 
             section(R.string.number_title)
             explanation = words("")
+            stop = button(R.string.stop_previous, R.style.Action_Danger) { stopPrevious() }
+            useScan = button(R.string.use_scan, icon = R.drawable.ic_scan) { verifyScan() }
             how = words("")
             number = put(SafetyNumber(ui), 16)
             answers = put(Column(ui)).apply {
@@ -121,10 +122,9 @@ class ContactScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         if (old != null && old.shownKey != person.shownKey) ui.say(R.string.number_new)
         bar.title.text = person.name
         val verified = person.state == ContactState.VERIFIED
-        // Just added in person: the other one has to scan too, before anything is written.
-        val first = verified && args.getString(ADDED) == AddResult.ADDED.name
-        showMine.visibility = if (first) View.VISIBLE else View.GONE
-        showMineLater.visibility = if (first) View.GONE else View.VISIBLE
+        val changed = person.state == ContactState.KEY_CHANGED
+        stop.visibility = if (changed) View.VISIBLE else View.GONE
+        useScan.visibility = if (changed && args.getString(SCAN) == person.shownKey.contactCode()) View.VISIBLE else View.GONE
         note.visibility = args.getString(ADDED)?.let {
             note.text = Words.added(ui, AddResult.valueOf(it), person)
             View.VISIBLE
@@ -144,19 +144,36 @@ class ContactScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         answers.visibility = if (verified) View.GONE else View.VISIBLE
     }
 
+    private fun stopPrevious() {
+        ask({ it.cancelPending(who) }) { count ->
+            ui.say(if (count > 0) R.string.previous_stopped else R.string.cancel_too_late)
+            refresh()
+        }
+    }
+
+    private fun verifyScan() {
+        val shown = contact ?: return
+        if (shown.shownKey.contactCode() == args.getString(SCAN)) verify(shown)
+    }
+
+    private fun verify(shown: Contact) {
+        ask({ it.verify(who, shown.shownKey) }) { done ->
+            if (done) {
+                args.remove(ADDED)
+                args.remove(SCAN)
+            }
+            ui.say(if (done) R.string.confirm_done else R.string.number_new)
+            refresh()
+        }
+    }
+
     /** The answer counts for the number that is on the screen, whatever happened to the contact meanwhile. */
     private fun confirm() {
         val shown = contact ?: return
         ui.ask {
             setTitle(text(R.string.confirm_title, shown.name))
             setMessage(R.string.confirm_text)
-            setPositiveButton(R.string.confirm_yes) { _, _ ->
-                ask({ it.verify(who, shown.shownKey) }) { done ->
-                    if (done) args.remove(ADDED)
-                    ui.say(if (done) R.string.confirm_done else R.string.number_new)
-                    refresh()
-                }
-            }
+            setPositiveButton(R.string.confirm_yes) { _, _ -> verify(shown) }
             setNegativeButton(R.string.not_yet, null)
         }
     }
@@ -213,8 +230,10 @@ class ContactScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
     companion object {
         private const val CONTACT = "contact"
         private const val ADDED = "added"
-        fun args(contact: Long, added: AddResult? = null) = Bundle().apply {
+        private const val SCAN = "confirmedScan"
+        fun args(contact: Long, added: AddResult? = null, scan: String? = null) = Bundle().apply {
             putLong(CONTACT, contact)
+            scan?.let { putString(SCAN, it) }
             added?.let { putString(ADDED, it.name) }
         }
     }
@@ -363,7 +382,13 @@ class AddScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
             val contact = added.contact
             when (added.result) {
                 AddResult.ADDED, AddResult.UNCHANGED, AddResult.REPLACED, AddResult.KEY_CHANGED ->
-                    if (contact != null) ui.replace(this, Place.CONTACT, ContactScreen.args(contact.id, added.result)) else ui.close(this)
+                    when {
+                        contact == null -> ui.close(this)
+                        inPerson && contact.state == ContactState.VERIFIED && added.result == AddResult.ADDED ->
+                            ui.replace(this, Place.CHAT, ChatScreen.args(contact.id))
+                        else -> ui.replace(this, Place.CONTACT, ContactScreen.args(contact.id, added.result,
+                            if (inPerson && contact.state == ContactState.KEY_CHANGED) code else null))
+                    }
                 AddResult.DUPLICATE_KEY, AddResult.SELF, AddResult.INVALID_CODE, AddResult.INVALID_NAME, AddResult.NAME_TAKEN ->
                     say(Words.added(ui, added.result, null))
             }

@@ -35,6 +35,8 @@ final class StubNode: NodeAPI {
     func messages(contact: Int64, limit: Int) throws -> [ChatMessage] { [] }
     func markRead(contact: Int64) throws {}
     func send(contact: Int64, text: String, days: Int) throws -> SendResult { .saved }
+    func send(to recipients: [Contact], text: String, days: Int) throws -> SendResult { .saved }
+    func cancelOutstanding(for shown: Contact) throws -> Int? { nil }
     func cancel(message: Int64) throws -> Bool { false }
     func delete(message: Int64) throws -> Bool { false }
     func contacts() throws -> [Contact] { [] }
@@ -51,7 +53,8 @@ final class StubNode: NodeAPI {
     func maintain() throws -> Int64 { maintained += 1; return due() }
 }
 
-final class StubTransport: Transport {
+final class StubTransport: BluetoothTransport {
+    var advertisingState = LinkState.off
     var state = LinkState.off
     var calls: [String] = []
     func start() { calls.append("start") }
@@ -62,6 +65,81 @@ final class StubTransport: Transport {
 }
 
 final class EngineTests: XCTestCase {
+    func testAlertPermissionWaitsForFirstSavedMessage() {
+        var alerts = ReplyAlerts()
+        for result: SendResult? in [nil, .notVerified, .noIdentity, .full, .empty, .tooLong] {
+            XCTAssertFalse(alerts.shouldAsk(after: result))
+        }
+        XCTAssertTrue(alerts.shouldAsk(after: .saved))
+        XCTAssertFalse(alerts.shouldAsk(after: .saved))
+    }
+
+    func testOnlyExplicitBooleanOptsIn() {
+        for invalid: Any? in [nil, "YES", "true", 1, 1.0, ["true"], NSNull(), false] {
+            XCTAssertFalse(savedChoice(invalid))
+        }
+        XCTAssertTrue(savedChoice(true))
+        XCTAssertTrue(savedChoice(NSNumber(value: true)))
+    }
+
+    func testSeparateBluetoothRolesAndFreshness() {
+        let radio = StubTransport(), network = StubTransport(), now = Date()
+        network.state = .on
+        radio.state = .denied
+        radio.advertisingState = .starting
+        let pending = LinkStatus(radio, network, connections: 1)
+        XCTAssertEqual(pending.search, .denied)
+        XCTAssertEqual(pending.advertising, .starting)
+        XCTAssertEqual(pending.network, .on)
+        XCTAssertEqual(pending.connections, 1)
+        XCTAssertNil(pending.bluetoothCheck(at: now).confirmed)
+        radio.advertisingState = .on
+        let check = LinkStatus(radio, network, connections: 0).bluetoothCheck(at: now)
+        XCTAssertEqual(check.confirmed, now)
+        XCTAssertEqual(check.stale, now.addingTimeInterval(300))
+        radio.state = .on
+        radio.advertisingState = .failed
+        XCTAssertEqual(LinkStatus(radio, network, connections: 0).bluetoothCheck(at: now).confirmed, now)
+        XCTAssertNil(LinkStatus().bluetoothCheck(at: now).confirmed)
+    }
+
+    func testOnlyTypedReportFieldsCanBeShared() {
+        var clock: Int64 = 123456789
+        let log = EventLog { clock }
+        log.add("private")
+        let driver = LinkDriver(session: ScriptedSession(out: [], expected: 1), framing: ValueFraming(), now: clock + 500)
+        clock += 2500
+        log.ended(.central, driver: driver, outcome: .moved, reason: "private", mtu: 244)
+        var links = LinkStatus()
+        links.search = .on
+        links.advertising = .failed
+        links.network = .lookingOnly
+        links.connections = 2
+        let report = log.report(version: "0.7.0 (4)", system: .iOS, major: 17, carrier: false, requested: true,
+                                links: links, counters: ["envelopes_stored": 3, "private": 1])
+        XCTAssertEqual(report, """
+            DropNet 0.7.0 (4)
+            iOS 17
+            role=participant
+            requested=true
+            bluetooth_search=on
+            bluetooth_advertising=failed
+            network=lookingOnly
+            connections=2
+            elapsed_s=2
+
+            envelopes_stored=3
+
+            +2.5 s central sent=0 received=0 receipts=0 bytes=0 2.0 s moved
+
+            """)
+        XCTAssertTrue(log.lines.last?.contains("mtu=244") == true)
+        let other = log.report(version: "private", system: .macOS, major: 14, carrier: true, requested: false,
+                               links: LinkStatus(), counters: [:])
+        XCTAssertTrue(other.hasPrefix("DropNet ?\nmacOS 14\nrole=carrier\nrequested=false\n"))
+        XCTAssertFalse(other.contains("private"))
+    }
+
     private func milliseconds() -> Int64 { Int64(DispatchTime.now().uptimeNanoseconds / 1_000_000) }
 
     func testBluetoothCommandsPauseAndAlwaysConfirmTheLastValue() throws {

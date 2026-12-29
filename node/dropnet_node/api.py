@@ -59,7 +59,11 @@ class AddResult(Enum):
     NAME_TAKEN = 'name_taken'
 
 
+MAX_RECIPIENTS = 10
+
+
 class SendResult(Enum):
+    INVALID_CONTACTS = 'invalid_contacts'
     SAVED, NOT_VERIFIED, NO_IDENTITY = 'saved', 'not_verified', 'no_identity'
     EMPTY, TOO_LONG, FULL = 'empty', 'too_long', 'full'
 
@@ -81,11 +85,13 @@ class ChatMessage:
     expires: int
     state: MessageState
     taken_by: int = 0
-    """Neighbours that took an own message; not a delivery receipt."""
+    """Storage reports for an own message. One neighbour can report several times."""
     unsupported: bool = False
     """A kind of message this version cannot show; `text` is empty."""
     unread: bool | None = None
     """None when only the total for the conversation is available."""
+    prior_code: bool | None = False
+    """Own message for an earlier contact code. None for history without this information."""
 
 
 @dataclass(frozen=True)
@@ -100,7 +106,7 @@ class Overview:
     carried: int
     """Envelopes of others on board."""
     travelling: int
-    """Own messages that still travel."""
+    """Total own messages waiting or travelling."""
     capacity: int
     bytes: int
     encounters: int
@@ -168,6 +174,10 @@ class NodeApi(Protocol):
     def mark_read(self, contact: int) -> None: ...
     def send(self, contact: int, text: str, days: int) -> SendResult:
         """`days` is 1, 3 or 7. The message is durable and on its way when this returns SAVED."""
+    def send_many(self, contacts: list[int], text: str, days: int) -> SendResult:
+        """One independently sealed message per verified contact, all or none."""
+    def cancel_pending(self, contact: int, shown: PublicIdentity) -> int | None:
+        """Stop all outstanding sends while a code change is pending. None if the contact changed."""
     def cancel(self, message: int) -> bool:
         """Stops an own message and asks carriers to drop it. False if it is no longer on its way."""
     def delete(self, message: int) -> bool:

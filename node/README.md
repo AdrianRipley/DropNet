@@ -57,7 +57,18 @@ dropnet run        # starts, and opens its page in the browser. Ctrl+C stops it
 dropnet --help     # all the commands
 ```
 
-Everything can be done from the page. From a terminal, also while the program runs:
+The packaged program and `dropnet run` open a welcome page on this computer. Bluetooth,
+local network discovery and advertising wait for your choice. You can stay paused. Closing
+the page leaves the program running. Use **Network → Stop the program** or press Ctrl+C in
+the terminal. To change your choice later, open **Network**. Use `--no-page` only after
+choosing, or when starting a carrier.
+
+DropNet remembers your choice. A missing or unreadable choice leaves the program paused.
+Older versions also saved “on” when nobody had chosen. In that case the page asks once
+after updating. An existing pause is kept. Running with `--carrier`, starting the standalone
+carrier or installing the service explicitly requests participation unless already paused.
+
+You can also use these commands while the program runs.
 
 | Command | What it does |
 | --- | --- |
@@ -65,10 +76,26 @@ Everything can be done from the page. From a terminal, also while the program ru
 | `dropnet status` | shows links, numbers and contacts; `--report` prints the test report |
 | `dropnet code` | shows your code, to give to others |
 | `dropnet add NAME CODE` | adds a contact, and verifies it when you have compared the safety number |
-| `dropnet send NAME` | asks for a message and sends it |
+| `dropnet send NAME` | asks for a message and queues it |
+| `dropnet send --also SECOND --also THIRD FIRST` | asks once and queues three separate messages |
+| `dropnet cancel-pending NAME` | cancels pending messages while a changed code blocks the contact |
 | `dropnet messages [NAME]` | shows the chats, or all unread messages and the latest ones of a chat |
 | `dropnet export FILE`, `import FILE` | carries messages with a USB stick; a large file may have to be imported more than once, and the command says so |
 | `dropnet erase` | deletes identity, contacts and messages |
+
+In a chat you can choose up to ten different verified contacts, including the current one.
+The command accepts up to nine `--also` options. Each message takes one place in the queue.
+If they do not all fit, none are queued. Each is sealed separately with its own status in its
+own chat. There is no group or recipient list in the messages.
+
+**Waiting** means nobody has reported storing a copy. **Travelling** counts storage reports.
+One device can report more than once. **Delivered** means a matching receipt arrived. It
+does not say whether anyone read the message. A message for an earlier code keeps that label
+even if its receipt arrives later. Older history can show that the code is unknown.
+
+After a verified code changes, compare the safety number again, even if the old code returns.
+Earlier sends continue unless you cancel them. Copies already handed over may still reach
+the old phone.
 
 Each import inspects at most 100,000 items, including duplicates and skipped sizes. If the file
 continues, the page and command report that it is too large. The command returns 1. Items already
@@ -97,7 +124,8 @@ Bluetooth:
 
 ## A computer that is always on
 
-A Raspberry Pi without screen can carry other people's messages, without an identity of its own:
+A computer without a screen can carry other people's messages without an identity of its own.
+The [carrier guide](../docs/LINUX_CARRIER.md) covers equipment, a first check and costs.
 
 ```sh
 dropnet service install --carrier --always-on
@@ -108,9 +136,23 @@ starts with the computer (Linux with systemd), even if nobody logs in. `--always
 switch Bluetooth on. Of your home folder the service sees only its own data and the program; on systems that
 do not allow this, the command says so.
 
-- **Check the time first.** A computer without a battery for its clock, like most Raspberry Pi, can start with a
-  wrong time when it has no Internet, and messages have an expiry time. See it with `date` before you write or
-  carry messages; to correct it: `sudo date -s "2026-12-31 18:30"`.
+- **Check the time first.** A Linux carrier waits if its clock is before 28 December 2026 UTC or
+  over an hour behind its last recorded time. It stops exchanging messages, including by file,
+  and keeps stored messages until it can check expiry again. See `dropnet status`. After you
+  correct the time it checks again within about five seconds and resumes if enabled. A clock set
+  too far ahead can still expire messages early. If the time stays behind the recorded one for a
+  whole day of running, the program accepts it, so one wrong jump ahead cannot stop a carrier for good.
+- **More frequent searches while moving.** On a powered carrier add `--scan-every-4s` to
+  `run --carrier` or `service install --carrier`. It requests 0.62 seconds of Bluetooth scanning
+  followed by a 3.38 second pause. The default is one second followed by nine seconds, changing
+  to four seconds on and four off for a minute after finding a neighbour. Calls, setup and
+  retries affect the timing. The option replaces both default rhythms and can cost more power.
+- **Check the report.** Preview it under **Network** or print it with `dropnet status --report`.
+  DropNet does not send it. It shows link roles and states, recent encounters, storage, counters
+  and time since start. Outage is time with exchanges enabled and no link reporting it works, including
+  waiting for the clock. On Linux, look for a subscription request and whether it was accepted
+  or refused. The last stage shows how far a call got. Compare elapsed times with the other
+  side. A Bluetooth connection alone does not tell DropNet which service the caller wanted.
 - **The page from another computer.** The page answers only on the computer where the program runs. From another
   one you need SSH access to it with the same user: enter with `ssh`, run `dropnet open`, and it says which
   command to give on your computer and which address to open there. Every address works once and for ten

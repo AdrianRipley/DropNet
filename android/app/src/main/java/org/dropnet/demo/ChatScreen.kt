@@ -45,10 +45,7 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
     private lateinit var blockedText: TextView
     private lateinit var draftKept: TextView
     private lateinit var blockedButton: Button
-    private lateinit var composer: View
-    private lateinit var field: EditText
-    private lateinit var room: TextView
-    private lateinit var send: ImageButton
+    private lateinit var composer: Composer
     private val footer = WideFrame(ui)
     private var name = ""
     private var messages = emptyList<ChatMessage>()
@@ -107,44 +104,25 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
             blockedButton = button(R.string.verify_go, icon = R.drawable.ic_verified) { ui.open(Place.CONTACT, ContactScreen.args(contact)) }
             visibility = View.GONE
         }
-        composer = ui.layoutInflater.inflate(R.layout.composer, footer, false).apply { visibility = View.GONE }
         footer.addView(blocked)
-        footer.addView(composer)
         footer.setBackgroundColor(ui.getColor(R.color.rain_canvas))
-        prepareComposer()
+        composer = Composer(ui, footer, args, { contact !in Memory.sending }, { text ->
+            if (text.isEmpty()) Memory.drafts.remove(contact) else Memory.drafts[contact] = text
+        }, ::send)
+        composer.view.visibility = View.GONE
+        composer.show(Memory.drafts[contact].orEmpty())
         return stacked(bar, body, footer)
     }
 
-    private fun prepareComposer() {
-        field = composer.findViewById(R.id.field)
-        room = composer.findViewById(R.id.room)
-        send = composer.findViewById(R.id.send)
-        showLifetime()
-        composer.findViewById<View>(R.id.lifetime).setOnClickListener { askLifetime() }
-        showDraft()
-        field.setSelection(args.getInt(CURSOR, field.length()).coerceIn(0, field.length()))
-        field.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(text: CharSequence, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(text: CharSequence, start: Int, before: Int, count: Int) = Unit
-            override fun afterTextChanged(text: Editable) {
-                if (text.isEmpty()) Memory.drafts.remove(contact) else Memory.drafts[contact] = text.toString()
-                showRoom()
-            }
-        })
-        send.setOnClickListener { send() }
-        showRoom()
-    }
-
     override fun save(): Bundle {
-        if (view != null) args.putInt(CURSOR, field.selectionEnd)
+        if (view != null) composer.save()
         return super.save()
     }
 
     // Reading
 
     override fun refresh() {
-        showDraft()
-        showRoom()
+        composer.show(Memory.drafts[contact].orEmpty())
         load({ node ->
             val person = node.contacts().firstOrNull { it.id == contact }
             val found = if (person == null) emptyList() else node.messages(contact, limit)
@@ -195,9 +173,11 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
      */
     private fun showNext(data: Data) {
         // Without keys the words in place of the field say enough.
-        val going = messages.lastOrNull { it.state != MessageState.RECEIVED }?.state?.takeIf { data.identity && Words.onItsWay(it) }
-        val missing = Status.of(ui, data.overview).takeIf { data.identity && it.problem && messages.any { m -> m.state == MessageState.WAITING } }
-        val met = messages.any { it.state == MessageState.RECEIVED || it.state == MessageState.DELIVERED }
+        val open = data.identity && data.contact?.state == ContactState.VERIFIED
+        val going = messages.lastOrNull { it.state != MessageState.RECEIVED && it.currentCode == true }?.state
+            ?.takeIf { open && Words.onItsWay(it) }
+        val missing = Status.of(ui, data.overview).takeIf { open && it.problem && messages.any { m -> m.state == MessageState.WAITING && m.currentCode == true } }
+        val met = messages.any { it.currentCode == true && (it.state == MessageState.RECEIVED || it.state == MessageState.DELIVERED) }
         status.visibility = if (missing == null) View.GONE else View.VISIBLE
         missing?.let(status::show)
         hint.visibility = if (going == null || met || missing != null) View.GONE else View.VISIBLE
@@ -222,12 +202,12 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         }
         val states = before.associate { it.id to it.state }
         messages.lastOrNull { it.id in states && states[it.id] != it.state }
-            ?.let { list.announceForAccessibility(text(R.string.announce_state, text(Words.stateName(it.state)))) }
+            ?.let { list.announceForAccessibility(text(R.string.announce_state, Words.state(ui, it))) }
     }
 
     private fun showFooter(person: Contact, identity: Boolean) {
         val open = identity && person.state == ContactState.VERIFIED
-        composer.visibility = if (open) View.VISIBLE else View.GONE
+        composer.view.visibility = if (open) View.VISIBLE else View.GONE
         blocked.visibility = if (open) View.GONE else View.VISIBLE
         val changed = identity && person.state == ContactState.KEY_CHANGED
         blockedText.setTextColor(ui.getColor(if (changed) R.color.rain_alert_ink else R.color.rain_text))
@@ -245,7 +225,7 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
 
     private fun details(message: ChatMessage) = ui.ask {
         val mine = message.state != MessageState.RECEIVED
-        setTitle(Words.stateName(message.state))
+        setTitle(Words.state(ui, message))
         val lines = mutableListOf(text(if (message.unsupported) R.string.meaning_unsupported else Words.stateMeaning(message.state)))
         lines += text(R.string.details_written, Words.dayAndHour(ui, message.created))
         if (!mine) lines += text(R.string.details_arrived, Words.dayAndHour(ui, message.received))
@@ -259,7 +239,7 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
 
     private fun askCancel(message: ChatMessage) = ui.ask {
         setTitle(R.string.cancel_title)
-        setMessage(R.string.cancel_text)
+        setMessage(R.string.meaning_cancelled)
         setPositiveButton(R.string.message_cancel) { _, _ ->
             ask({ it.cancel(message.id) }) { done -> if (!done) ui.say(R.string.cancel_too_late); refresh() }
         }
@@ -277,49 +257,9 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
 
     // Writing
 
-    private fun showDraft() {
-        val draft = Memory.drafts[contact].orEmpty()
-        if (field.text.toString() == draft) return
-        field.setText(draft)
-        field.setSelection(field.length())
-    }
-
-    private fun showRoom() {
-        val text = field.text.toString()
-        val left = MAX_BYTES - text.toByteArray().size
-        room.visibility = if (left <= SHOW_ROOM_BELOW) View.VISIBLE else View.GONE
-        room.text = if (left >= 0) text(R.string.room_left, left, MAX_BYTES) else text(R.string.room_over, -left)
-        room.setTextAppearance(if (left >= 0) R.style.Words_Soft else R.style.Words_Problem)
-        send.isEnabled = left >= 0 && text.isNotBlank() && contact !in Memory.sending
-    }
-
-    private var lifetime: Int
-        get() = Choices.lifetime(ui)
-        set(value) = Choices.setLifetime(ui, value)
-
-    private fun showLifetime() {
-        val days = Words.days(ui, lifetime)
-        field.hint = text(R.string.message_hint, days)
-        composer.findViewById<View>(R.id.lifetime).contentDescription = text(R.string.lifetime_button, days)
-    }
-
-    private fun askLifetime() = ui.ask {
-        setTitle(R.string.lifetime_title)
-        val names = LIFETIMES.map { Words.days(ui, it) + "\n" + text(when (it) { 1 -> R.string.lifetime_1; 3 -> R.string.lifetime_3; else -> R.string.lifetime_7 }) }
-        setSingleChoiceItems(names.map { it.split("\n").let { (title, detail) -> ui.titled(title, detail) } }.toTypedArray(),
-            LIFETIMES.indexOf(lifetime)) { dialog, index ->
-            lifetime = LIFETIMES[index]
-            showLifetime()
-            dialog.dismiss()
-        }
-        setNegativeButton(R.string.close, null)
-    }
-
-    private fun send() {
-        val written = field.text.toString()
-        val days = lifetime
+    private fun send(written: String, days: Int) {
         if (!Memory.sending.add(contact)) return
-        showRoom()
+        composer.update()
         val screen = this
         // Not through ask(): the draft must go away also if the phone is turned before the answer comes.
         ui.host.ask({ it.send(contact, written.trim(), days) }) { answer ->
@@ -327,8 +267,7 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
             val result = answer.getOrNull()
             if (result == SendResult.SAVED && Memory.drafts[contact] == written) Memory.drafts.remove(contact)
             if (ui.has(screen)) {
-                showDraft()
-                showRoom()
+                composer.show(Memory.drafts[contact].orEmpty())
                 if (result == SendResult.SAVED) { toEnd(); firstTime = true; refresh() }
                 else ui.say(if (result == null) R.string.error_node else Words.notSent(result))
             } else Memory.listener?.invoke()
@@ -374,7 +313,7 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
             }
             view.contentDescription = listOfNotNull(if (newDay) day.text else null,
                 if (mine) text(R.string.from_you) else text(R.string.from_them, name), content,
-                if (mine) text(R.string.time_and_state, time, state) else time).joinToString("\n")
+                if (mine || message.currentCode != true) text(R.string.time_and_state, time, state) else time).joinToString("\n")
             return view
         }
     }
@@ -382,11 +321,82 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
     companion object {
         private const val CONTACT = "contact"
         private const val LIMIT = "limit"
-        private const val CURSOR = "cursor"
         private const val PAGE = 200
-        private const val MAX_BYTES = 800
-        private const val SHOW_ROOM_BELOW = 120
-        private val LIFETIMES = listOf(1, 3, 7)
         fun args(contact: Long) = Bundle().apply { putLong(CONTACT, contact) }
+    }
+}
+
+/** The same editor, byte budget and lifetime for a chat or several separate messages. */
+internal class Composer(
+    private val ui: ScreenActivity, parent: ViewGroup, private val args: Bundle,
+    private val ready: () -> Boolean, changed: (String) -> Unit, submit: (String, Int) -> Unit,
+) {
+    val view: View = ui.layoutInflater.inflate(R.layout.composer, parent, false)
+    private val field = view.findViewById<EditText>(R.id.field)
+    private val room = view.findViewById<TextView>(R.id.room)
+    private val send = view.findViewById<ImageButton>(R.id.send)
+
+    init {
+        parent.addView(view)
+        showLifetime()
+        view.findViewById<View>(R.id.lifetime).setOnClickListener { askLifetime() }
+        field.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(text: CharSequence, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(text: CharSequence, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(text: Editable) {
+                changed(text.toString())
+                update()
+            }
+        })
+        send.setOnClickListener { submit(field.text.toString(), lifetime) }
+    }
+
+    fun save() = args.putInt(CURSOR, field.selectionEnd)
+
+    fun show(draft: String) {
+        if (field.text.toString() != draft) {
+            field.setText(draft)
+            field.setSelection(args.getInt(CURSOR, field.length()).coerceIn(0, field.length()))
+            args.remove(CURSOR)
+        }
+        update()
+    }
+
+    fun update() {
+        val text = field.text.toString()
+        val left = MAX_BYTES - text.toByteArray().size
+        room.visibility = if (left <= SHOW_ROOM_BELOW) View.VISIBLE else View.GONE
+        room.text = if (left >= 0) ui.getString(R.string.room_left, left, MAX_BYTES) else ui.getString(R.string.room_over, -left)
+        room.setTextAppearance(if (left >= 0) R.style.Words_Soft else R.style.Words_Problem)
+        send.isEnabled = left >= 0 && text.isNotBlank() && ready()
+    }
+
+    private var lifetime: Int
+        get() = Choices.lifetime(ui)
+        set(value) = Choices.setLifetime(ui, value)
+
+    private fun showLifetime() {
+        val days = Words.days(ui, lifetime)
+        field.hint = ui.getString(R.string.message_hint, days)
+        view.findViewById<View>(R.id.lifetime).contentDescription = ui.getString(R.string.lifetime_button, days)
+    }
+
+    private fun askLifetime() = ui.ask {
+        setTitle(R.string.lifetime_title)
+        val names = LIFETIMES.map { Words.days(ui, it) + "\n" + ui.getString(when (it) { 1 -> R.string.lifetime_1; 3 -> R.string.lifetime_3; else -> R.string.lifetime_7 }) }
+        setSingleChoiceItems(names.map { it.split("\n").let { (title, detail) -> ui.titled(title, detail) } }.toTypedArray(),
+            LIFETIMES.indexOf(lifetime)) { dialog, index ->
+            lifetime = LIFETIMES[index]
+            showLifetime()
+            dialog.dismiss()
+        }
+        setNegativeButton(R.string.close, null)
+    }
+
+    private companion object {
+        const val CURSOR = "cursor"
+        const val MAX_BYTES = 800
+        const val SHOW_ROOM_BELOW = 120
+        val LIFETIMES = listOf(1, 3, 7)
     }
 }

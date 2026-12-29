@@ -80,6 +80,33 @@ class Case(unittest.IsolatedAsyncioTestCase):
 
 
 class LifeTest(Case):
+    async def test_no_links_before_choice_and_both_choices_survive(self):
+        for raw in ('', '{', '{"running":true}', '{"running":1,"chosen":true}',
+                    '{"running":true,"chosen":"yes"}', '{"running":"true"}',
+                    '{"running":false,"running":true,"chosen":true}'):
+            (self.folder / app.SETTINGS).write_text(raw)
+            program = self.program()
+            self.assertTrue(views.state(program)['welcome'])
+            with mock.patch.object(Link, 'start') as start:
+                task = await self.running(program)
+                await asyncio.sleep(.02)
+                self.assertFalse(program.running)
+                start.assert_not_called()
+            program.quit()
+            await task
+        program = self.program()
+        self.assertTrue(program.welcome)
+        await program.set_running(True)
+        program.close()
+        again = self.program()
+        self.assertTrue(again.running)
+        self.assertFalse(again.welcome)
+        await again.set_running(False)
+        again.close()
+        paused = self.program(start=True)
+        self.assertFalse(paused.running or paused.welcome)
+        paused.close()
+
     async def test_close_failure_releases_the_folder(self):
         program = self.program()
         page = mock.Mock(port=1, secret='secret', close=mock.AsyncMock(side_effect=OSError))
@@ -102,7 +129,7 @@ class LifeTest(Case):
         self.assertIs(previous, loop.get_exception_handler())
 
     async def test_order_and_files(self):
-        program = self.program()
+        program = self.program(start=True)
         task = await self.running(program)
         await until(lambda: all(link.state == 'on' for link in program.links()))
         self.assertEqual(self.kept('page.json'), {'port': program.page.port, 'secret': program.page.secret})
@@ -118,7 +145,7 @@ class LifeTest(Case):
         self.program().close()  # the folder is free
 
     async def test_the_choice_of_the_user_survives(self):
-        program = self.program()
+        program = self.program(start=True)
         task = await self.running(program)
         await program.set_running(False)
         self.assertEqual({link['state'] for link in views.state(program)['links']}, {'off'})
@@ -137,7 +164,7 @@ class LifeTest(Case):
         async def forever(link):
             await asyncio.Event().wait()
         with mock.patch.object(Link, 'start', forever):
-            program = self.program()
+            program = self.program(start=True)
             task = await self.running(program)
             program.quit()
             async with asyncio.timeout(5):
@@ -145,7 +172,7 @@ class LifeTest(Case):
 
     async def test_a_link_that_fails_does_not_stop_the_rest(self):
         failing = mock.AsyncMock(side_effect=OSError('10.1.2.3'))
-        program = self.program()
+        program = self.program(start=True)
         program._links[LinkKind.BLUETOOTH].start = program._links[LinkKind.BLUETOOTH].stop = failing
         task = await self.running(program)
         await until(lambda: 'bluetooth start failed: OSError' in program.report())
@@ -158,7 +185,7 @@ class LifeTest(Case):
     async def test_full_disk(self):
         def full(*_):
             raise OSError(28, 'full')
-        program = self.program()
+        program = self.program(start=True)
         with mock.patch.object(app, 'write_private', full):
             await self.running(program)
             await until(lambda: all(link.state == 'on' for link in program.links()))
@@ -202,7 +229,7 @@ class LifeTest(Case):
         self.assertFalse((self.folder / 'page.json').exists())
 
     async def test_the_last_choice_is_written_at_the_end(self):
-        program = self.program()
+        program = self.program(start=True)
         task = await self.running(program)
         with mock.patch.object(app, 'write_private', side_effect=OSError(28, 'full')), self.assertRaises(OSError):
             await program.set_running(False)
@@ -211,8 +238,8 @@ class LifeTest(Case):
         self.assertIs(self.kept('program.json')['running'], False)
 
     def test_what_kind_of_node_it_is_from_the_first_moment(self):
-        self.program(carrier=True, always_on=True).close()  # it never ran
-        self.assertEqual(self.kept('program.json'), {'running': True, 'carrier': True, 'always_on': True})
+        self.program(carrier=True, always_on=True, start=True).close()  # it never ran
+        self.assertEqual(self.kept('program.json'), {'running': True, 'chosen': True, 'carrier': True, 'always_on': True})
 
     def test_the_address_left_by_a_killed_program(self):
         self.program().close()
@@ -221,7 +248,7 @@ class LifeTest(Case):
         self.assertFalse((self.folder / 'page.json').exists())
 
     async def test_nothing_starts_after_quit(self):
-        program = self.program()
+        program = self.program(start=True)
         task = await self.running(program)
         await until(lambda: all(link.state == 'on' for link in program.links()))
         program.quit()
@@ -248,6 +275,34 @@ class LifeTest(Case):
 
 
 class UpkeepTest(Case):
+    @unittest.skipUnless(sys.platform == 'linux', 'Linux carrier')
+    async def test_carrier_waits_for_the_clock_and_recovers_without_forgetting_pause(self):
+        good = app.CLOCK_FLOOR + 3 * 86_400_000
+        wall = [0]
+        with mock.patch('dropnet_node.node.time.time_ns', lambda: wall[0] * 1_000_000), \
+                mock.patch.object(app, 'CLOCK_RECHECK', .02):
+            program = self.program(carrier=True, start=True)
+            task = await self.running(program)
+            self.assertTrue(views.state(program)['clockWaiting'])
+            self.assertIn('clock_waiting=1', program.report())
+            self.assertEqual({'off'}, {link.state for link in program.links()})
+            wall[0] = good
+            await until(lambda: all(link.state == 'on' for link in program.links()))
+            self.assertFalse(views.state(program)['clockWaiting'])
+            wall[0] -= 2 * 86_400_000
+            await until(lambda: all(link.state == 'off' for link in program.links()))
+            self.assertTrue(views.state(program)['clockWaiting'])
+            program.quit()
+            await task
+            again = self.program(carrier=True, start=True)
+            await self.running(again)
+            self.assertTrue(again.clock_waiting)
+            await again.set_running(False)
+            wall[0] = good
+            await until(lambda: not again.clock_waiting)
+            self.assertFalse(again.running)
+            self.assertEqual({'off'}, {link.state for link in again.links()})
+
     async def test_when_it_is_due_and_when_something_changes(self):
         program = self.program()
         calls = []
@@ -326,7 +381,7 @@ class EraseTest(Case):
         self.assertEqual({'node.lock'}, {path.name for path in self.folder.iterdir()})
 
     async def test_from_the_page(self):
-        program = self.program()
+        program = self.program(start=True)
         await self.running(program)
         await until(lambda: all(link.state == 'on' for link in program.links()))
         before, links = program.node.me, program._links
@@ -355,12 +410,39 @@ class EraseTest(Case):
 
 
 class ReportTest(Case):
+    def test_only_system_major_and_relative_outage_while_participating(self):
+        program = self.program(start=True)
+        self.addCleanup(program.close)
+        began = program._since
+        program._measure_outage(began)
+        with mock.patch.object(app.platform, 'system', return_value='Linux'), \
+                mock.patch.object(app.platform, 'release', return_value='6.99.private'), \
+                mock.patch.object(app.platform, 'machine', return_value='private'), \
+                mock.patch.object(app.time, 'monotonic', return_value=began + 5):
+            report = program.report()
+        self.assertIn('system: Linux 6\n', report)
+        self.assertNotIn('private', report)
+        self.assertNotIn('python', report)
+        self.assertIn('elapsed=5.0 s outage=5.0 s', report)
+        self.assertIn('encounters_last_hour=0 carried=0 waiting_or_travelling=0 capacity=', report)
+        self.assertIn(' bytes=0', report)
+        program._links[LinkKind.BLUETOOTH].state = 'incoming_only'
+        self.assertAlmostEqual(6, program._measure_outage(began + 6))
+        program.running = False
+        program._links[LinkKind.BLUETOOTH].state = 'off'
+        self.assertAlmostEqual(6, program._measure_outage(began + 20))
+        with mock.patch.object(app.platform, 'system', return_value='Darwin'), \
+                mock.patch.object(app.platform, 'mac_ver', return_value=('14.2.1', (), 'private')):
+            self.assertEqual('macOS 14', app._system())
+        with mock.patch.object(app.platform, 'system', return_value='unknown-private'):
+            self.assertEqual('unknown', app._system())
+
     async def test_nothing_personal(self):
         with tempfile.TemporaryDirectory() as other:
             friend = app.Program(Path(other), app.Options())
             code = friend.node.me.code()
             friend.close()
-        program = self.program()
+        program = self.program(start=True)
         result, contact = program.node.add_contact('Zebedee', code, True)
         self.assertIs(program.node.send(contact.id, 'xylophone at noon', 3), SendResult.SAVED)
         await self.running(program)
@@ -415,7 +497,7 @@ class WithoutLibrariesTest(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as folder, mock.patch.dict(sys.modules, NOT_THERE):
             # Discovery may have loaded the Bluetooth backend before its libraries were hidden.
             sys.modules.pop('dropnet_node.links.bluez', None)
-            program = app.Program(Path(folder), app.Options(loopback=True))
+            program = app.Program(Path(folder), app.Options(loopback=True, start=True))
             task = asyncio.create_task(program.run())
             try:
                 await until(lambda: program.page and all(link.state != 'off' for link in program.links()))

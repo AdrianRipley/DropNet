@@ -44,6 +44,10 @@ For an independent one-hour comparison using the protocol 4 Python encounter
 engine, see [Equal energy trial](ENERGY_TRIAL.md). It needs the sibling
 `node/` source tree and runs without a radio or external packages.
 
+[Store protection](../docs/STORE_PROTECTION.md) compares local admission,
+eviction and offer choices under sustained synthetic load. It includes a
+seeded SQLite check and a complete handoff to an empty phone.
+
 Each output folder contains:
 
 - `report.html`: static self-contained Italian report and SVG plots, no network.

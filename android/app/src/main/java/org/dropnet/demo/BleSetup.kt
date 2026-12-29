@@ -6,8 +6,14 @@ import org.dropnet.core.Session
 /** Monotonic time spent in each part of an outgoing call, including worker queueing. */
 internal class BleSetup(private val start: Long) {
     enum class Stage { CONNECT, SEARCH, SIZE, SUBSCRIBE, FIRST_FRAME }
+    enum class Reason { SETUP_TIMEOUT, STAGE_TIMEOUT, WRITE_TIMEOUT, REJECTED, CALLBACK, DISCONNECTED, STOPPED, ERROR }
     private val entered = LongArray(Stage.entries.size) { start }
     private var firstFrame: Long? = null
+    // A timer can already be ahead of the callback in the storage queue.
+    private class Callback(val at: Long, val status: Int, var dispatched: Long? = null)
+    @Volatile private var search: Callback? = null
+    @Volatile private var subscribe: Callback? = null
+    private var reason: Reason? = null
     var stage = Stage.CONNECT
         private set
 
@@ -21,6 +27,17 @@ internal class BleSetup(private val start: Long) {
         if (firstFrame == null && stage == Stage.FIRST_FRAME) firstFrame = now
     }
 
+    fun failed(why: Reason) { reason = why }
+
+    fun arrived(which: Stage, status: Int, now: Long) {
+        val callback = Callback(now, status)
+        if (which == Stage.SEARCH) search = callback else subscribe = callback
+    }
+
+    fun dispatched(which: Stage, now: Long) {
+        (if (which == Stage.SEARCH) search else subscribe)?.dispatched = now
+    }
+
     fun report(now: Long, outcome: Session.Outcome): String {
         if (outcome != Session.Outcome.FAILED) return ""
         return buildString {
@@ -28,6 +45,17 @@ internal class BleSetup(private val start: Long) {
                 val end = if (i < stage.ordinal) entered[i + 1] else firstFrame ?: now
                 append(' ').append(Stage.entries[i].name.lowercase()).append("_ms=").append(end - entered[i])
             }
+            val phase = if (firstFrame == null) stage.name.lowercase() else "transfer"
+            reason?.let { append(" stage=$phase reason=${it.name.lowercase()}") }
+            fun callback(name: String, result: Callback?) {
+                if (result == null || result.at > now) return
+                append(" ${name}_status=${result.status}")
+                val handled = result.dispatched
+                if (handled == null) append(" ${name}_pending_ms=${now - result.at}")
+                else append(" ${name}_queue_ms=${handled - result.at}")
+            }
+            callback("search", search)
+            callback("subscribe", subscribe)
         }
     }
 }

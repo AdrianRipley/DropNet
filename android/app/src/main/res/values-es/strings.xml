@@ -3,7 +3,6 @@
 <resources>
     <string name="ok">Aceptar</string>
     <string name="back">Atrás</string>
-    <string name="next">Siguiente</string>
     <string name="close">Cerrar</string>
     <string name="copy">Copiar</string>
     <string name="copied">Copiado</string>
@@ -26,22 +25,21 @@
     <string name="tab_contacts">Contactos</string>
     <string name="tab_network">Red</string>
     <string name="chats_title">Chats</string>
-    <string name="welcome_step">%1$d de %2$d</string>
     <string name="welcome_title">Mensajes que viajan con la gente</string>
-    <string name="welcome_1">Lo que escribes se cifra y pasa de un teléfono a otro cuando están cerca, sin Internet.</string>
-    <string name="welcome_2">Pueden pasar horas o días hasta que alguien se acerque a la persona indicada.</string>
-    <string name="welcome_3">Tu teléfono también lleva mensajes de otras personas. No puede leerlos, y las demás tampoco pueden leer los tuyos.</string>
+    <string name="welcome_1">DropNet intercambia mensajes cifrados por Bluetooth sin Internet. El teléfono también transporta mensajes de otras personas sin leerlos.</string>
+    <string name="welcome_2">Versión de prueba. Los mensajes pueden llegar tarde o nunca. No dependas de ella en una emergencia.</string>
+    <string name="welcome_3">En segundo plano, DropNet funciona con la pantalla apagada. Consume algo de batería y puede mostrar una notificación fija.</string>
     <string name="limits_title">Lo que la aplicación no promete</string>
     <string name="limits_1">Es una versión de prueba. Nadie de fuera con conocimientos especializados la ha revisado.</string>
     <string name="limits_2">No dependas de ella en una emergencia.</string>
     <string name="limits_3">Un mensaje puede llegar tarde o no llegar nunca.</string>
     <string name="limits_4">Las personas cercanas pueden notar que tu teléfono participa en la red.</string>
-    <string name="permissions_title">Para encontrar otros teléfonos</string>
-    <string name="permission_bluetooth">Dispositivos cercanos: para encontrar otros teléfonos por Bluetooth e intercambiar mensajes.</string>
+    <string name="permission_bluetooth">Si participas, el teléfono busca otros cercanos y estos pueden detectarlo.</string>
     <string name="permission_location">Ubicación: esta versión de Android la pide para buscar por Bluetooth. DropNet no consulta tu ubicación.</string>
-    <string name="permission_notifications">Notificaciones: para avisarte cuando llegue un mensaje sin mostrar su texto.</string>
+    <string name="permission_notifications">Las notificaciones avisan cuando DropNet está activo o llega un mensaje, sin mostrar su texto. Puedes participar sin ellas.</string>
     <string name="permissions_later">Puedes denegar el permiso y seguir usando la aplicación. Puedes cambiar de idea en «Red».</string>
-    <string name="allow_and_start">Permitir e iniciar</string>
+    <string name="only_open">Solo con la aplicación abierta</string>
+    <string name="also_background">También en segundo plano</string>
     <string name="denied_title">Aún falta el permiso</string>
     <string name="denied_text">Sin él, este teléfono no puede encontrarse con otros. Si Android ya no lo pide, puedes concederlo en Ajustes, en Permisos.</string>
     <string name="status_starting">Iniciando…</string>
@@ -52,7 +50,9 @@
         <item quantity="many">Activa · %d encuentros en la última hora</item>
     </plurals>
     <string name="status_scan_only">Activa, pero solo este teléfono puede buscar a los demás. Ellos no pueden encontrarlo.</string>
-    <string name="status_stopped">La red está detenida. No sale ni llega nada.</string>
+    <string name="status_advertise_only">La búsqueda falló. Los demás teléfonos aún pueden encontrar este.</string>
+    <string name="status_scan_failed">La búsqueda falló. Los demás teléfonos tampoco pueden encontrar este.</string>
+    <string name="status_stopped">En pausa en este teléfono. Las copias ya compartidas pueden seguir viajando.</string>
     <string name="status_bluetooth">Bluetooth está desactivado.</string>
     <string name="status_location">La ubicación está desactivada. Esta versión de Android la necesita para encontrar otros teléfonos.</string>
     <string name="status_permission">Falta un permiso para encontrarse con otros teléfonos.</string>
@@ -69,7 +69,12 @@
     <string name="begin_2">Luego al revés. Hacen falta los dos códigos.</string>
     <string name="begin_3">Escribíos con DropNet abierto en ambos teléfonos. Puede tardar unos minutos.</string>
     <string name="empty_no_chats_title">Aún no hay mensajes</string>
-    <string name="empty_no_chats_text">Escribe a un contacto. El mensaje saldrá en cuanto se acerque otro teléfono con DropNet.</string>
+    <string name="empty_no_chats_text">Escribe a un contacto verificado. Los teléfonos cercanos que participan pueden llevar tu mensaje.</string>
+    <string name="archive_warning">Un archivo antiguo en este teléfono puede contener mensajes sin cifrar. Puede que algunos solo estén allí.</string>
+    <string name="archive_pending">Una base de datos antigua puede contener mensajes legibles. La importación está pendiente.</string>
+    <string name="archive_delete">Eliminar el archivo antiguo</string>
+    <string name="archive_confirm">Solo se eliminará para siempre el archivo antiguo. Se conservarán los chats, contactos y claves actuales.</string>
+    <string name="archive_failed">El archivo antiguo sigue aquí. Inténtalo otra vez.</string>
     <string name="preview_mine">Tú: %1$s</string>
     <plurals name="unread">
         <item quantity="one">%d mensaje sin leer</item>
@@ -83,19 +88,29 @@
     </plurals>
     <string name="pick_title">¿A quién quieres escribir?</string>
     <string name="pick_shared">Elige un contacto. El texto aparece en el campo del mensaje. Tú decides si lo envías.</string>
+    <string name="pick_many">Escribir a varios contactos</string>
+    <string name="pick_limit">Elige hasta 10 contactos verificados. Cada uno recibe un mensaje separado y no ve a los demás destinatarios.</string>
+    <string name="pick_count">Mensajes separados · %d</string>
+    <string name="selected">Seleccionado</string>
     <string name="state_received">Recibido</string>
     <string name="state_waiting">En espera</string>
     <string name="state_travelling">En camino</string>
-    <string name="state_travelling_by">En camino · recogido por %d</string>
+    <plurals name="state_travelling_by">
+        <item quantity="one">En camino · %d aviso de almacenamiento</item>
+        <item quantity="other">En camino · %d avisos de almacenamiento</item>
+        <item quantity="many">En camino · %d avisos de almacenamiento</item>
+    </plurals>
     <string name="state_delivered">Entregado</string>
     <string name="state_expired">Caducado</string>
     <string name="state_cancelled">Cancelado</string>
+    <string name="earlier_code">Código anterior · %s</string>
+    <string name="unknown_code">Código desconocido · %s</string>
     <string name="meaning_received">Este mensaje era para ti. Los teléfonos que lo llevaron no podían leerlo.</string>
-    <string name="meaning_waiting">Ningún otro teléfono lo ha recogido todavía. Se ofrecerá en los próximos encuentros.</string>
-    <string name="meaning_travelling">Al menos otro teléfono lo ha recogido. Eso no significa que haya llegado.</string>
-    <string name="meaning_delivered">Ha llegado al dispositivo de la otra persona. Eso no significa que lo haya leído.</string>
+    <string name="meaning_waiting">Ningún teléfono ha avisado aún de que guardó una copia. Puede que ya haya una en camino.</string>
+    <string name="meaning_travelling">Al menos un teléfono avisó de que guardó una copia. Los avisos pueden repetirse y no confirman la entrega.</string>
+    <string name="meaning_delivered">Volvió una confirmación de entrega de este mensaje. No indica si alguien lo leyó.</string>
     <string name="meaning_expired">Se ha agotado el plazo sin que llegue una confirmación. Puede que el mensaje haya llegado.</string>
-    <string name="meaning_cancelled">Pide a los dispositivos que lo llevan que lo descarten. Puede que ya haya llegado.</string>
+    <string name="meaning_cancelled">La cancelación pide a los teléfonos que descarten sus copias. Las ya compartidas aún pueden llegar.</string>
     <string name="meaning_unsupported">Este mensaje necesita una versión más reciente de DropNet.</string>
     <string name="message_unsupported">Mensaje que esta versión no puede mostrar</string>
     <string name="message_write">Escribe un mensaje</string>
@@ -113,8 +128,7 @@
     <string name="details_arrived">Llegó aquí: %s</string>
     <string name="details_until">En camino hasta: %s</string>
     <string name="cancel_title">¿Cancelar este mensaje?</string>
-    <string name="cancel_text">Pide a los dispositivos que lo llevan que lo descarten. Puede que ya haya llegado.</string>
-    <string name="cancel_too_late">Ya no está en camino.</string>
+    <string name="cancel_too_late">Aquí no hay mensajes que cancelar.</string>
     <string name="delete_title">¿Eliminar este mensaje?</string>
     <string name="delete_text">Solo desaparece de este teléfono.</string>
     <string name="delete_failed">Sigue en camino. Cancela primero el envío.</string>
@@ -123,7 +137,7 @@
     <string name="send_no_identity">No se pueden usar las claves de este teléfono. No puedes escribir ni recibir mensajes. Tu teléfono sigue llevando los de otras personas.</string>
     <string name="send_empty">Primero escribe algo.</string>
     <string name="send_too_long">El texto es demasiado largo para un mensaje.</string>
-    <string name="send_full">Aún tienes demasiados mensajes en camino. Espera a que lleguen algunos o cancela uno.</string>
+    <string name="send_full">No hay espacio para más mensajes. Espera o cancela un mensaje en espera o en camino.</string>
     <string name="room_left">Espacio libre: %1$d de %2$d</string>
     <string name="room_over">Sobran %d. Los acentos y los emojis ocupan más espacio.</string>
     <string name="lifetime_title">¿Cuánto tiempo puede viajar?</string>
@@ -131,11 +145,11 @@
     <string name="lifetime_1">Para algo que mañana ya no servirá</string>
     <string name="lifetime_3">Para la mayoría de los mensajes</string>
     <string name="lifetime_7">Más posibilidades de llegar</string>
-    <string name="chat_empty">Aún no hay mensajes con %1$s. Para que %1$s reciba los tuyos, tu código también debe estar entre los contactos verificados del otro teléfono.</string>
+    <string name="chat_empty">%1$s y tú debéis escanear el código del otro. Si los compartisteis por escrito, verificad ambos números.</string>
     <string name="chat_waiting">Si %1$s está contigo, puede tardar unos minutos. Al cabo de diez minutos, comprueba en ambos teléfonos que DropNet esté abierto y que «Participar en la red» y Bluetooth estén activados. Hasta Android 11 incluido, también debe estar activada la ubicación.</string>
-    <string name="chat_travelling">Otro teléfono lo ha recogido. Si %1$s está aquí y no lo ve, tu código debe estar entre los contactos verificados del otro teléfono. «Entregado» puede aparecer más de una hora después.</string>
+    <string name="chat_travelling">Un teléfono avisó de que guardó una copia. Comprueba que tú y %1$s os habéis verificado mutuamente. La confirmación puede tardar más de una hora en volver.</string>
     <string name="chat_pending">Aún no puedes escribir a %1$s. Comprueba primero que el código pertenece de verdad a %1$s. De lo contrario, otra persona podría leer tus mensajes.</string>
-    <string name="chat_changed">El código de %1$s ha cambiado. No se envía nada hasta que verifiques el nuevo.</string>
+    <string name="chat_changed">Vuelve a verificar el código de %1$s antes de escribir. Las copias ya compartidas aún pueden llegar al teléfono anterior.</string>
     <string name="chat_draft_kept">El texto que has empezado se guarda.</string>
     <string name="verify_go">Verificar ahora</string>
     <string name="contact_add">Añadir un contacto</string>
@@ -149,7 +163,10 @@
     <string name="number_title">Número de seguridad</string>
     <string name="number_verified">El código de %1$s está verificado. Este es su número de seguridad. Puedes volver a compararlo cuando quieras.</string>
     <string name="number_pending">El código ha llegado, pero podrían haberlo cambiado por el camino. Compara este número para saber si realmente pertenece a %1$s.</string>
-    <string name="number_changed">El código de %1$s es distinto del que verificaste. Suele pasar al cambiar de teléfono o reinstalar la aplicación. También podría ser que alguien se hiciera pasar por %1$s. No hay prisa: no se envía nada hasta que compares el nuevo número.</string>
+    <string name="number_changed">Un cambio de código puede deberse a una reinstalación o a alguien que se hace pasar por %1$s. Verifica aunque vuelva el código anterior. Las copias ya compartidas pueden llegar al teléfono anterior incluso tras cancelar.</string>
+    <string name="stop_previous">Cancelar todos los mensajes en espera o en camino a códigos anteriores</string>
+    <string name="previous_stopped">Cancelación solicitada. Las copias ya compartidas aún pueden llegar.</string>
+    <string name="use_scan">Confirmar el código que acabo de escanear en persona</string>
     <string name="number_how">En persona o en una llamada en la que reconozcas su voz, pide a %1$s que abra «Contactos», «Mi código» y lea en voz alta el número de seguridad. Los 13 grupos deben coincidir.</string>
     <string name="number_same">Los números coinciden</string>
     <string name="number_different">Son distintos</string>
@@ -169,7 +186,7 @@
     <string name="name_local">El nombre se queda en este teléfono.</string>
     <string name="name_taken">Ya hay otro contacto con ese nombre. Las mayúsculas no cambian nada.</string>
     <string name="add_together">Estáis en el mismo sitio</string>
-    <string name="add_together_text">Pide a la otra persona que abra «Contactos» y «Mi código». Después apunta la cámara a esa pantalla.</string>
+    <string name="add_together_text">Abrid «Mi código» en «Contactos» y escanead por turnos el código del otro.</string>
     <string name="scan">Escanear el código</string>
     <string name="scan_no_camera">Este teléfono no tiene cámara. Pide el código por escrito.</string>
     <string name="add_apart">Estáis a distancia</string>
@@ -181,7 +198,7 @@
     <string name="code_received">Código recibido. Debes verificarlo antes de escribir.</string>
     <string name="add_other_code">Usar otro código</string>
     <string name="in_person_title">¿Estaba el código en la pantalla de %s, aquí contigo?</string>
-    <string name="in_person_text">Si lo viste en el teléfono de la persona que tienes delante, el contacto se verifica al momento. Si estaba en una foto, en papel o en otra pantalla, responde que no.</string>
+    <string name="in_person_text">Responde sí solo si escaneaste el teléfono de la persona que tienes delante. Si era una foto, papel u otra pantalla, responde no.</string>
     <string name="in_person_yes">Sí, en el mismo sitio</string>
     <string name="in_person_no">No</string>
     <string name="same_name_title">Ya tienes un contacto con el nombre %s</string>
@@ -192,10 +209,10 @@
     <string name="added_pending">%1$s ya está entre tus contactos. Compara el número de seguridad antes de escribir.</string>
     <string name="added_unchanged">Ya tenías este código de %1$s y está verificado.</string>
     <string name="added_still_pending">Ya tenías este código de %1$s. Sigue pendiente de verificación.</string>
-    <string name="added_still_changed">Ya tenías este código de %1$s. Como ha cambiado, compara el número de seguridad para continuar.</string>
+    <string name="added_still_changed">Aún debes confirmar este código de %1$s.</string>
     <string name="added_replaced">%1$s tiene un código nuevo. El anterior nunca se verificó. Compara el número del nuevo.</string>
     <string name="added_replaced_verified">%1$s tiene un código nuevo y está verificado.</string>
-    <string name="added_changed">Este código de %1$s no es el que verificaste. No se envía nada hasta que compares el nuevo número.</string>
+    <string name="added_changed">Los mensajes nuevos para %1$s están bloqueados hasta que vuelvas a verificar este código.</string>
     <string name="added_duplicate">Ya tienes este código con otro nombre. Búscalo entre tus contactos.</string>
     <string name="added_self">Este es tu propio código. Necesitas el de la otra persona.</string>
     <string name="added_bad_code">No es un código de DropNet completo. Empieza por «dropnet:1:» y debes copiarlo entero.</string>
@@ -204,7 +221,7 @@
     <string name="my_code_detail">Para mostrar a quien quiera escribirte</string>
     <string name="my_code_show">Mostrar mi código</string>
     <string name="my_code_show_why">La otra persona lo necesita para recibir tus mensajes</string>
-    <string name="my_code_text">Deja que la otra persona lo escanee. No contiene ningún secreto. Solo sirve para escribirte.</string>
+    <string name="my_code_text">Pide a la otra persona que escanee tu código y escanea también el suyo. Comparte tu código público solo con quien elijas.</string>
     <string name="my_code_picture">Código QR con tu código de contacto</string>
     <string name="scan_other">Escanea ahora el otro código</string>
     <string name="my_code_share">Compartir el código como texto</string>
@@ -221,6 +238,11 @@
     <string name="now_title">Ahora en este teléfono</string>
     <string name="met_none">Ningún encuentro en la última hora</string>
     <string name="met_none_check">Si hay un teléfono con DropNet cerca, puede tardar unos minutos. Al cabo de diez minutos, comprueba en ambos teléfonos que DropNet esté abierto y que «Participar en la red» y Bluetooth estén activados. Hasta Android 11 incluido, también debe estar activada la ubicación.</string>
+    <plurals name="waiting_count">
+        <item quantity="one">%d mensaje tuyo en espera</item>
+        <item quantity="other">%d mensajes tuyos en espera</item>
+        <item quantity="many">%d mensajes tuyos en espera</item>
+    </plurals>
     <plurals name="met">
         <item quantity="one">%d encuentro en la última hora</item>
         <item quantity="other">%d encuentros en la última hora</item>
@@ -239,14 +261,14 @@
     </plurals>
     <string name="space_used">%s de espacio usado</string>
     <string name="files_title">Archivos</string>
-    <string name="files_text">Los mensajes también pueden viajar en un archivo, en una memoria USB o mediante otra aplicación. El archivo está cifrado igual que los mensajes.</string>
+    <string name="files_text">El texto está cifrado. Los tamaños, los vencimientos y los recibos son visibles. Puede haber copias para otros. Elige almacenamiento local para seguir sin conexión. Algunos servicios sincronizan los archivos en línea.</string>
     <string name="import_row">Importar un archivo</string>
-    <string name="import_detail">Añade los mensajes de un archivo .dropnet</string>
+    <string name="import_detail">Transportar mensajes y recibos de un archivo .dropnet</string>
     <string name="export_row">Exportar un archivo</string>
-    <string name="export_detail">Copia todos los sobres del teléfono en un archivo .dropnet</string>
+    <string name="export_detail">Copia sobres y recibos. No guarda una copia de seguridad de chats ni claves.</string>
     <string name="more_title">Ajustes e información</string>
     <string name="receipts">Confirmaciones de entrega</string>
-    <string name="receipts_detail">Cuando llega aquí un mensaje para ti, sale una confirmación hacia quien lo envió. Si desactivas esta opción, solo verá «En camino» y después «Caducado».</string>
+    <string name="receipts_detail">Devuelve un recibo cuando llega un mensaje. Quien tenga una copia puede vincularla al recibo. Al desactivar esta opción siguen circulando las cancelaciones y los recibos ya enviados.</string>
     <string name="share_app">Pasar la aplicación</string>
     <string name="share_app_detail">A un teléfono cercano, sin Internet</string>
     <string name="how_detail">Cómo viajan los mensajes y qué significan los estados</string>
@@ -254,7 +276,7 @@
     <string name="about_detail">Versión y licencias</string>
     <string name="erase_detail">Mensajes, contactos y claves</string>
     <string name="import_title">Archivo de DropNet</string>
-    <string name="import_question">Este archivo contiene mensajes cifrados para ti o para otras personas. Si lo importas, este teléfono los llevará a quien corresponda. Aquí solo se pueden leer los mensajes para ti.</string>
+    <string name="import_question">¿Quieres transportar los mensajes y recibos de este archivo, también para otros? El texto está cifrado. Los tamaños, los vencimientos y los recibos son visibles. La aplicación que proporciona el archivo puede usar Internet.</string>
     <string name="import_nothing">Aquí no hay nada que DropNet pueda recibir. Comparte un texto o un archivo .dropnet.</string>
     <string name="import_button">Importar el archivo</string>
     <string name="import_running">Leyendo el archivo…</string>
@@ -295,8 +317,7 @@
     <string name="how_3">Cuantas más personas participen y se muevan, más caminos tendrá un mensaje. Con pocos teléfonos, puede tardar días o no llegar nunca.</string>
     <string name="how_states">Qué significan las palabras bajo un mensaje</string>
     <string name="report_title">Informe de prueba</string>
-    <string name="report_text">Ayuda a entender cómo han ido los encuentros entre teléfonos. Contiene el modelo del teléfono, las versiones, cifras y tiempos desde el inicio. No incluye nombres, textos, claves ni lugares. Léelo y decide si quieres compartirlo. Rellena las primeras líneas donde lo pegues o lo envíes.</string>
-    <string name="report_fill">Para rellenar sin nombres ni lugares\nQué estaba haciendo:\nQué ha pasado:\nCuánto tiempo he esperado:\nOtro teléfono, modelo y versión:</string>
+    <string name="report_text">Lee el informe sobre los intercambios cercanos antes de decidir si lo compartes.</string>
     <string name="report_loading">Preparando…</string>
     <string name="report_share">Compartir el informe</string>
     <string name="erase_title">Borrar todo</string>

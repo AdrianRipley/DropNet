@@ -58,10 +58,15 @@ class ContactsTest {
         assertNull(book.single().pendingKey)
     }
 
-    @Test fun theVerifiedCodeReadAgainUnblocks() {
+    @Test fun evenThePreviousPinNeedsConfirmation() {
         add("Alice", alice, inPerson = true)
         assertEquals(AddResult.KEY_CHANGED, add("Alice", mallory))
-        assertEquals(AddResult.UNCHANGED, add("Alice", alice))
+        assertEquals(AddResult.KEY_CHANGED, add("Alice", alice))
+        assertEquals(ContactState.KEY_CHANGED, book.single().state)
+        assertEquals(alice, book.single().shownKey)
+        assertEquals(AddResult.UNCHANGED, add("Alice", alice, inPerson = true))
+        assertEquals(ContactState.KEY_CHANGED, book.single().state)
+        book = listOf(ContactRules.verify(book.single()))
         assertEquals(ContactState.VERIFIED, book.single().state)
         assertEquals(alice, book.single().key)
         assertNull(book.single().pendingKey)
@@ -73,7 +78,9 @@ class ContactsTest {
             assertTrue(same, ContactRules.sameName("Team Ä", same))
             assertEquals(AddResult.KEY_CHANGED, add(same, mallory))
             assertEquals("Team Ä", book.single().name)
-            assertEquals(AddResult.UNCHANGED, add(same, alice))
+            assertEquals(AddResult.KEY_CHANGED, add(same, alice))
+            assertEquals(ContactState.KEY_CHANGED, book.single().state)
+            book = listOf(ContactRules.verify(book.single()))
         }
         assertFalse(ContactRules.sameName("Team Ä", "Team A"))
         assertEquals(AddResult.DUPLICATE_KEY, add("Team A", alice))
