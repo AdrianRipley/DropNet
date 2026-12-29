@@ -98,6 +98,8 @@ object Words {
         SendResult.NO_IDENTITY -> R.string.send_no_identity
         SendResult.EMPTY -> R.string.send_empty
         SendResult.TOO_LONG -> R.string.send_too_long
+        SendResult.KEY_UNAVAILABLE -> R.string.send_key_unavailable
+        SendResult.SAVE_FAILED -> R.string.send_failed
         SendResult.FULL -> R.string.send_full
     }
 

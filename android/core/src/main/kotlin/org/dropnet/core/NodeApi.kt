@@ -15,13 +15,13 @@ interface NodeApi {
     val me: PublicIdentity?
     fun overview(): Overview
 
-    /** Contacts with at least one message, the most recent first. */
-    fun chats(): List<Chat>
+    /** Contacts and their latest messages. The total includes people with no conversation yet. */
+    fun chatList(): ChatList
+    fun chats(): List<Chat> = chatList().chats
 
-    /** The newest [limit] messages of a conversation, oldest first. */
-    fun messages(contact: Long, limit: Int): List<ChatMessage>
-    /** Only up to the message [last]: what came after it has not been on the screen yet. */
-    fun markRead(contact: Long, last: Long = Long.MAX_VALUE)
+    /** At most [limit] messages next to the exclusive boundary, always oldest first. */
+    fun messages(contact: Long, limit: Int, boundary: Boundary? = null): List<ChatMessage>
+    fun markRead(contact: Long, shown: List<Long>)
 
     /** [days] is 1, 3 or 7. The message is durable and on its way when this returns [SendResult.SAVED]. */
     fun send(contact: Long, text: String, days: Int): SendResult = send(listOf(contact), text, days)
@@ -39,6 +39,7 @@ interface NodeApi {
     fun delete(message: Long): Boolean
 
     fun contacts(): List<Contact>
+    fun contact(id: Long): Contact? = contacts().firstOrNull { it.id == id }
 
     /** A contact with the same name ([ContactRules.sameName]) gets the new code: ask first if it is the same person. */
     fun addContact(name: String, code: String, inPerson: Boolean): Added
@@ -127,6 +128,7 @@ class Overview(
     val waiting: Int,
     val travelling: Int,
     val capacity: Int,
+    /** Raw bytes in held envelopes (including our own) and published receipts. */
     val bytes: Long,
     /** Encounters completed in the last hour, and time of the last one. */
     val encounters: Int,
@@ -137,6 +139,9 @@ class Overview(
     /** Several neighbours have a clock that differs from this one by more than an hour. */
     val clockSuspect: Boolean,
 )
+
+class ChatList(val chats: List<Chat>, val contactCount: Int)
+data class Boundary(val received: Long, val id: Long, val newer: Boolean)
 
 class Chat(val contact: Contact, val last: ChatMessage, val unread: Int)
 
@@ -158,11 +163,12 @@ class ChatMessage(
     val unsupported: Boolean = false,
     /** False after a code replacement. Older stores did not record this information. */
     val currentCode: Boolean? = true,
+    val unread: Boolean = false,
 )
 
 const val MAX_RECIPIENTS = 10
 
-enum class SendResult { SAVED, INVALID_RECIPIENTS, NOT_VERIFIED, NO_IDENTITY, EMPTY, TOO_LONG, FULL }
+enum class SendResult { SAVED, INVALID_RECIPIENTS, NOT_VERIFIED, NO_IDENTITY, EMPTY, TOO_LONG, FULL, KEY_UNAVAILABLE, SAVE_FAILED }
 
 class Added(val result: AddResult, val contact: Contact?)
 

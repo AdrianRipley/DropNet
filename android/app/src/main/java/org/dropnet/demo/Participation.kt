@@ -120,6 +120,7 @@ class Participation private constructor(
             catchUp()
             return it
         }
+        Erase.resume(context)
         val identity = runCatching { IdentityStore.loadOrCreate(context) }
         identityProblem = when (identity.exceptionOrNull()) {
             null -> null
@@ -428,6 +429,16 @@ class Participation private constructor(
         db = null
     }
 
+    override fun retryIdentity(done: (Boolean) -> Unit) {
+        worker.post {
+            val ok = runCatching {
+                if (identityProblem != null) closeNode()
+                open().me != null
+            }.getOrDefault(false)
+            main.post { refresh(); done(ok) }
+        }
+    }
+
     override fun replaceIdentity(done: (Boolean) -> Unit) {
         worker.post {
             val ok = runCatching {
@@ -445,17 +456,7 @@ class Participation private constructor(
         worker.post {
             val ok = runCatching {
                 closeNode()
-                for (name in listOf("dropnet4.sqlite", "dropnet.sqlite", "dropnet-old.sqlite")) {
-                    context.deleteDatabase(name)
-                    check(!context.getDatabasePath(name).exists())
-                }
-                IdentityStore.erase(context)
-                AndroidVault(context).erase()
-                Files.eraseCopies(context)
-                for (file in File(context.applicationInfo.dataDir, "shared_prefs").listFiles().orEmpty()) {
-                    if (file.extension == "xml") check(context.getSharedPreferences(file.nameWithoutExtension, 0).edit().clear().commit())
-                }
-                check(prefs.edit().clear().commit())
+                Erase.run(context)
                 events.clear()
                 metrics = BleMetrics()
                 origin = SystemClock.elapsedRealtime()

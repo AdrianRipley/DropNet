@@ -18,6 +18,7 @@ import android.provider.Settings
 import android.os.*
 import android.util.Size
 import android.view.*
+import android.widget.LinearLayout
 import android.widget.Toast
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.PlanarYUVLuminanceSource
@@ -44,10 +45,29 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
         setResult(RESULT_CANCELED)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         preview = TextureView(this).apply {
-            contentDescription = getString(R.string.scan_preview)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             surfaceTextureListener = this@ScanActivity
         }
-        setContentView(preview)
+        val controls = Column(this).apply {
+            setPadding(dp(20), 0, dp(20), dp(8))
+            words(R.string.scan_preview)
+            val actions = put(Column(context)).apply { orientation = LinearLayout.HORIZONTAL }
+            val back = actions.button(R.string.back, R.style.Action_Quiet) { close(); finish() }
+            val paste = actions.button(R.string.paste, R.style.Action_Quiet, R.drawable.ic_paste) {
+                pasteCode({ code ->
+                    close()
+                    setResult(RESULT_OK, Intent().putExtra(EXTRA_TEXT, code).putExtra(PASTED, true))
+                    finish()
+                }, { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() })
+            }
+            for (action in listOf(back, paste))
+                action.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        setContentView(Column(this).apply {
+            fitsSystemWindows = true
+            addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            put(controls)
+        })
         if (!permitted()) requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
     }
 
@@ -216,7 +236,10 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
         }
     }
 
-    companion object { const val EXTRA_TEXT = "org.dropnet.demo.SCANNED_TEXT" }
+    companion object {
+        const val EXTRA_TEXT = "org.dropnet.demo.SCANNED_TEXT"
+        const val PASTED = "org.dropnet.demo.PASTED"
+    }
 }
 
 internal fun isContactCode(text: String) = text.startsWith("dropnet:")

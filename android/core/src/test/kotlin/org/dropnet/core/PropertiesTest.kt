@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package org.dropnet.core
 
+import org.bouncycastle.crypto.hpke.HPKE
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.Random
@@ -10,6 +11,43 @@ class PropertiesTest {
     private val rounds = (System.getenv("DROPNET_FUZZ")?.toInt() ?: 1).coerceAtLeast(1)
     private val rng = Random(0xD404)
     private fun bytes(n: Int) = ByteArray(n).also(rng::nextBytes)
+
+    @Test fun authenticatedPlaintextMutationsReachTheInnerDecoder() {
+        val sender = testIdentity("source")
+        val recipient = testIdentity("destination")
+        val hpke = HPKE(HPKE.mode_base, HPKE.kem_X25519_SHA256, HPKE.kdf_HKDF_SHA256, HPKE.aead_CHACHA20_POLY1305)
+        val public = hpke.deserializePublicKey(recipient.public.x)
+        val keys = listOf(recipient.receivePair())
+        val none = ByteArray(0)
+        val failures = mutableSetOf<Reject>()
+        repeat(400 * rounds) { index ->
+            val length = if (index % 2 == 0) 24 else 600
+            val original = Sealing.seal(sender, recipient.public, "a".repeat(length), HOUR * HOUR_MILLIS,
+                HOUR + 24, bytes(16), ext = listOf(9 to bytes(6)), ikm = bytes(32))
+            val label = ascii("DropNet/hpke/4") + original.header
+            val plain = hpke.setupBaseR(original.raw.copyOfRange(HEADER_BYTES, HEADER_BYTES + 32), keys.single(), label)
+                .open(none, original.raw.copyOfRange(HEADER_BYTES + 32, original.raw.size))
+            // Reseal every changed plaintext so transport authentication always succeeds.
+            val at = when (index % 8) {
+                0 -> 39 + rng.nextInt(11) // extension or text lengths, tags and values
+                1 -> 50 + rng.nextInt(length)
+                2 -> 50 + length + rng.nextInt(64)
+                3 -> plain.lastIndex
+                4 -> 1 + rng.nextInt(16)
+                5 -> 23 + rng.nextInt(16)
+                6 -> 17
+                else -> rng.nextInt(plain.size)
+            }
+            plain[at] = (plain[at].toInt() xor (1 + rng.nextInt(255))).toByte()
+            val out = hpke.setupBaseS(public, label, hpke.deriveKeyPair(bytes(32)))
+            val envelope = Envelope(original.header + out.encapsulation + out.seal(none, plain))
+            val rejection = assertThrows(Rejected::class.java) {
+                Sealing.open(envelope, recipient.public, keys) { sender.public }
+            }
+            failures += rejection.reason
+        }
+        assertEquals(Reject.entries.toSet() - Reject.NOT_MINE, failures)
+    }
 
     @Test fun framesRoundTripOrRejectAndValuesCountAcrossBoundaries() {
         val codec = GattFrames()

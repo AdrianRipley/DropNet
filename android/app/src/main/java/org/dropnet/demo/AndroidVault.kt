@@ -77,12 +77,12 @@ class AndroidVault(context: Context) : KeyVault {
         keys.deleteEntry(alias)
         val file = AtomicFile(File(directory, alias))
         file.delete()
-        check(!file.baseFile.exists())
+        check(!file.baseFile.exists() && !File(directory, "$alias.bak").exists() && !File(directory, "$alias.new").exists())
     }
 
     internal fun erase() {
         keys.aliases().toList().filter { it.startsWith(PREFIX) }.forEach { keys.deleteEntry(it) }
-        directory.listFiles().orEmpty().filter { it.name.startsWith(PREFIX) }.forEach { check(it.delete()) }
+        checkNotNull(directory.listFiles()).filter { it.name.startsWith(PREFIX) }.forEach { check(it.delete()) }
     }
 
     private companion object { const val PREFIX = "dropnet_receive_v4_" }

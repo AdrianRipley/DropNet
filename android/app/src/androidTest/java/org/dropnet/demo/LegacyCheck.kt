@@ -33,7 +33,16 @@ internal object LegacyCheck {
             AndroidDb(SQLiteDatabase.create(null)).use { db ->
                 db.exec("CREATE TABLE history(contact INTEGER, text TEXT, created INTEGER, received INTEGER, mine INTEGER)")
                 val contacts = mutableMapOf<String, Contact>()
-                var fail = true
+                var cut = 0
+                var writes = 0
+                fun interrupt() { if (++writes == cut) throw java.io.IOException() }
+                val interrupted = object : Db by db {
+                    override fun exec(sql: String, vararg args: Any?) = db.exec(sql, *args).also { interrupt() }
+                    override fun <T> transaction(block: () -> T) = db.transaction(block).also {
+                        check(it == 1)
+                        interrupt()
+                    }
+                }
                 val node = Proxy.newProxyInstance(NodeApi::class.java.classLoader, arrayOf(NodeApi::class.java)) { _, method, args ->
                     when (method.name) {
                         "contacts" -> contacts.values.toList()
@@ -47,20 +56,24 @@ internal object LegacyCheck {
                             Added(result.result, contacts[name])
                         }
                         "archive" -> {
-                            db.exec("INSERT INTO history VALUES(?,?,?,?,?)", args[0], args[1], args[2], args[3], if (args[4] == true) 1 else 0)
-                            check(!fail)
+                            interrupted.exec("INSERT INTO history VALUES(?,?,?,?,?)", args[0], args[1], args[2], args[3], if (args[4] == true) 1 else 0)
                             null
                         }
                         else -> error(method.name)
                     }
                 } as NodeApi
-                check(runCatching { LegacyImport.run(source, db, node) }.isFailure)
-                check(source.exists() && !backup.exists())
-                check(LegacyImport.deleteArchive(source) && source.exists())
-                check(db.query("SELECT COUNT(*) FROM history") { it.long(0) }.single() == 0L)
-                contacts.clear()
-                fail = false
-                check(LegacyImport.run(source, db, node) == 1)
+                // Create the marker table, write three history rows, insert the marker, commit.
+                for (step in 1..6) {
+                    cut = step
+                    writes = 0
+                    contacts.clear()
+                    check(runCatching { LegacyImport.run(source, interrupted, node) }.exceptionOrNull() is java.io.IOException)
+                    check(source.exists() && !backup.exists())
+                    check(LegacyImport.deleteArchive(source) && source.exists())
+                    val rows = db.query("SELECT COUNT(*) FROM history") { it.long(0) }.single()
+                    check(rows == if (step < 6) 0L else 3L)
+                }
+                check(LegacyImport.run(source, db, node) == 0)
                 check(!source.exists() && backup.exists())
                 check(contacts["Team"]!!.state == ContactState.KEY_CHANGED && contacts["Team"]!!.pendingKey == next)
                 check(contacts["team (2)"]!!.state == ContactState.PENDING)
