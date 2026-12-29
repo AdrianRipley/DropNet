@@ -211,7 +211,8 @@ def main():
         trial = Trial(args.program.resolve(strict=True), Path(folder))
         check('Bluetooth backend loaded' in trial.cmd('--check-bluetooth'), 'Bluetooth backend failed to load')
         licenses = trial.cmd('licenses')
-        for component in ('Python/LICENSE.txt', 'OpenSSL/LICENSE.txt', 'pyinstaller-6.22.3/', 'cryptography-51.0.1/'):
+        for component in ('Python/LICENSE.txt', 'OpenSSL/LICENSE.txt', 'pyinstaller-6.22.3/', 'cryptography-51.0.1/',
+                          'OFL-RethinkSans.txt', 'OFL-SplineSansMono.txt'):
             check(component in licenses, f'Missing bundled notices for {component}')
         for language, wording in (('en', 'as a service'), ('it', 'come servizio'), ('fr', 'comme service'),
                                   ('es', 'como servicio'), ('de', 'als Dienst'), ('pt', 'como serviço')):

@@ -452,16 +452,27 @@ class CrossSite(Case):
 
 class Headers(Case):
     def check(self, reply):
-        policy = [part.strip() for part in reply.headers['Content-Security-Policy'].split(';')]
-        for wanted in ("default-src 'none'", "script-src 'self'", "style-src 'self'", "frame-ancestors 'none'",
-                       "base-uri 'none'", "form-action 'none'"):
-            self.assertIn(wanted, policy)
-        self.assertNotIn('unsafe', reply.headers['Content-Security-Policy'])
-        self.assertNotIn('*', reply.headers['Content-Security-Policy'])
+        self.assertEqual(
+            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; "
+            "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+            reply.headers['Content-Security-Policy'])
+        self.assertEqual('same-origin', reply.headers['Cross-Origin-Resource-Policy'])
+        self.assertEqual('same-origin', reply.headers['Cross-Origin-Opener-Policy'])
         self.assertEqual('nosniff', reply.headers['X-Content-Type-Options'])
         self.assertEqual('no-referrer', reply.headers['Referrer-Policy'])
         self.assertEqual('no-store', reply.headers['Cache-Control'])
         self.assertNotIn('Server', reply.headers)
+
+    async def test_local_typefaces_and_licences(self):
+        static = Path(server.__file__).parent / 'static'
+        for face in ('RethinkSans', 'SplineSansMono'):
+            for name, kind in ((face + '.ttf', 'font/ttf'), (f'OFL-{face}.txt', 'text/plain; charset=utf-8')):
+                with self.subTest(name=name):
+                    reply = await self.request('GET', '/' + name)
+                    self.check(reply)
+                    self.assertEqual((200, kind), (reply.status, reply.headers['Content-Type']))
+                    self.assertEqual((static / name).read_bytes(), reply.body)
+                    self.assertNotIn('Set-Cookie', reply.headers)
 
     async def test_every_answer_carries_them(self):
         self.check(await self.login())
@@ -477,10 +488,13 @@ class Headers(Case):
 
 class Files(Case):
     async def test_static_files_are_a_fixed_list(self):
-        self.assertEqual({'/', '/app.js', '/style.css', '/strings.json', '/icon.svg'}, set(server.STATIC))
+        self.assertEqual({'/', '/app.js', '/style.css', '/strings.json', '/icon.svg',
+                          '/RethinkSans.ttf', '/SplineSansMono.ttf', '/OFL-RethinkSans.txt',
+                          '/OFL-SplineSansMono.txt'}, set(server.STATIC))
         await self.login()
         for name in ('../server.py', '..%2fserver.py', 'static/app.js', '/etc/passwd', 'state/../../server.py',
-                     'state?x=1', 'index.html'):
+                     'state?x=1', 'index.html', 'Unknown.ttf', 'rethinkSans.ttf', 'SplineSansMono.ttf?x',
+                     'static/RethinkSans.ttf', 'OFL-Unknown.txt'):
             for target, headers in (('/' + name, {}), (self.base + name, {'Cookie': self.cookie})):
                 reply = await self.request('GET', target, headers=headers)
                 self.assertIn(reply.status, (403, 404), target)
