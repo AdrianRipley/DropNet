@@ -9,7 +9,7 @@ runs:
       working-directory: ${{ github.workspace }}
       run: |
         sha256sum --check .github/actions/android/wrapper.sha256
-        cp .github/actions/android/verification-metadata.xml android/gradle/
+        test -s android/gradle/verification-metadata.xml
     - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
       with:
         distribution: temurin
@@ -19,7 +19,7 @@ runs:
         cache-path: ~/.gradle/caches/modules-2
         cache-dependency-path: |
           .github/actions/android/wrapper.sha256
-          .github/actions/android/verification-metadata.xml
+          android/gradle/verification-metadata.xml
         cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
     - name: Install Android build components
       shell: bash

@@ -4,6 +4,7 @@ name: Virtual Bluetooth relay
 on:
   workflow_dispatch:
   push:
+    branches: [main, 'work/**']
   pull_request:
 
 permissions:
@@ -17,7 +18,11 @@ jobs:
   inputs:
     uses: ./.github/workflows/changes.yml
     with:
-      paths: android testbed node protocol
+      narrow: true
+      paths: >-
+        android testbed node protocol .gitattributes .github/actions/android
+        .github/workflows/bluetooth.yml .github/workflows/changes.yml
+        .github/ci/require-tests.py .github/ci/verify-wheels.py .github/ci/wheels.sha256
 
   relay:
     needs: inputs

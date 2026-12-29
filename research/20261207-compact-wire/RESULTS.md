@@ -1,7 +1,8 @@
 # Compact wire v2: measurements (2026-12-07)
 
-> Historical record. Protocol 4 replaced this format; the code, the vectors and the script named
-> below are in the tag `v0.5.0-demo`.
+> Historical record. Protocol 4 replaced this format. The paths below refer to
+> `v0.5.0-demo`. Read the old script with
+> `git show v0.5.0-demo:simulator/scripts/measure_wire.py`.
 
 Source: `simulator/scripts/measure_wire.py --sim --json research/20261207-compact-wire/measurements.json`
 (base commit 641681a plus this change). Every byte count below is an exact serialized length from
