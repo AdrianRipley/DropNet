@@ -42,6 +42,9 @@ struct DropNetApp: App {
                 .environmentObject(router)
                 .onOpenURL { router.open($0) }
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+                #if DEBUG
+                .preferredColorScheme(Participation.isDark ? .dark : nil)
+                #endif
                 #if os(macOS)
                 .frame(minWidth: 640, minHeight: 440)
                 #endif

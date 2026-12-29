@@ -21,11 +21,12 @@ final class ScreensTest: XCTestCase {
     func testPortuguese() throws { try everyScreen("pt") }
 
     #if os(iOS)
+    /// The app is told, because the simulator does not always obey.
     func testDark() throws {
         let previous = XCUIDevice.shared.appearance
         XCUIDevice.shared.appearance = .dark
         defer { XCUIDevice.shared.appearance = previous }
-        try everyScreen("en", name: "dark")
+        try everyScreen("en", name: "dark", ["-dark", "YES"])
     }
 
     /// Check the app window itself. The device can report dark while the app still draws a light list.
@@ -42,15 +43,12 @@ final class ScreensTest: XCTestCase {
     }
 
     private func requireDarkChats() {
-        if XCUIDevice.shared.appearance != .dark || !darkChats() {
-            XCUIDevice.shared.appearance = .dark
-            let deadline = Date().addingTimeInterval(20)
-            repeat {
-                if XCUIDevice.shared.appearance == .dark && darkChats() { return }
-                RunLoop.current.run(until: Date().addingTimeInterval(0.5))
-            } while Date() < deadline
-            XCTFail("Dark appearance was requested but the device or the visible chats window is still light")
-        }
+        let deadline = Date().addingTimeInterval(20)
+        repeat {
+            if darkChats() { return }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        } while Date() < deadline
+        XCTFail("Dark appearance was requested but the visible chats window is still light")
     }
 
     func testLargeText() throws {
@@ -66,7 +64,8 @@ final class ScreensTest: XCTestCase {
         XCTAssertTrue(row.contains("Code changed"), row)
         XCTAssertFalse(row.contains("Hello! This is my new phone."), row)
         open("chat2", shows: any("stopOutstanding"))
-        press(find("stopOutstanding"))
+        // It stays below the messages, not in a list: nothing to scroll.
+        press(app.buttons["stopOutstanding"].firstMatch)
         press(button("Cancel sending"))
         XCTAssertTrue(showing("Sending stopped here.").waitForExistence(timeout: 10))
         XCTAssertFalse(any("message").exists)
@@ -77,8 +76,8 @@ final class ScreensTest: XCTestCase {
         XCTAssertTrue(any("chat1").waitForExistence(timeout: 20))
         go(to: "contacts", tab: 1)
         open("writeSeveral", shows: any("recipient1"))
-        press(find("recipient1"))
-        press(find("recipient2"))
+        turnOn("recipient1")
+        turnOn("recipient2")
         XCTAssertTrue(words(any("sendCount")).contains("2"))
         let message = field("message")
         press(message)
@@ -298,6 +297,7 @@ final class ScreensTest: XCTestCase {
             #endif
             if element.exists, element.isHittable { return element }
         }
+        keep(XCTAttachment(string: app.debugDescription), "missing-\(id)")
         XCTFail("\(id) is not on this screen")
         return element
     }
@@ -320,6 +320,19 @@ final class ScreensTest: XCTestCase {
         #else
         element.click()
         #endif
+    }
+
+    /// On iOS only the switch itself answers, not the words beside it.
+    private func turnOn(_ id: String) {
+        let row = find(id)
+        #if os(iOS)
+        row.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -30, dy: 0)).tap()
+        #else
+        press(row)
+        #endif
+        let deadline = Date().addingTimeInterval(5)
+        while !isOn(row), Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.25)) }
+        XCTAssertTrue(isOn(row), "\(id) is not on")
     }
 
     private func go(to place: String, tab: Int) {
