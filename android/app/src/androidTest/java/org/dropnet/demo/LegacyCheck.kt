@@ -8,6 +8,9 @@ import java.io.File
 import java.lang.reflect.Proxy
 
 internal object LegacyCheck {
+    // The proxy for NodeApi.archive wraps undeclared checked exceptions.
+    private class InterruptedImport : RuntimeException()
+
     fun run(context: Context) {
         val dir = File(context.cacheDir, "migration-${System.nanoTime()}")
         check(dir.mkdir())
@@ -35,7 +38,7 @@ internal object LegacyCheck {
                 val contacts = mutableMapOf<String, Contact>()
                 var cut = 0
                 var writes = 0
-                fun interrupt() { if (++writes == cut) throw java.io.IOException() }
+                fun interrupt() { if (++writes == cut) throw InterruptedImport() }
                 val interrupted = object : Db by db {
                     override fun exec(sql: String, vararg args: Any?) = db.exec(sql, *args).also { interrupt() }
                     override fun <T> transaction(block: () -> T) = db.transaction(block).also {
@@ -67,7 +70,12 @@ internal object LegacyCheck {
                     cut = step
                     writes = 0
                     contacts.clear()
-                    check(runCatching { LegacyImport.run(source, interrupted, node) }.exceptionOrNull() is java.io.IOException)
+                    try {
+                        LegacyImport.run(source, interrupted, node)
+                        error("Import did not stop after write $step")
+                    } catch (_: InterruptedImport) {
+                        check(writes == step)
+                    }
                     check(source.exists() && !backup.exists())
                     check(LegacyImport.deleteArchive(source) && source.exists())
                     val rows = db.query("SELECT COUNT(*) FROM history") { it.long(0) }.single()

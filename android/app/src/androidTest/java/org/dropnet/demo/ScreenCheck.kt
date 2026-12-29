@@ -725,7 +725,13 @@ object ScreenCheck {
         on.until("older messages are loaded", 60) { on.scroll(false); (60..200).any { on.finds("Number $it.") } }
         on.until("return to newer messages", 60) { on.scroll(); on.find(on.words(R.string.messages_newer)) != null }
         on.tap(R.string.messages_newer)
+        // With the arrival, the previous page ends at 251. A read-count refresh must keep the next row in place.
         on.seePart("Number 252.")
+        on.settle()
+        val top = checkNotNull(on.area("Number 252.")).top
+        host.changed()
+        on.settle()
+        check(on.area("Number 252.")?.top == top) { "a refresh lost the start of the newer page" }
     }
 
     private fun notVerified() {

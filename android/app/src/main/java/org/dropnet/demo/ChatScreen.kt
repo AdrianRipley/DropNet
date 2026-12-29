@@ -86,10 +86,15 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         // Without words their signs would show alone until the messages are read.
         status.visibility = View.GONE
         hint.visibility = View.GONE
+        // As with the header, only the children are meaningful. Android 10 otherwise offers the frame as a tap target.
+        foot.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         list.addFooterView(foot, null, false)
         // The last message stays in view when the keyboard opens or the field grows.
         list.transcriptMode = AbsListView.TRANSCRIPT_MODE_NORMAL
-        list.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> if (waiting) { waiting = false; list.post(::refresh) } }
+        list.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            list.transcriptMode = AbsListView.TRANSCRIPT_MODE_NORMAL
+            if (waiting) { waiting = false; list.post(::refresh) }
+        }
         list.adapter = adapter
         list.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             private val listener = ViewTreeObserver.OnDrawListener { markVisible() }
@@ -186,12 +191,15 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         empty.visibility = if (messages.isEmpty()) View.VISIBLE else View.GONE
         emptyText.text = text(R.string.chat_empty, name)
         showNext(data)
+        // The Newer button is at the old page's bottom. Transcript mode would pin the new page
+        // there too, overriding the explicit selection until this layout is complete.
+        if (switching && ahead) list.transcriptMode = AbsListView.TRANSCRIPT_MODE_DISABLED
         adapter.notifyDataSetChanged()
 
         val arrived = !switching && !firstTime && messages.lastOrNull()?.let { new -> before.none { it.id == new.id } } == true
         if (switching) {
             newer.visibility = View.GONE
-            if (ahead) list.setSelection(list.headerViewsCount) else toEnd()
+            if (ahead) list.setSelectionFromTop(list.headerViewsCount, 0) else toEnd()
         } else if (atEnd && messages.isNotEmpty()) toEnd()
         else {
             val index = messages.indexOfFirst { it.id == anchor }
