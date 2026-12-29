@@ -20,21 +20,58 @@ extension View {
         rainFont(.body)
             .foregroundStyle(Color("RainText"), RainDetail())
             .background(Color("RainCanvas").ignoresSafeArea())
+            #if os(macOS)
+            .toolbarBackground(Color("RainCanvas"), for: .windowToolbar)
+            #endif
     }
 
     func rainList() -> some View {
+        #if os(macOS)
+        // Without the ink of the page: the forms of the Mac would draw their dividers with it.
+        rainFont(.body)
+            .scrollContentBackground(.hidden)
+            .background(Color("RainCanvas").ignoresSafeArea())
+            .toolbarBackground(Color("RainCanvas"), for: .windowToolbar)
+        #else
         scrollContentBackground(.hidden).rainPage()
+        #endif
     }
 
     func rainRow() -> some View {
         self
-            .listRowBackground(Color("RainSheet"))
-            #if os(iOS)
-            .listRowSeparatorTint(Color("RainDivider"))
+            #if os(macOS)
+            .foregroundStyle(Color("RainText"), RainDetail())
             #endif
+            .listRowBackground(Color("RainSheet"))
+            .listRowSeparatorTint(Color("RainDivider"))
+    }
+
+    /// A row that asks for attention. The forms of the Mac ignore the background of a row, so there it is part of it.
+    func rainNotice() -> some View {
+        self
+            #if os(macOS)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(Color("RainNotice"), in: RoundedRectangle(cornerRadius: 16))
+            #else
+            .listRowBackground(Color("RainNotice"))
+            #endif
+            .foregroundStyle(Color("RainOnNotice")).tint(Color("RainOnNotice"))
     }
 
     func rainField() -> some View { modifier(RainField()) }
+}
+
+struct NoticeSection<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        #if os(macOS)
+        Section { VStack(alignment: .leading, spacing: 8) { content }.rainNotice() }
+        #else
+        Section { content }.rainNotice()
+        #endif
+    }
 }
 
 private struct RainField: ViewModifier {
@@ -44,6 +81,7 @@ private struct RainField: ViewModifier {
     func body(content: Content) -> some View {
         content
             .textFieldStyle(.plain)
+            .labelsHidden() // the forms of the Mac would write the example twice
             .focused($focused)
             .rainFont(.body)
             .foregroundStyle(Color("RainText"))
@@ -64,13 +102,15 @@ private struct RainField: ViewModifier {
 }
 
 struct RainAction: ButtonStyle {
+    /// For what can be done beside the main thing.
+    var quiet = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.isFocused) private var focused
 
     func makeBody(configuration: Configuration) -> some View {
         let down = configuration.isPressed
-        let ink = down ? Color("RainOnPrimaryDown") : Color("RainOnPrimary")
-        let fill = down ? Color("RainPrimaryDown") : Color("RainPrimary")
+        let ink = quiet ? Color("RainOnSecondary") : down ? Color("RainOnPrimaryDown") : Color("RainOnPrimary")
+        let fill = quiet ? Color("RainSecondary").opacity(down ? 0.7 : 1) : down ? Color("RainPrimaryDown") : Color("RainPrimary")
         return configuration.label
             .rainFont(.label)
             .multilineTextAlignment(.center)
@@ -91,14 +131,15 @@ struct RainAction: ButtonStyle {
 
 struct Avatar: View {
     let name: String
+    var small = false
 
     var body: some View {
         Text(verbatim: String(name.prefix(1)).localizedUppercase)
-            .rainFont(.initial)
+            .rainFont(small ? .preview : .initial)
             .lineLimit(1).minimumScaleFactor(0.3)
-            .frame(width: 36, height: 36)
+            .frame(width: small ? 22 : 36, height: small ? 22 : 36)
             .foregroundStyle(Color("RainOnAvatar"))
-            .frame(width: 44, height: 44)
+            .frame(width: small ? 28 : 44, height: small ? 28 : 44)
             .background(Color("RainAvatar"), in: Circle())
             .accessibilityHidden(true)
     }

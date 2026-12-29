@@ -20,15 +20,17 @@ final class ScreensTest: XCTestCase {
     func testGerman() throws { try everyScreen("de") }
     func testPortuguese() throws { try everyScreen("pt") }
 
-    #if os(iOS)
     /// The app is told, because the simulator does not always obey.
     func testDark() throws {
+        #if os(iOS)
         let previous = XCUIDevice.shared.appearance
         XCUIDevice.shared.appearance = .dark
         defer { XCUIDevice.shared.appearance = previous }
+        #endif
         try everyScreen("en", name: "dark", ["-dark", "YES"])
     }
 
+    #if os(iOS)
     /// Check the app window itself. The device can report dark while the app still draws a light list.
     private func darkChats() -> Bool {
         guard let image = app.windows.firstMatch.screenshot().image.cgImage,
@@ -64,6 +66,7 @@ final class ScreensTest: XCTestCase {
         XCTAssertTrue(row.contains("Code changed"), row)
         XCTAssertFalse(row.contains("Hello! This is my new phone."), row)
         open("chat2", shows: any("stopOutstanding"))
+        picture("changed-code")
         // It stays below the messages, not in a list: nothing to scroll.
         press(app.buttons["stopOutstanding"].firstMatch)
         press(button("Cancel sending"))
@@ -79,6 +82,7 @@ final class ScreensTest: XCTestCase {
         turnOn("recipient1")
         turnOn("recipient2")
         XCTAssertTrue(words(any("sendCount")).contains("2"))
+        picture("several")
         let message = field("message")
         write("Two messages", in: message)
         press(app.buttons["send"])
@@ -396,9 +400,13 @@ final class ScreensTest: XCTestCase {
     /// also complains about the parts of the system.
     private func audit(_ name: String) throws {
         var notes: [String] = []
-        try app.performAccessibilityAudit { issue in
-            notes.append("\(issue.compactDescription): \(issue.element?.debugDescription.prefix(200) ?? "")")
-            return true
+        do {
+            try app.performAccessibilityAudit { issue in
+                notes.append("\(issue.compactDescription): \(issue.element?.debugDescription.prefix(200) ?? "")")
+                return true
+            }
+        } catch where "\(error)".contains("failed to complete in time") || error.localizedDescription.contains("failed to complete in time") {
+            notes.append("The system did not finish in time: this list is not complete.") // on slow Macs
         }
         keep(XCTAttachment(string: notes.joined(separator: "\n\n")), "accessibility-\(name)")
     }

@@ -10,10 +10,24 @@ struct ContactsView: View {
         List {
             Section {
                 NavigationLink { MyCodeView() } label: {
-                    Label("My code", image: "RainQr").rainFont(.name)
+                    Label { Text("My code") } icon: {
+                        Image("RainQr")
+                            #if os(macOS)
+                            .padding(.trailing, 12)
+                            #endif
+                    }
+                    .rainFont(.name)
                         .foregroundStyle(Color("RainOnSecondary")).frame(minHeight: 56)
+                        #if os(macOS)
+                        .padding(.horizontal, 12)
+                        #endif
                 }
+                #if os(macOS)
+                .listRowBackground(RoundedRectangle(cornerRadius: 20).fill(Color("RainSecondary")).padding(.horizontal, 10))
+                .listRowSeparator(.hidden)
+                #else
                 .listRowBackground(Color("RainSecondary"))
+                #endif
                 .disabled(node.me == nil)
                 .accessibilityIdentifier("myCode")
                 NavigationLink { SeveralContactsView() } label: {
@@ -98,7 +112,7 @@ struct MyCodeView: View {
                         Button { Clipboard.copy(me.code) } label: { Label("Copy", systemImage: "doc.on.doc") }
                         ShareLink(item: me.code) { Label("Share", systemImage: "square.and.arrow.up") }
                     }
-                    .rainFont(.label).buttonStyle(.bordered).controlSize(.large)
+                    .buttonStyle(RainAction(quiet: true))
                     Color("RainDivider").frame(height: 1)
                     Text("My safety number").rainFont(.title).accessibilityAddTraits(.isHeader)
                     SafetyNumber(number: me.safetyNumber)
@@ -161,14 +175,22 @@ struct ContactView: View {
                             .foregroundStyle(person.state == .keyChanged ? Color("RainOnEmber") : Color("RainState"))
                     }
                     .padding(.vertical, 6)
+                    #if os(macOS)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, person.state == .keyChanged ? 12 : 0)
+                    .background(person.state == .keyChanged ? Color("RainEmber") : Color.clear, in: RoundedRectangle(cornerRadius: 16))
+                    #endif
                 } footer: {
-                    switch person.state {
-                    case .verified:
-                        if node.me == nil { Text("The keys of this device cannot be used now. See Network.") }
-                        else { Text("You can write now. They need to verify your code to see your messages.") }
-                    case .pending: Text("This code arrived in a way that others could have changed. Compare the safety number before writing.")
-                    case .keyChanged: Text("New messages are blocked. Copies already passed on may still reach the old phone.")
+                    Group {
+                        switch person.state {
+                        case .verified:
+                            if node.me == nil { Text("The keys of this device cannot be used now. See Network.") }
+                            else { Text("You can write now. They need to verify your code to see your messages.") }
+                        case .pending: Text("This code arrived in a way that others could have changed. Compare the safety number before writing.")
+                        case .keyChanged: Text("New messages are blocked. Copies already passed on may still reach the old phone.")
+                        }
                     }
+                    .foregroundStyle(Color("RainText"))
                 }
                 .listRowBackground(person.state == .keyChanged ? Color("RainEmber") : Color("RainSheet"))
                 if person.state == .keyChanged {

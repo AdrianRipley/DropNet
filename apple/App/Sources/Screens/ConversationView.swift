@@ -56,7 +56,7 @@ struct ConversationView: View {
             ToolbarItem {
                 Button { showsContact = true } label: {
                     #if os(macOS)
-                    if let person { Avatar(name: person.name) } else { Image(systemName: "info.circle") }
+                    if let person { Avatar(name: person.name, small: true) } else { Image(systemName: "info.circle") }
                     #else
                     Image(systemName: "info.circle")
                     #endif
@@ -241,6 +241,9 @@ struct MessageComposer: View {
         } label: {
             Image("RainDuration").foregroundStyle(Color("RainLink")).frame(width: 48, height: 56)
         }
+        #if os(macOS)
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        #endif
         .accessibilityLabel("Travels for \(days) days")
         .fixedSize()
     }

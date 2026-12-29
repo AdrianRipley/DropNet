@@ -32,8 +32,13 @@ struct ChatRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Avatar(name: chat.contact.name)
+            #if os(iOS)
+            if selected { summary.foregroundStyle(Color("RainOnSecondary"), Color("RainOnSecondary")) }
+            else { summary.foregroundStyle(Color("RainText"), RainDetail()) }
+            #else
             if selected { summary }
             else { summary.foregroundStyle(Color("RainText"), RainDetail()) }
+            #endif
         }
         .padding(.vertical, 8)
         .frame(minHeight: sidebar ? 76 : 88)
