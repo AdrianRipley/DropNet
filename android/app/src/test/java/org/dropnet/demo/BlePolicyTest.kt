@@ -362,9 +362,25 @@ class BlePolicyTest {
             assertTrue(BleSlots<String>().subscribe("peer", 2))
             peers.pauses.Encounter(label, false).ended(3, Outcome.MOVED, false, 0)
             assertTrue(peers.canCall("other", 2))
-            assertEquals(!stalled, peers.canCall("peer", 300_000))
-            assertTrue(peers.canCall("peer", 300_001))
+            assertEquals(!stalled, peers.canCall("peer", STALLED_FIRST_MS))
+            assertTrue(peers.canCall("peer", STALLED_FIRST_MS + 1))
         }
+    }
+
+    @Test fun repeatedStallsDoubleThePauseUpToFiveMinutesAndSuccessResetsIt() {
+        val pauses = BlePauses()
+        var now = 0L
+        for (pause in listOf(20_000L, 40_000L, 80_000L, 160_000L, 300_000L, 300_000L)) {
+            pauses.Encounter("peer", true).ended(now, Outcome.FAILED, true, 0, true)
+            assertTrue(pauses.blocked("peer", now + pause - 1))
+            now += 1_000_000
+            assertFalse(pauses.blocked("peer", now))
+        }
+        pauses.Encounter("peer", true).ended(now, Outcome.MOVED, true, 0)
+        now += 1_000_000
+        pauses.Encounter("peer", true).ended(now, Outcome.FAILED, true, 0, true)
+        assertTrue(pauses.blocked("peer", now + 19_999))
+        assertFalse(pauses.blocked("peer", now + 1_000_000))
     }
 
     @Test fun noTwoRolesForTheSameAddress() {

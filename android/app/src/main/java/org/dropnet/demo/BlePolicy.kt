@@ -120,20 +120,21 @@ internal fun radioStatus(location: Boolean, scanFailed: Boolean, advertising: Bo
 internal class BlePauses {
     private val history = ReconnectPause()
     private var revision = 0L
-    private val stalled = LinkedHashMap<String, Long>()
+    private val stalled = LinkedHashMap<String, Pair<Long, Int>>() // until, stalls in a row
 
     fun offered() { revision++ }
-    fun blocked(label: String, now: Long) = now < (stalled[label] ?: 0L) || history.blocked(label, now, revision)
+    fun blocked(label: String, now: Long) = now < (stalled[label]?.first ?: 0L) || history.blocked(label, now, revision)
 
     inner class Encounter(private val label: String, private val central: Boolean) {
         private val initial = revision
 
         fun ended(now: Long, outcome: Session.Outcome, visible: Boolean, jitter: Long, stalledSetup: Boolean = false) {
             if (!central) return
-            stalled.remove(label)
+            val before = stalled.remove(label)?.second ?: 0
             if (stalledSetup) {
                 if (stalled.size >= 128) stalled.remove(stalled.keys.first())
-                stalled[label] = now + STALLED_PAUSE_MS
+                val pause = if (before >= 4) STALLED_PAUSE_MS else minOf(STALLED_PAUSE_MS, STALLED_FIRST_MS shl before)
+                stalled[label] = now + pause to before + 1
             }
             history.record(label, now, initial, outcome, jitter, hidden = !visible)
         }

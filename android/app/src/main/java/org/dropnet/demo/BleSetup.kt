@@ -5,6 +5,8 @@ import org.dropnet.core.Session
 
 // Unmeasured. Leave time to answer a peer whose service we could not find.
 internal const val DISCOVERY_MS = 4_000L
+// One stall can be chance. The pause doubles from the first value to the last while stalls repeat.
+internal const val STALLED_FIRST_MS = 20_000L
 internal const val STALLED_PAUSE_MS = 300_000L
 
 /** Monotonic time spent in each part of an outgoing call, including worker queueing. */

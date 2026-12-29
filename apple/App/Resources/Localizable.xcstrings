@@ -1285,12 +1285,6 @@
                   "value" : "In viaggio · %lld passaggio"
                 }
               },
-              "many" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "In viaggio · %lld passaggi"
-                }
-              },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",

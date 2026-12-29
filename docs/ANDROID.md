@@ -126,8 +126,8 @@ All scans filter on the DropNet service UUID. Actual timing can vary from
   defer a call by 2 seconds.
   When calls cross, keep the first HELLO if only one caller has written, otherwise prefer the
   smaller initiator nonce. Allow 15 seconds for setup, 4 seconds for service discovery and
-  10 seconds for other GATT operations. After a discovery or subscription timeout, wait at
-  least 5 minutes before calling that peer. Continue to answer. Request MTU 517 and proceed
+  10 seconds for other GATT operations. After a discovery or subscription timeout, wait
+  20 seconds before calling that peer, doubling up to 5 minutes while it repeats. Continue to answer. Request MTU 517 and proceed
   after 3 seconds without a reply, initially using 23 if the size is unknown. The MTU limits
   the data per Bluetooth operation.
   The caller requests high connection priority during exchange and restores balanced priority on close.
