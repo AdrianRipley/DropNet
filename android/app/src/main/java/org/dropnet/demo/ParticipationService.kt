@@ -15,7 +15,11 @@ class ParticipationService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val host = Participation.of(this)
-        val stopping = intent?.action == STOP
+        if (intent?.action == STOP) {
+            // Participation stops the service once the worker has saved the choice.
+            host.participate(false, false)
+            return START_NOT_STICKY
+        }
         try {
             val notification = notification(this)
             when {
@@ -25,16 +29,15 @@ class ParticipationService : Service() {
                 else -> startForeground(7, notification)
             }
         } catch (_: RuntimeException) {
-            if (stopping) host.participate(false, false) else host.denied()
+            host.denied()
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        if (stopping) host.participate(false, false)
-        if (!host.background || host.missingPermissions().isNotEmpty()) {
+        if (!host.eligible()) {
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        host.serviceChanged(true)
+        host.serviceChanged(true, intent?.extras)
         return START_STICKY
     }
 
@@ -45,6 +48,12 @@ class ParticipationService : Service() {
 
     companion object {
         const val STOP = "org.dropnet.demo.STOP_PARTICIPATION"
+
+        internal fun canNotify(context: Context): Boolean {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            return stopVisible(manager.areNotificationsEnabled(),
+                manager.getNotificationChannel("participation")?.importance == NotificationManager.IMPORTANCE_NONE)
+        }
 
         internal fun notification(context: Context, timeout: Long = 0): Notification {
             val stop = PendingIntent.getService(context, 1, Intent(context, ParticipationService::class.java).setAction(STOP),

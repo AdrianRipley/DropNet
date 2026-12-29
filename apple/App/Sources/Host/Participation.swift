@@ -229,7 +229,18 @@ final class Participation: ObservableObject {
 
     // MARK: Start
 
-    private func openIfNeeded() { if phase == .locked || (phase == .open && identityProblem == .unreadable) { open(replaceLost: false) } }
+    private func openIfNeeded() {
+        if phase == .locked || (phase == .open && identityProblem == .unreadable) {
+            open(replaceLost: false)
+        } else if phase == .open {
+            // The identity may have been readable when a weekly key was not.
+            begin()
+            engine.run { [weak self] engine in
+                engine.unlocked()
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.end() } }
+            }
+        }
+    }
 
     /// When the user asks.
     func tryAgain() { if phase == .failed || phase == .locked { open(replaceLost: false) } }
@@ -244,55 +255,56 @@ final class Participation: ObservableObject {
             var phase = Phase.open
             var problem: IdentityProblem?
             var me: PublicIdentity?
+            var choice: ParticipationChoice?
             do {
                 engine.use(nil)
                 let node: NodeAPI
                 switch source {
-                case .invented(let invented, _): node = invented
+                case .invented(let invented, let welcomed):
+                    node = invented
+                    choice = ParticipationChoice(welcomed: welcomed, participating: welcomed)
                 case .installation:
                     (node, problem) = try Installation.standard(settings).open(replaceLost: replaceLost, wall: engine.wall,
                                                                        elapsed: engine.elapsed)
+                    // Read the choice only after protected data became available.
+                    choice = ParticipationChoice(welcomed: settings.object(forKey: "welcomed"),
+                                                 participating: settings.object(forKey: "participating"))
                 }
                 me = node.me
+                engine.participate(choice?.participating == true)
                 engine.use(node)
             } catch is Installation.Locked { phase = .locked } catch {
                 engine.log.add("cannot open")
                 phase = .failed
             }
-            let result = (phase, problem, me)
+            let result = (phase, problem, me, choice)
             DispatchQueue.main.async { MainActor.assumeIsolated {
                 defer { self.end() }
                 guard self.installationID == id else { return }
                 self.opening = nil
-                self.opened(result.0, result.1, result.2)
+                self.opened(result.0, result.1, result.2, result.3)
             } }
         }
     }
 
-    private func opened(_ phase: Phase, _ problem: IdentityProblem?, _ me: PublicIdentity?) {
+    private func opened(_ phase: Phase, _ problem: IdentityProblem?, _ me: PublicIdentity?, _ choice: ParticipationChoice?) {
         self.phase = phase
         identityProblem = problem
         self.me = me
         revision += 1
-        guard phase == .open else { return }
-        // Settings, like the database, cannot be read before the first unlock.
-        if case .invented(_, let welcomed) = source {
-            self.welcomed = welcomed
-            participating = welcomed
-        } else {
-            welcomed = savedChoice(settings.object(forKey: "welcomed"))
-            participating = welcomed && savedChoice(settings.object(forKey: "participating"))
-        }
+        guard phase == .open, let choice else { return }
+        welcomed = choice.welcomed
+        participating = choice.participating
         apply()
     }
 
     /// Tells the engine what the user wants and whether the app is on screen.
     private func apply() {
-        let on = participating, onScreen = onScreen
+        let on = participating, onScreen = onScreen, ready = phase == .open
         begin()
         engine.run { [weak self] engine in
             engine.foreground(onScreen)
-            engine.participate(on)
+            if ready { engine.participate(on) }
             // Only now Core Bluetooth has been started: an activity that comes before it gives it nothing.
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.applied() } }
         }
@@ -326,7 +338,7 @@ final class Participation: ObservableObject {
     }
 
     /// iOS closes an app that is put to sleep while its database is locked. While something is asked of the engine, or a
-    /// link is open off screen, the system is asked for time; at its end nothing new is written.
+    /// link is open off screen, ask for time. Expiration stops maintenance between batches.
     private func stayAwake() {
         #if os(iOS)
         if pending > 0 || (linked && !onScreen) {
@@ -334,13 +346,15 @@ final class Participation: ObservableObject {
             awake = UIApplication.shared.beginBackgroundTask(withName: "database") { [weak self] in
                 MainActor.assumeIsolated { self?.timeIsOver() }
             }
-            if awake == .invalid, !onScreen { engine.hold() }
+            if awake != .invalid { engine.run { $0.resume() } }
+            else if !onScreen { engine.hold() }
         } else if awake != .invalid, !releasing {
             // The queue may still be writing for a link that has just ended.
             releasing = true
             engine.run { [weak self] engine in
-                engine.rest()
-                DispatchQueue.main.async { MainActor.assumeIsolated { self?.release() } }
+                engine.restWhenIdle {
+                    DispatchQueue.main.async { MainActor.assumeIsolated { self?.release() } }
+                }
             }
         }
         #endif
@@ -350,6 +364,7 @@ final class Participation: ObservableObject {
     private func release() {
         releasing = false
         if pending == 0, !linked || onScreen { sleep() }
+        else if awake != .invalid { engine.run { $0.resume() } }
     }
 
     private func timeIsOver() {

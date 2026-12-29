@@ -21,7 +21,7 @@ jobs:
   inputs:
     uses: ./.github/workflows/changes.yml
     with:
-      paths: carrier protocol
+      paths: carrier protocol node/dropnet_node/frames.py node/dropnet_node/envelope.py node/dropnet_node/ed25519_check.py
 
   host:
     needs: inputs

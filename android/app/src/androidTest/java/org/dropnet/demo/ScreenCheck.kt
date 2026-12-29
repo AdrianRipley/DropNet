@@ -166,9 +166,9 @@ object ScreenCheck {
         return key.safetyNumber().split(" ").take(if (large) 2 else 3).joinToString(", ") { it.toList().joinToString(" ") }
     }
 
-    private fun scanning(text: String, action: () -> Unit) {
+    private fun scanning(text: String, pasted: Boolean = false, action: () -> Unit) {
         val monitor = ActivityMonitor(ScanActivity::class.java.name,
-            ActivityResult(Activity.RESULT_OK, Intent().putExtra(ScanActivity.EXTRA_TEXT, text)), true)
+            ActivityResult(Activity.RESULT_OK, Intent().putExtra(ScanActivity.EXTRA_TEXT, text).putExtra(ScanActivity.PASTED, pasted)), true)
         on.test.addMonitor(monitor)
         try { action(); on.until("the camera was opened") { monitor.hits == 1 } } finally { on.test.removeMonitor(monitor) }
     }
@@ -178,6 +178,9 @@ object ScreenCheck {
         on.tap(R.string.contact_add)
         on.see(R.string.add_apart)
         on.look("08-add-contact")
+        scanning(newCode(), pasted = true) { on.tap(R.string.scan) }
+        on.see(R.string.code_received)
+        on.tap(R.string.add_other_code)
         scanning(newCode()) { on.tap(R.string.scan) }
         on.see(R.string.code_scanned)
         on.type("Marta")
@@ -390,6 +393,7 @@ object ScreenCheck {
         on.tap(R.string.number_same)
         on.tap(R.string.confirm_yes)
         on.see(R.string.message_write)
+        on.see(R.string.added_verified, "Nonna Rosa")
         check(person("Nonna Rosa").state == ContactState.VERIFIED)
 
         on.tap(R.string.rename)
@@ -417,6 +421,7 @@ object ScreenCheck {
         host.live { heldBack = 1 }
         on.open()
         on.seeText("Marta")
+        on.seeText(on.speaking.resources.getQuantityString(R.plurals.held_back, 1, 1))
         on.look("19-chats")
         // Closed again, then left for another app, before anything could be read.
         host.busy {
@@ -434,8 +439,8 @@ object ScreenCheck {
         on.comeBack()
         on.seePart("Porta anche una torcia")
         on.look("20-conversation")
+        on.until("the oldest message comes into view") { on.finds("Ciao! Qui") || run { on.scroll(false); false } }
         on.until("the messages count as read") { node.overview().unread == 2 }
-        on.scroll(false)
         on.look("21-conversation-older")
         val before = on.top("Perfetto, ci sono")
         host.changed()
@@ -584,6 +589,7 @@ object ScreenCheck {
         on.type("Ci sei?")
         on.tap(R.string.send)
         on.see(R.string.chat_waiting, "Marta")
+        on.see(R.string.status_on_alone)
         on.look("46-first-waiting")
         // Something is missing here: that comes first, with the button that puts it right.
         host.radio = Host.Radio.BLUETOOTH_OFF
@@ -596,7 +602,15 @@ object ScreenCheck {
         val mine = node.letters.last().id
         host.live { setState(mine, MessageState.TRAVELLING, 1); encounters = 1 }
         on.see(R.string.chat_travelling, "Marta")
+        on.see(R.string.message_help)
         on.look("48-first-travelling")
+        host.radio = Host.Radio.NO_PERMISSION
+        host.changed()
+        on.see(R.string.status_permission)
+        host.participate(false, false)
+        on.see(R.string.status_stopped)
+        host.radio = Host.Radio.ON
+        host.participate(true, false)
         // Once something has arrived there is no more need for advice.
         host.live { letter(people.first(), "Eccomi", 0, MessageState.RECEIVED) }
         on.seePart("Eccomi")
@@ -692,17 +706,32 @@ object ScreenCheck {
         on.open()
         on.tapText("Marta")
         on.seePart("Number 450.")
+        on.until("the last message is read") { node.letters.last().id in node.read }
+        host.live(quietly = true) {
+            check(letters.first { it.text == "Number 252." }.id !in read)
+            check(letters.first { it.text == "Number 2." }.id !in read)
+        }
         repeat(4) { on.scroll(false) }
         check(!on.finds("Number 450."))
         val seen = (1..450).first { on.finds("Number $it.") }
         host.live { letter(people.first(), "Just arrived", 0, MessageState.RECEIVED) }
         on.see(R.string.message_arrived)
+        host.live(quietly = true) { check(letters.last().id !in read) }
         check(on.finds("Number $seen.")) { "the position was lost" }
         on.tap(R.string.message_arrived)
         on.seePart("Just arrived")
         on.until("the oldest messages can be reached", 60) { on.scroll(false); on.find(on.words(R.string.messages_older)) != null }
         on.tap(R.string.messages_older)
         on.until("older messages are loaded", 60) { on.scroll(false); (60..200).any { on.finds("Number $it.") } }
+        on.until("return to newer messages", 60) { on.scroll(); on.find(on.words(R.string.messages_newer)) != null }
+        on.tap(R.string.messages_newer)
+        // With the arrival, the previous page ends at 251. A read-count refresh must keep the next row in place.
+        on.seePart("Number 252.")
+        on.settle()
+        val top = checkNotNull(on.area("Number 252.")).top
+        host.changed()
+        on.settle()
+        check(on.area("Number 252.")?.top == top) { "a refresh lost the start of the newer page" }
     }
 
     private fun notVerified() {
@@ -892,6 +921,8 @@ object ScreenCheck {
         on.tap(R.string.explain)
         on.see(R.string.identity_unreadable_title)
         check(on.find(on.words(R.string.identity_new)) == null) { "keys that may come back could be replaced" }
+        on.tap(R.string.identity_retry)
+        on.until("the keys are retried without replacement") { host.retries == 1 && node.me == null }
         on.look("38-identity-unreadable")
         on.back()
         host.identityProblem = Host.IdentityProblem.LOST
@@ -908,6 +939,7 @@ object ScreenCheck {
         check(host.identityProblem != null) { "replaced without a question" }
         on.tap(R.string.identity_new)
         on.until("the identity is new") { host.identityProblem == null && node.me != null && on.field() != null }
+        on.seePart("Porta anche una torcia")
     }
 
     // From other apps

@@ -12,14 +12,13 @@ import Network
 /// Never compiled or run on a real device by its author: see apple/README.md.
 final class NetworkLinks: Transport {
     static let type = "_dropnet._tcp"
-    private static let connectTime: Int64 = 15_000
     private static let retryTime: Int64 = 10_000
     private static let lookupTime: Int64 = 5_000
     private static let listTime: Int64 = 30_000
     /// Answer of the DNS-SD service when the user has not allowed the local network (kDNSServiceErr_PolicyDenied).
     private static let refusedByUser: Int32 = -65_570
 
-    private enum Part { case off, starting, on, denied, failed }
+    private typealias Part = NetworkPart
 
     private let engine: Engine
     private let onlyOnScreen: Bool
@@ -51,13 +50,13 @@ final class NetworkLinks: Transport {
         /// Name of the neighbour, only for a call made here.
         let name: String?
         let address: String
-        let started: Int64
+        var setup: LinkSetup
         /// What this device had to offer when the link began.
         let revision: Int64
         var driver: LinkDriver?
         init(_ connection: NWConnection, name: String?, address: String, started: Int64, revision: Int64) {
             self.connection = connection; self.name = name; self.address = address
-            self.started = started; self.revision = revision
+            self.setup = LinkSetup(started: started); self.revision = revision
         }
     }
 
@@ -92,7 +91,7 @@ final class NetworkLinks: Transport {
     }
 
     private func refresh() {
-        let run = wanted && (onScreen || !onlyOnScreen)
+        let run = Part.shouldRun(wanted: wanted, onScreen: onScreen, onlyOnScreen: onlyOnScreen)
         if run != running {
             running = run
             if run {
@@ -111,20 +110,13 @@ final class NetworkLinks: Transport {
     }
 
     private func update() {
-        guard wanted, running else { state = .off; return }
-        switch (listening, browsing) {
-        case (.denied, _), (_, .denied): state = .denied
-        case (.on, .on): state = .on
-        case (.failed, .on): state = .lookingOnly
-        case (.failed, _), (_, .failed): state = .failed
-        default: state = .starting
-        }
+        state = Part.state(running: wanted && running, listening: listening, browsing: browsing)
     }
 
     private static func parameters() -> NWParameters {
         let tcp = NWProtocolTCP.Options()
         tcp.noDelay = true
-        tcp.connectionTimeout = 15
+        tcp.connectionTimeout = Int(LinkSetup.limit / 1_000)
         let parameters = NWParameters(tls: nil, tcp: tcp)
         parameters.includePeerToPeer = true
         parameters.prohibitedInterfaceTypes = [.cellular]
@@ -245,7 +237,7 @@ final class NetworkLinks: Transport {
         let now = engine.elapsed()
         for link in Array(links.values) {
             if let driver = link.driver { driver.tick(now: now); pump(link) }
-            else if now - link.started >= Self.connectTime { close(link, "no connection") }
+            else if link.setup.timedOut(at: now) { close(link, "no connection") }
         }
         // The system tells only changes: names that were left out or forgotten come back here.
         if let browser, now - listedAt >= Self.listTime { list(browser.browseResults) }
@@ -267,26 +259,27 @@ final class NetworkLinks: Transport {
         let place = places[peers.failures(name) % places.count]
         guard let index = UInt32(exactly: place.index) else { return }
         let subnets = ownSubnets()
+        let setup = LinkSetup(started: engine.elapsed(), stage: .lookup)
         let lookup = LocalLookup(queue: engine.queue, accept: { $1 == index && isOnLink($0, interface: index, subnets) }, done: { [weak self] found in
-            self?.call(name, at: found, revision)
+            self?.call(name, at: found, revision, setup)
         })
         self.lookup = lookup
         engine.after(Self.lookupTime) { [weak self, weak lookup] in
             guard let self, let lookup, self.lookup === lookup else { return }
             lookup.cancel()
-            self.call(name, at: nil, revision)
+            self.call(name, at: nil, revision, setup)
         }
         lookup.start(name: name, type: Self.type, interface: index)
     }
 
-    private func call(_ name: String, at place: LocalLookup.Place?, _ revision: Int64) {
+    private func call(_ name: String, at place: LocalLookup.Place?, _ revision: Int64, _ setup: LinkSetup) {
         lookup = nil
         guard running else { return }
         let now = engine.elapsed()
         guard let place, let interface = interfaces[name]?.first(where: { $0.index == Int(place.interface) }),
               let bytes = localDestination(place.address, interface: place.interface, ownSubnets()),
               let host = Self.host(bytes, interface), let port = NWEndpoint.Port(rawValue: place.port) else {
-            engine.log.add("tcp client not found")
+            engine.log.ended(.client, driver: nil, outcome: .failed, reason: "not found", setup: setup)
             ended(name, nil, now, revision, .failed)
             return
         }
@@ -318,7 +311,7 @@ final class NetworkLinks: Transport {
               peers.mayEnter(addressName(bytes), now: now, busy: busy) else { connection.cancel(); return }
         if !engine.slots.take(incoming: true) {
             let guests = links.values.filter { $0.name == nil }
-                .map { (id: ObjectIdentifier($0), since: $0.started, greeted: $0.driver?.greeted ?? false) }
+                .map { (id: ObjectIdentifier($0), since: $0.setup.started, greeted: $0.driver?.greeted ?? false) }
             guard let id = silentGuest(guests, now: now), let silent = links[id] else { connection.cancel(); return }
             close(silent, "silent")
             guard engine.slots.take(incoming: true) else { connection.cancel(); return }
@@ -343,11 +336,13 @@ final class NetworkLinks: Transport {
 
     private func ready(_ link: Link) {
         guard link.driver == nil else { return }
+        link.setup.stage = .session
         guard let driver = engine.open(initiator: link.name != nil, neighbour: labels.label(for: link.address), link: .network,
                                        framing: StreamFraming()) else {
             close(link, "not now")
             return
         }
+        link.setup.stage = .exchange
         link.driver = driver
         driver.start()
         receive(link)
@@ -394,7 +389,8 @@ final class NetworkLinks: Transport {
         // `cancel` still delivers what was sent before it.
         link.connection.cancel()
         let outcome = link.driver?.end() ?? .failed
-        engine.log.ended(link.name != nil ? .client : .server, driver: link.driver, outcome: outcome, reason: reason)
+        engine.log.ended(link.name != nil ? .client : .server, driver: link.driver, outcome: outcome,
+                         reason: reason, setup: link.setup)
         if record {
             if let name = link.name { ended(name, link.address, now, link.revision, outcome) }
             else { peers.guestLeft(link.address, now: now, outcome: outcome) }

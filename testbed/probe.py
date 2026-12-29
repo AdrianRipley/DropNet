@@ -4,8 +4,9 @@ import asyncio
 import os
 import subprocess
 import time
+from unittest.mock import patch
 
-from bumble.device import Device
+from bumble.device import Device, Peer
 from bumble.hci import Address
 from bumble.transport import open_transport
 from exchange import close_exchange, exchange
@@ -34,6 +35,53 @@ def verify_log(log, role, mtu, scenario='echo'):
         raise ValueError('missing Android link evidence')
 
 
+async def silent(link):
+    """No ATT replies on the first connection. Only the caller can end it."""
+    lost = asyncio.Event()
+    requested = False
+
+    def ignore(connection, request):
+        nonlocal requested
+        requested = True
+
+    def connected(connection):
+        connection.on('disconnection', lambda _: lost.set())
+
+    device = link.device
+    device.on('connection', connected)
+    try:
+        with patch.object(device.gatt_server, 'on_gatt_pdu', ignore):
+            await link.advertise()
+            await lost.wait()
+    finally:
+        device.remove_listener('connection', connected)
+        await device.stop_advertising()
+    if not requested:
+        raise ValueError('caller left without sending any ATT request')
+    print('Caller disconnected from the silent server')
+
+
+async def reverse(link):
+    """Start discovery at connection time, before waiting for a subscription."""
+    connected = asyncio.get_running_loop().create_future()
+
+    def start(connection):
+        if not connected.done():
+            connected.set_result(connection)
+
+    link.device.on('connection', start)
+    try:
+        async with asyncio.TaskGroup() as group:
+            group.create_task(link.peripheral())
+            connection = await connected
+            services = await Peer(connection).discover_services()
+        if connection is not link.connection:
+            raise ValueError('discovery and subscription on different connections')
+        print('Reverse discovery completed, services:', len(services))
+    finally:
+        link.device.remove_listener('connection', start)
+
+
 async def encounter(role, profile, mtu, scenario):
     require_bench()
     started = time.monotonic()
@@ -53,7 +101,11 @@ async def encounter(role, profile, mtu, scenario):
             async def run():
                 if role == 'peripheral':
                     await link.central()
+                elif scenario == 'reverse':
+                    await reverse(link)
                 else:
+                    if scenario == 'silent':
+                        await silent(link)
                     await link.peripheral()
                 trial_exchange = close_exchange if scenario == 'close' else exchange
                 await trial_exchange(link, role)
@@ -84,7 +136,7 @@ async def encounter(role, profile, mtu, scenario):
 async def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--role', choices=['central', 'peripheral'])
-    parser.add_argument('--scenario', choices=['echo', 'close'])
+    parser.add_argument('--scenario', choices=['echo', 'close', 'silent', 'reverse'])
     parser.add_argument('--mtu', type=int, choices=[23, 517])
     for field in ('service', 'rx', 'tx'):
         parser.add_argument('--' + field, default=getattr(Profile, field))
@@ -92,6 +144,10 @@ async def main():
     role = options.pop('role')
     mtu = options.pop('mtu')
     scenario = options.pop('scenario')
+    if scenario in ('silent', 'reverse'):
+        if role == 'peripheral':
+            parser.error('silent and reverse need an Android caller')
+        role = 'central'
     profile = Profile(**options)
     for case in ([scenario] if scenario else ['echo', 'close']):
         for side in ([role] if role else ['peripheral', 'central']):

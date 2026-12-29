@@ -72,6 +72,8 @@ internal class BleTransport(
         worker.postDelayed(offer, maxOf(0, nextOffer - now()))
     }
 
+    private fun caller(device: BluetoothDevice) = links.firstOrNull { it.central && it.device == device }?.call
+
     private fun link(device: BluetoothDevice, central: Boolean): BleLink {
         val label = peers.label(device.address)
         val encounter = peers.pauses.Encounter(label, central)
@@ -81,14 +83,14 @@ internal class BleTransport(
         val acquired = now()
         val link = BleLink(device, central, worker, node, label, metrics, catchUp,
             notifyPeer = { server?.send(device, it) == true },
-            requestClose = { server?.finish(it) ?: it.lost() }) { ended, outcome, line ->
+            requestClose = { server?.finish(it) ?: it.lost() }, caller = { caller(device) }) { ended, outcome, line ->
             if (wake.isHeld) wake.release()
             metrics.ended(central, outcome, now() - acquired)
             slots.ended(device, central)
             links.remove(ended)
             event(line)
             if (active) {
-                encounter.ended(now(), outcome, visible, Random.nextLong(3000))
+                encounter.ended(now(), outcome, visible, Random.nextLong(3000), ended.stalledSetup)
                 scheduleScan()
             }
         }
@@ -105,7 +107,8 @@ internal class BleTransport(
         // A missing advertiser is common on scan-only controllers. Do not retry every ten seconds.
         if (radio.bluetoothLeAdvertiser == null) return
         server = BleServer(worker, radio, accept = { device, mtu ->
-            if (!slots.subscribe(device, now())) null else link(device, false).apply { mtuChanged(mtu) }
+            val crossing = caller(device)?.answered == false
+            if (!slots.subscribe(device, now(), crossing)) null else link(device, false).apply { mtuChanged(mtu) }
         }, changed = ::scheduleScan, ready = serverRetry::reset, advertised = {
             if (visible != it) {
                 visible = it
@@ -158,10 +161,20 @@ internal class BleTransport(
         if (!fresh) return
         for (result in results) {
             if (slots.full) return
-            val device = result.device
-            if (!result.usable() || !peers.canCall(device.address, now())) continue
-            if (slots.call(device, now())) link(device, true).connect(context, twoMegabit)
+            if (result.usable()) call(result.device)
         }
+    }
+
+    fun recovered(matches: List<Candidate<BluetoothDevice>>) {
+        if (!active || !location) return
+        for (match in matches) {
+            if (slots.full) return
+            if (match.fresh(now())) call(match.device)
+        }
+    }
+
+    private fun call(device: BluetoothDevice) {
+        if (peers.canCall(device.address, now()) && slots.call(device, now())) link(device, true).connect(context, twoMegabit)
     }
 
     private fun startScan(mode: BleWindows.Mode) {

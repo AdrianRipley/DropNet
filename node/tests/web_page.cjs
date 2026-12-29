@@ -47,6 +47,29 @@ async function check(page, address) {
   expect(await page.evaluate(() => time(Date.UTC(2001, 2, 1)).includes('2001')), 'previous year');
   expect(page.url().endsWith('#/chats') && (await page.title()).endsWith('DropNet'), 'page identity');
   expect(await focus('.list h1'), 'focus after introduction');
+  expect(await page.evaluate(() => {
+    const saved = data;
+    const bt = { kind: 'bluetooth', state: 'off' };
+    data = { ...data, links: [bt, { kind: 'network', state: 'on' }],
+      overview: { ...data.overview, held_back: 1, encounters: 0, travelling: 1 } };
+    const box = document.getElementById('banners');
+    const shows = (key, n) => { banners(); return box.textContent.includes(t(key, { n })); };
+    try {
+      if (!shows('banner.bluetoothOff') || !shows('banner.held', 1) || !box.querySelector('a[href="#/contacts"]')) return false;
+      data.overview.held_back = 2;
+      bt.state = 'denied';
+      if (!shows('banner.bluetoothDenied') || !shows('banner.held', 2)) return false;
+      bt.state = 'on';
+      data.overview.held_back = 0;
+      data.privacyWarning = 'banner.privacyOff';
+      if (!shows('banner.noMeeting') || !shows('banner.privacyOff') || box.querySelector('a[href="#/contacts"]')) return false;
+      data.running = false;
+      return shows('banner.off') && !shows('banner.noMeeting') && !shows('banner.privacyOff');
+    } finally {
+      data = saved;
+      banners();
+    }
+  }), 'link state, privacy and held messages in chats');
   await key('.skip');
   expect(await focus('#main'), 'skip navigation');
   expect(await page.getByRole('link', {name: /unread: 1/}).count() === 2, 'names for unread counts');

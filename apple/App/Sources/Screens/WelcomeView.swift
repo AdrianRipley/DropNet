@@ -17,7 +17,7 @@ struct WelcomeView: View {
                 point("exclamationmark.shield",
                       "This is a test version that no outside expert has reviewed. Do not use it for emergencies or for secrets.")
                 point("hand.raised",
-                      "Taking part needs Bluetooth and the local network. The camera is only used to scan a contact code. You will be asked when each one is needed.")
+                      "If you take part, nearby devices can find yours. It carries encrypted messages for others using Bluetooth, the local network and battery. The camera only scans codes.")
                 VStack(spacing: 12) {
                     Button { node.finishWelcome(participate: true) } label: {
                         Text("Start taking part").frame(maxWidth: .infinity)

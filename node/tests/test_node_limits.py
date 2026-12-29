@@ -122,7 +122,7 @@ class LimitsTest(unittest.TestCase):
         a.end()
         self.assertEqual(8, n.open(False, 'a', LinkKind.NETWORK).remaining)
 
-    def test_known_data_returns_room_immediately_even_at_expiry(self):
+    def test_known_data_holds_room_until_link_end_even_at_expiry(self):
         n = self.node(limits=replace(PHONE, peer_tries=4, tries=4))
         env = self.fake(START + 1)
         load(n, [env])
@@ -132,11 +132,15 @@ class LimitsTest(unittest.TestCase):
             first.received(f.Data(env).encode())
         self.assertEqual(4, n.counters()['envelopes_known'])
         self.assertFalse(n._budget.attempts)
+        overlapping = self.link(n)
+        self.assertEqual(0, f.decode(overlapping.poll()).room)
+        overlapping.end()
+        first.end()
         second = self.link(n)
+        self.assertEqual(4, f.decode(second.poll()).room)
         self.assertEqual(4, second.remaining)
         second.received(f.Data(self.fake(START + 1)).encode())
         self.assertEqual(1, len(n._budget.attempts))
-        first.end()
         second.end()
         self.assertEqual(0, n._budget.reserved)
 
@@ -169,6 +173,28 @@ class LimitsTest(unittest.TestCase):
         self.wall += HOUR
         with patch('dropnet_node.node.open_envelope', side_effect=AssertionError):
             s.end()
+
+    def test_opened_after_refusal_with_one_free_or_no_free_receipt_slot(self):
+        sender = e.LocalIdentity.generate()
+        for count, enabled in ((1, True), (2, True), (2, False)):
+            with self.subTest(count=count, enabled=enabled):
+                n = self.node(f'{count}-{enabled}', limits=replace(PHONE, envelopes=1, receipts=2))
+                contact = n.add_contact('contact', sender.public.code(), True)[1]
+                text = e.seal(sender, n.me, 'text', self.wall, START + 10, e.new_secret())
+                old = [self.fake().receipt(bytes(16)) for _ in range(count)]
+                self.assertEqual(count, load(n, old).stored)
+                result = load(n, [self.fake(), text])
+                self.assertEqual((1, 1), (result.stored, result.refused))
+                self.assertEqual('text', n.messages(contact.id, 1)[0].text)
+                self.assertEqual(1, n._store.scalar('SELECT count(*) FROM due'))
+                n.receipts = enabled
+                self.wall += HOUR
+                n.maintain()
+                receipts = [item.id for item in contents(n) if isinstance(item, e.Receipt)]
+                self.assertEqual(2, len(receipts))
+                self.assertEqual(enabled, text.id in receipts)
+                self.assertEqual(int(enabled), n.counters()['receipts_released'])
+                self.assertFalse(n._store.scalar('SELECT count(*) FROM due'))
 
     def test_unrelated_receipts_do_not_churn_a_full_store(self):
         limits = replace(PHONE, receipts=2)
@@ -268,6 +294,11 @@ class LimitsTest(unittest.TestCase):
         self.assertEqual(AddResult.DUPLICATE_KEY, b.add_contact('Ｓtrasse', c.me.code(), True)[0])
         b.remove_contact(to_c)
         self.assertEqual(AddResult.KEY_CHANGED, b.add_contact('Ｓtrasse', c.me.code(), True)[0])
+        result, contact = b.add_contact('STRASSE', a.me.code(), True)
+        self.assertEqual((AddResult.KEY_CHANGED, ContactState.KEY_CHANGED, to_a, 'Straße'),
+                         (result, contact.state, contact.id, contact.name))
+        self.assertFalse(b.verify(to_a, c.me))
+        self.assertTrue(b.verify(to_a, a.me))
         result, contact = b.add_contact('STRASSE', a.me.code(), True)
         self.assertEqual((AddResult.UNCHANGED, ContactState.VERIFIED, to_a, 'Straße'),
                          (result, contact.state, contact.id, contact.name))

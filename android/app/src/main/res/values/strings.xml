@@ -44,6 +44,8 @@
     <string name="permission_bluetooth">If you take part, this phone looks for nearby phones and can be detected by them.</string>
     <string name="permission_location">Location: this version of Android asks for it to search over Bluetooth. DropNet does not read your position.</string>
     <string name="permission_notifications">Notifications show when DropNet is active or a message arrives, without its text. You can still take part without them.</string>
+    <string name="stop_not_saved">Paused for now. Tap Stop again to save this choice.</string>
+    <string name="stop_hidden">Notifications are off. To stop, open DropNet.</string>
     <string name="permissions_later">You can refuse and use the app all the same. You can change your mind under “Network”.</string>
     <string name="only_open">Only while the app is open</string>
     <string name="also_background">Also in the background</string>
@@ -106,8 +108,8 @@
     <string name="state_waiting">Waiting</string>
     <string name="state_travelling">Travelling</string>
     <plurals name="state_travelling_by">
-        <item quantity="one">Travelling · %d storage report</item>
-        <item quantity="other">Travelling · %d storage reports</item>
+        <item quantity="one">Travelling · carried %d time</item>
+        <item quantity="other">Travelling · carried %d times</item>
     </plurals>
     <string name="state_delivered">Delivered</string>
     <string name="state_expired">Expired</string>
@@ -115,8 +117,8 @@
     <string name="earlier_code">Earlier code · %s</string>
     <string name="unknown_code">Code unknown · %s</string>
     <string name="meaning_received">This message was written for you. The phones that carried it could not read it.</string>
-    <string name="meaning_waiting">No phone has reported storing a copy yet. One may already be on its way.</string>
-    <string name="meaning_travelling">At least one phone reported storing a copy. Reports can repeat and do not confirm delivery.</string>
+    <string name="meaning_waiting">No phone has confirmed taking a copy yet. One may already be on its way.</string>
+    <string name="meaning_travelling">At least one phone took a copy. The same phone can count more than once. Delivery is still unconfirmed.</string>
     <string name="meaning_delivered">A delivery receipt for this message came back. It does not say whether anyone read it.</string>
     <string name="meaning_expired">The time is over and no confirmation came back. It may have arrived all the same.</string>
     <string name="meaning_cancelled">Cancellation asks phones to discard their copies. Earlier copies may still arrive.</string>
@@ -155,9 +157,9 @@
     <string name="lifetime_1">For something that is useless tomorrow</string>
     <string name="lifetime_3">Good for most messages</string>
     <string name="lifetime_7">More chances to arrive</string>
-    <string name="chat_empty">Scan each other’s codes with %1$s. If you shared them as text, both of you need to verify the numbers.</string>
+    <string name="chat_empty">Now %1$s needs to add and verify you too. Show your code or compare both numbers.</string>
     <string name="chat_waiting">If %1$s is here with you, it can take a few minutes. After ten, check on both phones: DropNet open, “Take part in the network” on, Bluetooth on. Up to Android 11 location has to be on too.</string>
-    <string name="chat_travelling">A phone reported storing a copy. Check that you and %1$s verified each other. A receipt can take over an hour to return.</string>
+    <string name="chat_travelling">A phone took a copy. Check that you and %1$s verified each other. A receipt can take over an hour to return.</string>
     <string name="chat_pending">You cannot write to %1$s yet. First make sure that the code really belongs to %1$s: otherwise somebody else could read your messages.</string>
     <string name="chat_changed">Verify the code of %1$s again before writing. Earlier copies may still reach the old phone.</string>
     <string name="chat_draft_kept">The text you have begun is kept.</string>
@@ -252,7 +254,7 @@
     <string name="take_part">Take part in the network</string>
     <string name="take_part_detail">Send, receive and carry messages when other phones are near</string>
     <string name="background">Keep running in the background</string>
-    <string name="background_detail">Also with the screen off, with a fixed notification. It uses some battery.</string>
+    <string name="background_detail">Also with the screen off. Uses some battery.</string>
     <string name="autostart">Start with the phone</string>
     <string name="autostart_detail">After a restart, without opening the app</string>
     <string name="now_title">On this phone now</string>
@@ -275,7 +277,7 @@
         <item quantity="one">%d message of yours travelling</item>
         <item quantity="other">%d messages of yours travelling</item>
     </plurals>
-    <string name="space_used">%s of space used</string>
+    <string name="space_used">%s in stored envelopes and shared receipts, excluding chats</string>
     <string name="files_title">Files</string>
     <string name="files_text">Message text is encrypted. Sizes, expiry times and receipts are visible. Files may carry copies for others. Choose local storage to stay offline. Some providers sync files online.</string>
     <string name="import_row">Import a file</string>
@@ -353,10 +355,10 @@
 
     <!-- Problems with the keys -->
     <string name="identity_title">Keys of this phone</string>
-    <string name="identity_lost_title">The keys are lost</string>
-    <string name="identity_lost_text">The keys that open your messages were protected by this phone and can no longer be recovered. It can happen after a reset of the screen lock or a fault of the system.\n\nMessages and contacts already here remain. You cannot write or receive new messages, but the phone still carries those of others.\n\nWith new keys you get a new code: each of your contacts has to verify it again.</string>
+    <string name="identity_lost_title">Keys missing or damaged</string>
+    <string name="identity_lost_text">You cannot send or open new messages. Your chats and contacts are still here. This phone still carries messages for others. Try again before creating a new identity.</string>
     <string name="identity_unreadable_title">The keys cannot be read right now</string>
-    <string name="identity_unreadable_text">They are still on this phone, but the system does not hand them over. Restart the phone and open DropNet again.\n\nDo not uninstall the app and do not delete its data: you would lose the keys for good. Until then the phone still carries other people\'s messages.</string>
+    <string name="identity_unreadable_text">You cannot send or open new messages right now. Your chats and contacts are still here. Try again or restart your phone. Do not uninstall the app or clear its data.</string>
     <string name="identity_new">Create a new identity</string>
     <string name="identity_new_title">Create new keys?</string>
     <string name="identity_new_text">Your code changes. Messages still travelling to the old code can never be opened, and every contact has to verify you again.</string>
@@ -379,4 +381,9 @@
     <string name="licence_rethink" translatable="false">Rethink Sans</string>
     <string name="licence_spline" translatable="false">Spline Sans Mono</string>
     <string name="licence_font_detail">Typeface · SIL Open Font License 1.1</string>
+    <string name="messages_newer">Show newer messages</string>
+    <string name="identity_retry">Try reading the keys again</string>
+    <string name="send_key_unavailable">Not sent. A key is unavailable. Check the date and time and try again.</string>
+    <string name="send_failed">Could not save your message. Try again.</string>
+    <string name="message_help">Tap a message for details and options.</string>
 </resources>

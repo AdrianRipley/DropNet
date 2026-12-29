@@ -9,6 +9,8 @@ import org.dropnet.core.AddResult
 import org.dropnet.core.Added
 import org.dropnet.core.Change
 import org.dropnet.core.Chat
+import org.dropnet.core.ChatList
+import org.dropnet.core.Boundary
 import org.dropnet.core.ChatMessage
 import org.dropnet.core.Contact
 import org.dropnet.core.ContactRules
@@ -49,12 +51,23 @@ class InventedNode : NodeApi {
         letters.count { it.state == MessageState.TRAVELLING }, 4096, 131_072, encounters,
         if (encounters == 0) null else System.currentTimeMillis() - 12 * MINUTE, letters.count { it.unread() }, heldBack, clockSuspect)
 
+    override fun chatList() = ChatList(chats(), people.size)
+
     override fun chats(): List<Chat> = letters.groupBy { it.contact }.map { (contact, all) ->
         Chat(people.first { it.id == contact }, all.maxBy { it.received }, all.count { it.unread() })
     }.sortedByDescending { it.last.received }
 
-    override fun messages(contact: Long, limit: Int) = letters.filter { it.contact == contact }.sortedBy { it.received }.takeLast(limit)
-    override fun markRead(contact: Long, last: Long) { letters.filter { it.contact == contact && it.id <= last }.mapTo(read) { it.id } }
+    override fun messages(contact: Long, limit: Int, boundary: Boundary?): List<ChatMessage> {
+        val rows = letters.filter { it.contact == contact }.sortedWith(compareBy({ it.received }, { it.id }))
+        if (boundary == null) return rows.takeLast(limit)
+        val edge = boundary.received
+        return if (boundary.newer) rows.filter { it.received > edge || it.received == edge && it.id > boundary.id }.take(limit)
+        else rows.filter { it.received < edge || it.received == edge && it.id < boundary.id }.takeLast(limit)
+    }
+
+    override fun markRead(contact: Long, shown: List<Long>) {
+        letters.filter { it.contact == contact && it.id in shown }.mapTo(read) { it.id }
+    }
 
     override fun send(contacts: List<Long>, text: String, days: Int): SendResult {
         if (me == null) return SendResult.NO_IDENTITY
@@ -135,7 +148,7 @@ class InventedNode : NodeApi {
 
     fun letter(contact: Contact, text: String, age: Long, state: MessageState, takenBy: Int = 0, unsupported: Boolean = false, late: Long = 0) {
         val received = System.currentTimeMillis() - age
-        letters += ChatMessage(next(), contact.id, text, received - late, received, received + 3 * DAY, state, takenBy, unsupported)
+        letters += ChatMessage(next(), contact.id, text, received - late, received, received + 3 * DAY, state, takenBy, unsupported, unread = state == MessageState.RECEIVED)
     }
 
     companion object {
@@ -190,6 +203,12 @@ class InventedHost(var node: InventedNode = InventedNode()) : Host {
 
     override fun participate(on: Boolean, background: Boolean) { participating = on; this.background = background; changed() }
     override fun missingPermissions() = missing
+
+    var retries = 0
+    override fun retryIdentity(done: (Boolean) -> Unit) {
+        retries++
+        main.post { done(false) }
+    }
 
     override fun replaceIdentity(done: (Boolean) -> Unit) {
         worker.post {

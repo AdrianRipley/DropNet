@@ -2,7 +2,7 @@
 # DropNet protocol 4
 
 Status: **fixed for the first cross-platform test version** (23 December 2026). Reviewed inside the
-project only and never tried on real radios, so it can still change before a stable release. It replaces
+project only. It can still change before a stable release. It replaces
 wire formats 1, 2 and 3 completely: version 4 nodes carry encrypted envelopes only and do not talk to
 older versions.
 
@@ -36,11 +36,16 @@ An identity is an Ed25519 signing key pair and an independent X25519 key pair.
     contact code = "dropnet:1:" || base64url-without-padding(edPublic || xPublic)     (96 characters)
     safety number = Base32(F), upper case, without padding, in groups of four
 
-People can verify a code directly by scanning it in person. Otherwise compare all thirteen groups
+People can verify a new contact directly by scanning the code in person. Otherwise compare all thirteen groups
 over a trusted channel. Compare the owner’s number with the saved entry for that identity and repeat
 for the other identity. The `1` in the code versions the contact format only. A contact is *pending*,
 *verified* or *key changed*. Verification is required locally to write to a contact and to show a
 message from that contact. Names are local.
+
+When a verified contact presents a different code, block new sends and keep the
+candidate unverified until the user explicitly confirms its safety number. This applies
+even if the candidate is the earlier code again, whether pasted or scanned in person.
+Confirm only the code shown to the user. Each person must verify the other separately.
 
 Importing a code MUST reject, on every platform alike (`vectors/invalid_public_keys.txt`):
 
@@ -145,7 +150,9 @@ made it. A node accepts a receipt only while it is live. A token of zeros has no
   allowed until the user turns them off). After successful opening, schedule publication with a random
   delay (policy of 10 to 60 minutes) that survives restarts. A sleeping node may run maintenance later.
   At publication check again that receipts are allowed and the envelope is live and not closed. Until
-  publication, the pending receipt has no effect on relay decisions.
+  publication, the pending receipt has no effect on relay decisions. At publication, a local
+  confirmation takes priority even when the node refused to relay the envelope. If the receipt
+  table is full, it can replace another receipt (section 11).
 - A node that learns a receipt replaces its copy of the envelope with the receipt in one step, carries
   the receipt until `expires` subject to section 11 and does not accept the envelope while it remembers its `id`. A message
   already shown to the user stays.
@@ -280,9 +287,10 @@ normal end of a long exchange. There are no retransmissions: what was not acknow
 at the next encounter.
 
 Order of offers (policy): receipts first. If the neighbour lacks more envelopes than it has `room` for,
-those to offer are chosen at random; all go in random order. Envelopes written here get no preference and
-nothing else tells them apart: a neighbour that meets a device again and again would otherwise recognise
-them.
+the node samples the available copies at random and shuffles them. Locally written envelopes
+get no preference in that draw. They do survive eviction (section 11). A flood can remove all older
+carried copies. A neighbour that recognises the load may then infer which remaining offers the
+device wrote. The inference depends on what else arrived and what the neighbour saw.
 
 ## 9. Links and files
 
@@ -374,21 +382,26 @@ bytes, does not fit in them.
 
 - The running node shares rolling windows across links. Reconnecting does not reset them. In-memory
   windows can reset on process restart. Before HELLO reserve `room` from the global and per-neighbour
-  attempt limits. Return unused capacity by link end. A known envelope does not count as tried. An
-  admission attempt may involve several receive keys and is separate from the decision to store.
+  attempt limits. A known envelope costs no attempt, but its reserved place stays with the link
+  until it ends. Return all unused reservations then. An admission attempt may involve several
+  receive keys and is separate from the decision to store.
 - After the shared storage limit, a neighbour still below its share in the same window may reach that
   total, subject to the overall ceiling. For example, on a phone a neighbour already at six can store
   two more after the 256th store, provided the overall count remains at most 512.
-- A *neighbour* is what a link can tell apart: an address. Over Bluetooth addresses change by themselves,
-  so a label can change. One label may also cover several peers. The shared windows still apply.
+- A *neighbour* is what a link can tell apart by address. Bluetooth addresses may rotate or stay
+  fixed, depending on system settings and adapter support. A fixed address can identify a returning
+  participant. A label can change or cover several peers. The shared windows still apply.
 - When the store is full, a new envelope takes the place of one from the neighbour that occupies most,
   if that is more than the giver would then occupy; otherwise of the oldest that has been here for at
   least two hours, from a neighbour that occupies at least as much as the giver; otherwise it is
   refused. Only facts that the node observed itself are used. Messages written on the node are never
-  evicted.
-- Receipts for envelopes that were carried or written here are kept in preference to others. A node that
-  has to forget a receipt keeps its id among the other ids if there is room.
-- A receipt above its limit is ignored, like one that is not live.
+  evicted for space. They remain eligible for offers until removed, for example on expiry or closure.
+  Small repeated arrivals under changing labels can displace even the last carried copy from each
+  earlier giver. This threatens availability and can reveal local authorship (section 8).
+- Keep locally published receipts and those for envelopes carried or written here in preference to
+  unrelated receipts. This includes a local confirmation after a relay refusal (section 5). A node
+  that has to forget a receipt keeps its id among the other ids if there is room.
+- Ignore incoming receipts above the admission limit and receipts that are not live.
 - A file has no window limits, because the user asked for it, but it counts as one neighbour. Items already
   known are skipped and do not count against new items. A reader looks at no more than 100,000 items,
   including known items and skipped sizes.

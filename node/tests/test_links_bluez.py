@@ -116,6 +116,62 @@ class BlueZTest(unittest.IsolatedAsyncioTestCase):
         await self.radio.forget(ADDRESS)
         self.assertNotIn('RemoveDevice', self.fake.calls)
 
+    async def test_privacy_uses_current_settings_only(self):
+        reported = []
+        self.link.on_privacy = reported.append
+        self.radio.bus_address = None  # the bus itself is already bound to the private daemon
+        with patch('subprocess.run') as run:
+            run.return_value.stdout = b'supported settings: privacy\n  current settings: powered le ll-privacy\n'
+            await self.radio.start()
+            self.assertEqual(reported, [False])
+            self.assertEqual(run.call_args.args[0][1:], ['-i', '0', 'info'])
+            from dropnet_node.links.bluez import _address_privacy
+            run.return_value.stdout = b'current settings: powered le privacy\n'
+            self.assertIs(_address_privacy('hci1'), True)
+            run.return_value.stdout = b'supported settings: privacy\n'
+            self.assertIsNone(_address_privacy('hci1'))
+            run.side_effect = PermissionError
+            self.assertIsNone(_address_privacy('hci1'))
+
+    async def test_no_subscription_wakes_scanner_and_outgoing_failure_allows_answer(self):
+        await self.radio.start()
+        self.link._started = asyncio.Event()
+        path = self.fake.device(255, Connected=True)
+        await self.fake.advert()
+        self.radio._defer_until = 0
+        await self.radio._yield_to_caller()
+        idle, attempted = asyncio.Event(), asyncio.Event()
+
+        async def window(*args):
+            if not idle.is_set():
+                idle.set()
+                return None
+            return SimpleNamespace(address=ADDRESS)
+
+        def fail(*args, **kwargs):
+            attempted.set()
+            raise OSError
+
+        with patch.object(self.link, '_window', window), patch('secrets.randbelow', return_value=0):
+            task = asyncio.create_task(self.link._scan(SimpleNamespace(BleakClient=fail), self.radio))
+            try:
+                await asyncio.wait_for(idle.wait(), 1)
+                self.fake.device(255, Connected=False)
+                await asyncio.wait_for(attempted.wait(), 1)
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+        self.assertIsNone(self.link._claim(ADDRESS, True))  # outgoing retry still paused
+        self.fake.device(255, Connected=True)
+        await self.subscribe(255)
+        self.assertFalse(self.link.node.opened[0][0])
+        self.fake.device(255, Connected=False)
+        self.fake.remove(path)
+        await self.fake.advert()
+        self.assertEqual(sum('subscription=missing' in line for line in self.events), 1)
+        self.assertNotIn(ADDRESS, str(self.events))
+        self.assertNotIn(path, str(self.events))
+
     async def test_setup_defers_scan_and_other_call_until_subscription_or_loss(self):
         await self.radio.start()
         self.radio._setup_pause = 60  # only settlement should unblock this test
@@ -185,6 +241,7 @@ class BlueZTest(unittest.IsolatedAsyncioTestCase):
         await self._connect_at(now + .75, range(2, 40))
         self.assertEqual(self.radio._defer_until, deadline)
         self.assertEqual(len(self.radio._pending), 16)
+        self.assertEqual(len(self.radio._unsubscribed), 16)
         await asyncio.wait_for(self.radio.before_scan(), 1.5)
         self.assertGreaterEqual(loop.time(), deadline - .01)
 
@@ -399,6 +456,7 @@ class BlueZTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.fake.calls.count('RemoveDevice'), 1)
         self.assertEqual(list(self.fake.devices), [self.fake.device(1)])
         self.assertEqual(self.fake.calls[-2:], ['GetAll', 'RemoveDevice'])
+        self.assertFalse(self.radio.rescan.is_set())
 
     async def test_failed_attempt_only_removes_a_new_unused_device(self):
         await self.radio.start()

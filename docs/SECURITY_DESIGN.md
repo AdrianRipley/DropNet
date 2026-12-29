@@ -28,7 +28,7 @@ Both people [verify the code](GUIDE.md#adding-a-person) independently. Confirmed
 in-person scanning or a full comparison over a trusted channel pins the key.
 Pasting alone cannot verify a new contact or clear a changed-key warning.
 New sends stay blocked until the user explicitly confirms a code, including
-a return to the previous one. Accepting a replacement clears the old receive
+a return to the previous one by paste or in-person scan. Accepting a replacement clears the old receive
 key. Messages already sealed for the earlier code can still travel. While
 blocked, the sender can cancel all outstanding sends to that code together.
 Copies handed over earlier may still arrive there. A matching receipt applies
@@ -79,11 +79,15 @@ node with an identity and still permits [correlation](THREAT_MODEL.md#explicitly
 
 The [encounter](ARCHITECTURE.md#3-what-happens-to-an-envelope-that-arrives)
 reserves admission attempts and separates private work from relay decisions.
-A retained id gets ACK 2 even if already expired. Only a committed store gets
+A retained id gets ACK 2 even if already expired. It costs no attempt.
+The link holds its reservation until it ends. Only a committed store gets
 ACK 1. A live refusal gets ACK 0 and may still be opened privately. On a
 link, private work can proceed after handing off the ACK or ending the link.
 File imports also separate admission from opening. The node rechecks liveness.
 A bounded memory cache avoids some repeat work. A lost copy can prevent retry.
+A [flood](STORE_PROTECTION.md#small-visits-and-local-writes) can displace all
+earlier relayed envelopes. The local copies that survive may reveal authorship
+even though the sender shuffles offers.
 
 ### Opening once
 
@@ -111,6 +115,8 @@ can publish late, in a group, or miss expiry. Maintenance checks permission,
 lifetime and closure again before publication. Until then the confirmation
 is private and has no effect on forwarding.
 
+- A confirmation published here can displace another receipt from a full
+  table even if the device refused to relay the envelope it opened.
 - Successfully disabling confirmations withdraws the unpublished queue.
   Re-enabling does not restore it. A failed disable suppresses release in the
   running process and is retried. A crash before any successful write can

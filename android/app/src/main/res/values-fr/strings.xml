@@ -37,6 +37,8 @@
     <string name="permission_bluetooth">Si tu participes, le téléphone cherche les appareils proches et peut être détecté par eux.</string>
     <string name="permission_location">Localisation : cette version d’Android la demande pour la recherche Bluetooth. DropNet ne lit pas ta position.</string>
     <string name="permission_notifications">Les notifications indiquent quand DropNet est actif ou qu’un message arrive, sans en montrer le texte. Tu peux participer sans elles.</string>
+    <string name="stop_not_saved">En pause pour le moment. Touche à nouveau Arrêter pour enregistrer ce choix.</string>
+    <string name="stop_hidden">Notifications désactivées. Pour arrêter, ouvre DropNet.</string>
     <string name="permissions_later">Tu peux refuser et utiliser l’appli quand même. Tu peux changer d’avis dans « Réseau ».</string>
     <string name="only_open">Seulement quand l’appli est ouverte</string>
     <string name="also_background">Aussi en arrière-plan</string>
@@ -96,9 +98,9 @@
     <string name="state_waiting">En attente</string>
     <string name="state_travelling">En chemin</string>
     <plurals name="state_travelling_by">
-        <item quantity="one">En chemin · %d confirmation de stockage</item>
-        <item quantity="other">En chemin · %d confirmations de stockage</item>
-        <item quantity="many">En chemin · %d confirmations de stockage</item>
+        <item quantity="one">En chemin · %d relais</item>
+        <item quantity="other">En chemin · %d relais</item>
+        <item quantity="many">En chemin · %d relais</item>
     </plurals>
     <string name="state_delivered">Remis</string>
     <string name="state_expired">Expiré</string>
@@ -106,8 +108,8 @@
     <string name="earlier_code">Ancien code · %s</string>
     <string name="unknown_code">Code inconnu · %s</string>
     <string name="meaning_received">Ce message t’est destiné. Les téléphones qui l’ont transporté ne pouvaient pas le lire.</string>
-    <string name="meaning_waiting">Aucun téléphone n’a encore signalé avoir enregistré une copie. Une copie peut déjà circuler.</string>
-    <string name="meaning_travelling">Au moins un téléphone a signalé avoir conservé une copie. Les signalements peuvent se répéter et ne confirment pas la livraison.</string>
+    <string name="meaning_waiting">Aucun téléphone n’a encore confirmé avoir pris une copie. Une copie peut déjà circuler.</string>
+    <string name="meaning_travelling">Au moins un téléphone a pris une copie. Le même téléphone peut compter plusieurs fois. La remise reste à confirmer.</string>
     <string name="meaning_delivered">Une confirmation de livraison de ce message est revenue. Elle ne dit pas si quelqu’un l’a lu.</string>
     <string name="meaning_expired">Le délai est écoulé et aucune confirmation n’est revenue. Il a peut-être quand même été remis.</string>
     <string name="meaning_cancelled">L’annulation demande aux téléphones de supprimer leurs copies. Celles déjà transmises peuvent encore arriver.</string>
@@ -145,9 +147,9 @@
     <string name="lifetime_1">Pour ce qui ne servira plus demain</string>
     <string name="lifetime_3">Convient à la plupart des messages</string>
     <string name="lifetime_7">Plus de chances d’arriver</string>
-    <string name="chat_empty">Avec %1$s, scannez chacun le code de l’autre. Si vous les avez envoyés par écrit, vérifiez les deux numéros.</string>
+    <string name="chat_empty">%1$s doit aussi t’ajouter et te vérifier. Montre ton code ou comparez les deux numéros.</string>
     <string name="chat_waiting">Si %1$s est là avec toi, cela peut prendre quelques minutes. Au bout de dix minutes, vérifie sur les deux téléphones que DropNet est ouvert et que « Participer au réseau » et le Bluetooth sont activés. Jusqu’à Android 11 inclus, la localisation doit aussi être activée.</string>
-    <string name="chat_travelling">Un téléphone a signalé avoir enregistré une copie. Avec %1$s, avez-vous vérifié vos deux codes ? La confirmation peut mettre plus d’une heure à revenir.</string>
+    <string name="chat_travelling">Un téléphone a pris une copie. Avec %1$s, avez-vous vérifié vos deux codes ? La confirmation peut mettre plus d’une heure à revenir.</string>
     <string name="chat_pending">Tu ne peux pas encore écrire à %1$s. Vérifie d’abord que le code appartient bien à %1$s. Sinon, quelqu’un d’autre pourrait lire tes messages.</string>
     <string name="chat_changed">Vérifie à nouveau le code de %1$s avant d’écrire. Des copies déjà transmises peuvent encore arriver sur l’ancien téléphone.</string>
     <string name="chat_draft_kept">Le texte que tu as commencé est conservé.</string>
@@ -232,7 +234,7 @@
     <string name="take_part">Participer au réseau</string>
     <string name="take_part_detail">Envoyer, recevoir et transporter des messages à proximité d’autres téléphones</string>
     <string name="background">Rester actif en arrière-plan</string>
-    <string name="background_detail">Même écran éteint, avec une notification permanente. Cela consomme un peu de batterie.</string>
+    <string name="background_detail">Même écran éteint. Cela consomme un peu de batterie.</string>
     <string name="autostart">Démarrer avec le téléphone</string>
     <string name="autostart_detail">Après un redémarrage, sans ouvrir l’appli</string>
     <string name="now_title">Sur ce téléphone en ce moment</string>
@@ -259,7 +261,7 @@
         <item quantity="other">%d de tes messages en chemin</item>
         <item quantity="many">%d de tes messages en chemin</item>
     </plurals>
-    <string name="space_used">%s d’espace utilisé</string>
+    <string name="space_used">%s pour les enveloppes conservées et les reçus partagés, hors discussions</string>
     <string name="files_title">Fichiers</string>
     <string name="files_text">Le texte des messages est chiffré. Tailles, dates d’expiration et reçus sont visibles. Les fichiers peuvent contenir des copies pour d’autres. Choisis un dossier local pour rester hors ligne. Certains services synchronisent en ligne.</string>
     <string name="import_row">Importer un fichier</string>
@@ -332,10 +334,10 @@
     <string name="erase_failed_title">Tout n’a pas été effacé</string>
     <string name="erase_failed">Réessaie. Si cela se reproduit, désinstalle l’appli pour effacer toutes ses données.</string>
     <string name="identity_title">Clés de ce téléphone</string>
-    <string name="identity_lost_title">Les clés sont perdues</string>
-    <string name="identity_lost_text">Les clés qui ouvrent tes messages étaient protégées par ce téléphone et sont irrécupérables. Cela peut arriver après une réinitialisation du verrouillage de l’écran ou un problème du système.\n\nLes messages et les contacts déjà présents restent ici. Tu ne peux ni écrire ni recevoir de nouveaux messages, mais le téléphone continue de transporter ceux des autres.\n\nAvec de nouvelles clés, tu obtiens un nouveau code que chaque contact doit vérifier à nouveau.</string>
+    <string name="identity_lost_title">Clés manquantes ou endommagées</string>
+    <string name="identity_lost_text">Tu ne peux plus envoyer ni ouvrir de nouveaux messages. Tes discussions et contacts restent ici. Ce téléphone transporte toujours les messages des autres. Réessaie avant de créer une nouvelle identité.</string>
     <string name="identity_unreadable_title">Les clés sont illisibles pour le moment</string>
-    <string name="identity_unreadable_text">Elles sont encore sur ce téléphone, mais le système ne les fournit pas. Redémarre le téléphone et ouvre à nouveau DropNet.\n\nNe désinstalle pas l’appli et n’efface pas ses données : tu perdrais définitivement les clés. En attendant, le téléphone continue de transporter les messages des autres.</string>
+    <string name="identity_unreadable_text">Tu ne peux pas envoyer ni ouvrir de nouveaux messages pour le moment. Tes discussions et contacts restent ici. Réessaie ou redémarre le téléphone. Ne désinstalle pas l’appli et ne supprime pas ses données.</string>
     <string name="identity_new">Créer une nouvelle identité</string>
     <string name="identity_new_title">Créer de nouvelles clés ?</string>
     <string name="identity_new_text">Ton code change. Les messages encore en chemin vers l’ancien code ne pourront jamais être ouverts, et chaque contact devra à nouveau te vérifier.</string>
@@ -349,4 +351,9 @@
     <string name="licence_zxing_detail">Codes QR · licence Apache 2.0</string>
     <string name="licence_kotlin_detail">Langage de programmation · licence Apache 2.0</string>
     <string name="licence_font_detail">Police de caractères · licence SIL Open Font 1.1</string>
+    <string name="messages_newer">Afficher les messages plus récents</string>
+    <string name="identity_retry">Réessayer de lire les clés</string>
+    <string name="send_key_unavailable">Envoi impossible. Une clé est indisponible. Vérifie la date et l’heure et réessaie.</string>
+    <string name="send_failed">Impossible d’enregistrer ton message. Réessaie.</string>
+    <string name="message_help">Touche un message pour voir les détails et les options.</string>
 </resources>

@@ -6,11 +6,11 @@ on receipts. It can start or answer an encounter. It has no DropNet identity,
 contacts, signing keys or decryption keys. It cannot open a message, write one,
 check who sent it or issue a delivery receipt.
 
-The **C core has been tested on Linux**. A copy of the prototype with the C11
-build fix compiled and linked on Zephyr 3.7.2. The subsequent firmware changes
-still need a build. **No board execution.** The host tests use memory and
-loopback TCP. Bluetooth compatibility, battery life, flash endurance and timing
-on a microcontroller remain unverified.
+The **C core has been tested on Linux** with memory and loopback TCP.
+An earlier copy of the prototype firmware compiled and linked on Zephyr 3.7.2.
+Later firmware changes still need a build. **No board execution.** Bluetooth
+compatibility, battery life, flash endurance and timing on a microcontroller
+remain unverified.
 
 The public [protocol](../protocol/SPEC.md) is unchanged. Anyone nearby can
 observe participation, timing and repeated items. A carrier checks the public
@@ -33,9 +33,14 @@ make -C carrier sizes
 ```
 
 * `test` runs the store, clock, encounter, fragmentation, power loss and capacity
-  tests. It also reads the 11 [shared vector files](../protocol/vectors/README.md)
+  tests, the radio scheduling and disconnect logic with a simulated clock, and
+  the differential test below. It reads the 11 [shared vector files](../protocol/vectors/README.md)
   that apply to a carrier. The fixture build supplies the specified nonces,
   limits and offer order. The normal build uses fresh randomness.
+* `differential` compares 10,000 synthetic frames and 10,002 files against the
+  Python node, including canonical frames and the items before a damaged
+  suffix. Run `make -C carrier differential` to build and run it alone.
+  Then use `python3 -B carrier/tests/differential.py 42` to change the seed.
 * `fuzz` runs the small profile under both sanitizers, then tries 30,000 inputs,
   3,000 encounters on one store with power cuts and restarts, and 3,000 damaged
   flash images.
@@ -80,9 +85,9 @@ overhead. These numbers exclude the Zephyr port.
 
 | Envelopes | Store RAM | Link RAM | Receive RAM | Total RAM | Data flash | Host text |
 |---:|---:|---:|---:|---:|---:|---:|
-| 32 | 8,952 | 2,664 | 1,040 | 12,656 | 114,688 | 15,796 |
-| 256 | 63,608 | 17,832 | 1,040 | 82,480 | 860,160 | 15,846 |
-| 2,048 | 386,168 | 136,104 | 1,040 | 523,312 | 6,864,896 | 15,846 |
+| 32 | 8,952 | 2,664 | 1,040 | 12,656 | 114,688 | 15,866 |
+| 256 | 63,608 | 17,832 | 1,040 | 82,480 | 860,160 | 15,916 |
+| 2,048 | 386,168 | 136,104 | 1,040 | 523,312 | 6,864,896 | 15,916 |
 
 Budget separately for stack, alignment, drivers, the OS, Bluetooth and transmit
 buffers. The port queues eight events of about 1,040 bytes each and reserves
@@ -168,8 +173,11 @@ alternate between banks, with no fixed counter page. Each bank holds a
 remembered id, plus 25% log space rounded up to whole pages.
 
 By default the next append can compact during a link. Calling `dn_prepare`
-switches to erasing only in that call until the next mount. It compacts if
-the largest record would no longer fit. The Zephyr port uses this mode.
+switches to erasing only in that call until the next mount. The Zephyr port
+uses this mode. When fewer than `DN_ROOM` large DATA records fit (16 on
+the board), preparation compacts if it can reclaim at least four such
+records. This avoids repeatedly copying a nearly full bank of live items.
+It always compacts if even one large record would no longer fit.
 During a link an envelope that cannot fit gets ACK 0 and a receipt that
 cannot fit is ignored. Smaller records may still fit. Compaction rewrites
 retained items. Heavy use still wears out flash. The checksum detects
@@ -182,11 +190,21 @@ The source targets [Zephyr 3.7 LTS](https://docs.zephyrproject.org/3.7.0/boards/
 with central and peripheral enabled and one connection slot. It alternates
 two seconds of active scanning (30 ms in every 60 ms) and six seconds of connectable advertising
 at 250–300 ms intervals, with a random one to three seconds idle between
-phases. Connections interrupt that schedule. The advertisement contains
-the service UUID. Pairing is refused.
+phases. Connections interrupt that schedule. After an outgoing attempt the
+scanner skips that neighbour for 30 seconds, restarting the pause at the
+end of a connection. Incoming connections remain possible. A table in RAM
+holds 16 salted labels and deadlines (192 bytes), replacing the earliest
+deadline first. Address changes and hash collisions can affect the pause.
+The advertisement contains the service UUID. Pairing is refused.
 
 The Bluetooth receive workqueue joins fragments before queuing complete
-frames for the main thread. A full queue ends the encounter. The port asks
+frames for the main thread. If the eight-event queue fills, the next event
+is dropped without blocking and the main thread ends the encounter. Pending
+events are discarded on close. Committed copies survive even if their ACKs
+did not leave. A peripheral gives the caller five seconds to close the link.
+The disconnect request, retries and callback then share a five-second deadline.
+If the callback never arrives, the carrier stops until restart to keep old
+callbacks away from new transfers. These timings are unmeasured. The port asks
 for a four-second supervision timeout in both roles and allows up to 251
 data octets per link layer packet. Actual parameters depend on the peer.
 Stack margins, queue pressure and flash scheduling remain unverified.

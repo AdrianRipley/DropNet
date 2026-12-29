@@ -8,13 +8,44 @@ sends plaintext and cannot take part.
 
 ## Automated checks
 
+Start in the repository root. Run each row in a fresh shell. Open the linked workflow
+for the exact tool versions, build flags and matrix. Use isolated environments for the
+computer, packaging and virtual Bluetooth dependencies.
+
+| Part | How to check it | What the result covers |
+|---|---|---|
+| Versions and constants | `python3 .github/ci/check-shared.py` | Marketing versions, frame limits and phone quotas. Platform build counters are independent. |
+| Release automation | `python3 .github/ci/test-release.py` on Linux in a Git checkout | Simulated emulator results, advisory responses and artifact checks. Uses no device or network. |
+| [Computer](.github/workflows/node.yml) | `python -m pip install './node[bluetooth,network]'` then `(cd node && python -m unittest discover -s tests)` | CLI, local page, store and links. Review skips for missing services or platform features. |
+| [Desktop programs](.github/workflows/programs.yml) | Run the three packaging jobs on fresh workers without radios. Each runs `python node/packaging/try_it.py --expect-no-radio PROGRAM` on its executable. | Windows x64, Linux x86_64 and Linux arm64. |
+| Linux carrier and C firmware | Run the [carrier checks](#carriers) and the [pinned firmware build](.github/workflows/carrier.yml). | Repeated carrier files, private bus, C vectors, sanitizers, flash faults, firmware link and size. |
+| [Android](.github/workflows/android.yml) | Run the [Android checks](#android) and all three emulator jobs. | JVM, lint, reproducible unsigned APK, debug instrumentation and minified release smoke. |
+| [Apple](.github/workflows/apple.yml) | `swift test --only-use-versions-from-resolved-file --package-path apple/DropNetCore`, then [build and test screens](apple/README.md#build-with-a-mac) in Xcode. | Core and link helpers, builds, screens with invented data. Mac screens are advisory. Screens do not exercise live Bluetooth or LAN callbacks. |
+| [Interoperability](.github/workflows/node.yml) | Run the [vector comparison](#vectors-and-interoperability), the [three-language commands](protocol/interop/README.md) with all three drivers, then `make -C carrier interop`. | Every role on loopback and the C carrier. Native network discovery is outside these checks. |
+| [Virtual Bluetooth](.github/workflows/bluetooth.yml) | Follow the [bench setup](testbed/README.md), then `(source testbed/env.sh && python .github/ci/require-tests.py testbed)` and `testbed/run.sh ci`. | CI uses Android in both roles and probes a silent and a reversed setup. Run `testbed/run.sh relay` for interruption, resume and load. |
+| [Simulator](.github/workflows/python.yml) | `(cd simulator && python ../.github/ci/require-tests.py tests)`, then run the workflow's reference and campaign jobs. | Energy replay, local UDP and validation of 2,160 historical runs. Only simulator changes trigger the campaign automatically. |
+| [Candidates](.github/workflows/release.yml) | On a reviewed `v*` tag, extract the combined artifact and run `sha256sum --strict -c SHA256SUMS`. | Source, build record and unsigned packages. A checksum alone cannot authenticate them. |
+
+### Vectors and interoperability
+
+Install the computer dependencies first. The generator writes to a new directory.
+The vector guide and the independent invalid-key cases stay outside this comparison.
+
+```sh
+python .github/ci/require-tests.py protocol/interop
+work=$(mktemp -d)
+python node/scripts/make_vectors.py "$work/vectors"
+diff -r -x README.md -x invalid_public_keys.txt protocol/vectors "$work/vectors"
+```
+
+### Carriers
+
 From the repository root, use a fresh Linux environment with Python 3.11, GCC, Make, `systemctl` and
 `dbus-daemon`. Install the [node dependencies](node/README.md) with both link options.
 The C tests need the ASan and UBSan runtimes. The carrier file tests use a private bus.
 The two builds below must match byte for byte.
 
 ```sh
-python .github/ci/require-tests.py protocol/interop
 work=$(mktemp -d)
 export DROPNET_SOURCES="$work/sources"
 python node/scripts/make_carrier.py --download "$DROPNET_SOURCES" --output "$work/first"
@@ -38,7 +69,6 @@ outputs and the build cache disabled. Use no personal signing inputs.
 ```sh
 unset DROPNET_KEYSTORE DROPNET_KEY_ALIAS DROPNET_STORE_PASSWORD DROPNET_KEY_PASSWORD
 sha256sum --check .github/actions/android/wrapper.sha256
-cp .github/actions/android/verification-metadata.xml android/gradle/
 cd android
 sh gradlew --no-daemon --no-build-cache --dependency-verification=strict \
   :core:test :core:interopClasspath :app:testDebugUnitTest :app:lintDebug \
@@ -58,8 +88,14 @@ of INTERNET and unsigned output with incomplete settings. It cannot test the
 installer or data retention. See the [release checklist](docs/ANDROID_RELEASE.md).
 
 CI installs the debug and test packages on disposable API 26, 29 and 35 emulators.
-The [instrumentation script](.github/ci/instrument.sh) can erase the installation's data.
-It records the schema upgrade, platform, file provider and complete screen suite separately.
+The [instrumentation script](.github/ci/instrument.sh) records the schema upgrade,
+platform, file provider and complete screen suite separately. **It uninstalls both
+debug packages and deletes their data** before installing the minified APK and a
+separate test runner signed with the same disposable key. The runner declines
+participation, decodes the identity QR code, opens a fixture contact link, verifies
+the contact and checks that a sent message appears as waiting. Look for
+`dropnet_status=passed` and result code `-1` in `release.txt` on each API.
+Never distribute the `emulator-only` artifact.
 
 ### Dependency changes
 
@@ -67,10 +103,17 @@ Review checksum changes independently of the dependency update. Compare the wrap
 and distribution with [Gradle's published hashes](https://gradle.org/release-checksums/).
 Generate candidate Linux dependency metadata in a clean tree with the first Gradle command
 above, replacing `--dependency-verification=strict` with `--write-verification-metadata sha256`.
-Check each new artifact and its source before updating the copy under `.github/actions/android/`.
+Check each new artifact and its source before accepting changes to
+`android/gradle/verification-metadata.xml`. Gradle reads it automatically.
 For desktop packaging and the virtual relay, match each new wheel's filename and SHA-256
-with the upstream release before updating `.github/ci/wheels.sha256`. The carrier file uses
-the separate source archive hashes in `node/scripts/carrier.sha256`.
+with the upstream release before updating `.github/ci/wheels.sha256`. Keep the desktop
+hashes in `node/packaging/requirements.txt` in sync for all three targets. The carrier
+file uses the separate source archive hashes in `node/scripts/carrier.sha256`.
+
+The [weekly report](.github/workflows/audit.yml) queries [OSV](https://google.github.io/osv.dev/post-v1-querybatch/)
+with public wheel, Maven and Swift package versions and the pinned action and Zephyr commits.
+Read its job summary for advisory matches. A lookup failure fails the report.
+Updates and pull requests remain manual.
 
 ## Before you start
 

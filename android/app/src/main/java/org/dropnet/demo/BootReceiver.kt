@@ -18,7 +18,7 @@ class BootReceiver : BroadcastReceiver() {
         val background = participationMode(settings) == ParticipationMode.BACKGROUND
         if (!restart(intent.action, background, settings["autostart"] == true)) return
         val host = Participation.of(context)
-        if (host.missingPermissions().isEmpty()) host.participate(true, true)
+        if (host.eligible()) host.participate(true, true)
     }
 
     companion object {

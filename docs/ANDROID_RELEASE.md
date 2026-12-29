@@ -74,6 +74,11 @@ independent channel. Never silently substitute a signer.
    unsigned APK, `BUILD.txt` and `SHA256SUMS`. It has read-only repository
    access and makes no release. [Repository readers can download artifacts](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts).
    Confirm the full commit and run `sha256sum -c SHA256SUMS` after extraction.
+   On `v*` tags the [candidate workflow](../.github/workflows/release.yml) calls
+   the same build and collects the APK, computer programs, Linux carrier, unsigned
+   Apple packages from each builder, source archive and build record in one
+   checksummed artifact. It does not publish a release. Keep the emulator-only
+   builds out of distribution.
 3. Have two builders use independent clean Linux environments at that exact
    revision with the [declared tools](ANDROID.md#build-and-install) and separate
    caches. Run from each repository root, without signing inputs. After
@@ -83,7 +88,6 @@ independent channel. Never silently substitute a signer.
 set -eu
 unset DROPNET_KEYSTORE DROPNET_KEY_ALIAS DROPNET_STORE_PASSWORD DROPNET_KEY_PASSWORD
 sha256sum --check .github/actions/android/wrapper.sha256
-cp .github/actions/android/verification-metadata.xml android/gradle/
 cd android
 sh gradlew --no-daemon --no-build-cache --dependency-verification=strict \
   :app:clean :core:clean :app:assembleRelease

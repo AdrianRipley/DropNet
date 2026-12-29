@@ -193,7 +193,7 @@ class Trial:
                 self.add('C', 'Anna', codes['A'])
             self.cmd('send', 'Carla', MESSAGE, who='A')
             carrier.enter_context(self.node('B', '--no-bluetooth', '--carrier'))
-            self.until('B picked up the message', lambda: 'reports 1' in self.cmd('messages', 'Carla', who='A'))
+            self.until('B picked up the message', lambda: 'carried 1 time' in self.cmd('messages', 'Carla', who='A'))
             status = self.cmd('status', who='B')
             check("only carries other people's messages" in status
                   and "Other people's messages on board: 1 " in status,

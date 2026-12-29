@@ -5,8 +5,10 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import org.dropnet.core.LocalIdentity
+import java.io.EOFException
 import java.io.File
 import java.security.KeyStore
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -27,7 +29,9 @@ object IdentityStore {
     private val MAGIC = byteArrayOf('D'.code.toByte(), 'N'.code.toByte(), 'I'.code.toByte(), 1)
     private val AAD = "DropNet/identity/1".toByteArray(Charsets.US_ASCII)
 
-    /** The keys are gone for good; the user may confirm a new identity, which contacts have to verify again. */
+    private class InvalidFile : java.io.IOException()
+
+    /** Missing keys or repeated file damage. Recovery requires confirmation and a new code. */
     class Lost : IllegalStateException("identity lost")
 
     @Synchronized
@@ -44,27 +48,28 @@ object IdentityStore {
         }
         val file = File(context.noBackupFilesDir, FILE)
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        // Without its wrapping key the file can never be opened again: same as a missing file. Checked again
-        // when the user confirms, so a Keystore that was only temporarily unavailable replaces nothing.
-        val readable = file.exists() && keyStore.containsAlias(ALIAS)
-        if (replaceLost) {
-            check(!readable) { "the identity is not lost" }
-            // Forgotten first: if this stops halfway, the old fingerprint must not refuse the new identity.
-            check(prefs.edit().remove("identityFingerprint").commit()) { "cannot forget the fingerprint" }
-        } else if (!readable && (file.exists() || recorded != null)) throw Lost()
-        if (readable) {
-            val key = keyStore.getKey(ALIAS, null) as? SecretKey
-                ?: throw IllegalStateException("wrapping key missing")
-            return record(unwrap(key, file))
+        val exists = file.exists()
+        val wrapped = keyStore.containsAlias(ALIAS)
+        val key = if (wrapped) checkNotNull(keyStore.getKey(ALIAS, null) as? SecretKey) else null
+        if (exists && key != null) {
+            val previous = readTwice { unwrap(key, file) }
+            if (previous != null) {
+                check(!replaceLost) { "the identity is readable again" }
+                return record(previous)
+            }
         }
-        // Never create a new alias beside old ciphertext, even if replacement fails halfway.
-        check(!file.exists() || replaceLost && file.delete()) { "cannot remove the lost identity" }
-        val key = (keyStore.getKey(ALIAS, null) as? SecretKey) ?: generateKey()
+        // A first start cut short leaves a wrapping key and nothing else: no file, no record and no history.
+        val unfinished = wrapped && !exists && recorded == null &&
+            listOf("dropnet4.sqlite", "dropnet.sqlite", "dropnet-old.sqlite").none { context.getDatabasePath(it).exists() }
+        if (!replaceLost && !unfinished && (exists || recorded != null || wrapped)) throw Lost()
+        // Never pair old ciphertext with a new alias. A damaged file with its own key stays until atomic rename.
+        if (exists && key == null) check(file.delete()) { "cannot remove the lost identity" }
+        val wrapping = key ?: generateKey()
         val identity = LocalIdentity.generate()
         val secret = identity.export()
         try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, key) // Keystore generates a fresh random IV.
+            cipher.init(Cipher.ENCRYPT_MODE, wrapping) // Keystore generates a fresh random IV.
             cipher.updateAAD(AAD)
             val ct = cipher.doFinal(secret)
             val iv = cipher.iv
@@ -74,6 +79,8 @@ object IdentityStore {
                 out.write(MAGIC); out.write(iv); out.write(ct)
                 out.fd.sync()
             }
+            // From here a restart can record the new fingerprint even if the final preference write was interrupted.
+            if (replaceLost) check(prefs.edit().remove("identityFingerprint").commit())
             check(tmp.renameTo(file)) { "cannot save the identity" }
             // Best effort: the identity is already saved, so a file system that cannot sync a directory must not disable it.
             runCatching {
@@ -82,7 +89,20 @@ object IdentityStore {
             }
         } finally { secret.fill(0) }
         // Read back once so a broken Keystore is detected now, not on first receive.
-        return record(unwrap(key, file).also { check(it.public == identity.public) })
+        return record(unwrap(wrapping, file).also { check(it.public == identity.public) })
+    }
+
+    /** Null only on two definite failures. Temporary I/O or provider errors never authorise replacement. */
+    internal fun <T : Any> readTwice(read: () -> T): T? {
+        var damaged = false
+        repeat(2) { attempt ->
+            try { return read() } catch (failure: Exception) {
+                val permanent = failure is EOFException || failure is InvalidFile || failure is AEADBadTagException
+                if (attempt == 1 && !(damaged && permanent)) throw failure
+                damaged = permanent
+            }
+        }
+        return null
     }
 
     @Synchronized
@@ -98,7 +118,7 @@ object IdentityStore {
         val blob = ByteArray(FILE_BYTES)
         file.inputStream().use {
             java.io.DataInputStream(it).readFully(blob)
-            require(it.read() == -1 && blob.copyOfRange(0, 4).contentEquals(MAGIC)) { "damaged identity file" }
+            if (it.read() != -1 || !blob.copyOfRange(0, 4).contentEquals(MAGIC)) throw InvalidFile()
         }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, blob, 4, 12))

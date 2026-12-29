@@ -4,16 +4,16 @@ name: Standalone computer programs
 on:
   push:
     branches: [main, 'work/**']
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
+  workflow_call: # release.yml builds v* tags once, in the same run as the other candidates.
 
 permissions:
   contents: read
 
 # A newer push replaces the run of an older one, except on main.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: programs-${{ github.ref }}
   cancel-in-progress: ${{ github.ref_name != 'main' }}
 
 jobs:
@@ -52,10 +52,10 @@ jobs:
           python-version: '3.11'
       - name: Install pinned build and runtime dependencies
         run: |
-          python -m pip download --only-binary=:all: -r node/packaging/requirements.txt -d "$RUNNER_TEMP/wheels"
+          python -m pip download --require-hashes --only-binary=:all: -r node/packaging/requirements.txt -d "$RUNNER_TEMP/wheels"
           python .github/ci/verify-wheels.py "$RUNNER_TEMP/wheels"
-          python -m pip install --no-index --find-links "$RUNNER_TEMP/wheels" -r node/packaging/requirements.txt
-          python -m pip install --no-index --no-build-isolation -c node/packaging/requirements.txt './node[bluetooth,network]'
+          python -m pip install --require-hashes --no-index --find-links "$RUNNER_TEMP/wheels" -r node/packaging/requirements.txt
+          python -m pip install --no-index --no-build-isolation './node[bluetooth,network]'
           python -m pip check
       - name: Build, test and checksum the executable
         env:

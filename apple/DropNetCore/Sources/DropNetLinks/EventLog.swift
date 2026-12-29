@@ -23,12 +23,16 @@ public final class EventLog {
         append(event, share: nil)
     }
 
-    /// Keep diagnostic detail local. The shareable line uses only fixed roles, outcomes and counts.
-    public func ended(_ role: LinkRole, driver: LinkDriver?, outcome: Outcome, reason: String, mtu: Int? = nil) {
+    /// Keep diagnostic detail local. The shareable line uses only fixed roles, outcomes, counts and setup details.
+    public func ended(_ role: LinkRole, driver: LinkDriver?, outcome: Outcome, reason: String, mtu: Int? = nil,
+                      setup: LinkSetup? = nil) {
         let now = elapsed()
         let kind = role.rawValue + (mtu.map { " mtu=\($0)" } ?? "")
         let detail = driver?.summary(kind, now: now, reason: reason) ?? "\(kind) \(reason)"
-        let safe = driver?.summary(role.rawValue, now: now, reason: String(describing: outcome)) ?? "\(role.rawValue) \(outcome)"
+        var safe = driver?.summary(role.rawValue, now: now, reason: String(describing: outcome)) ?? "\(role.rawValue) \(outcome)"
+        if outcome == .failed, let setup {
+            safe += " stage=\(setup.stage.rawValue) elapsed=\(setup.bucket(at: now))"
+        }
         append(detail, share: safe)
     }
 

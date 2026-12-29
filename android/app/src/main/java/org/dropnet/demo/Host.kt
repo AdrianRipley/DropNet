@@ -26,6 +26,8 @@ interface Host {
 
     /** The user's wish to take part, also when the radio cannot work right now. */
     val participating: Boolean
+    val stopNotSaved: Boolean get() = false
+    val stopHidden: Boolean get() = false
 
     /** Whether taking part goes on with the screen closed (foreground service with a notification). */
     val background: Boolean
@@ -39,6 +41,9 @@ interface Host {
 
     /** Not null when the keys of this installation cannot be used: messages of others still travel through here. */
     val identityProblem: IdentityProblem?
+
+    /** Reopen without replacing any keys. */
+    fun retryIdentity(done: (Boolean) -> Unit) { done(false) }
 
     /** Only for [IdentityProblem.LOST], after the user has confirmed. */
     fun replaceIdentity(done: (Boolean) -> Unit)

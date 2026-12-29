@@ -165,11 +165,15 @@ object PlatformCheck {
         val file = File(context.noBackupFilesDir, "identity_v1.bin")
         val bytes = file.readBytes()
         file.writeBytes(bytes.copyOf(12))
-        check(runCatching { IdentityStore.loadOrCreate(context) }.isFailure)
-        check(runCatching { IdentityStore.loadOrCreate(context, true) }.isFailure)
-        check(file.length() == 12L)
+        repeat(2) { check(runCatching { IdentityStore.loadOrCreate(context) }.exceptionOrNull() is IdentityStore.Lost) }
+        check(file.readBytes().contentEquals(bytes.copyOf(12)))
         file.writeBytes(bytes)
+        // Even a confirmation already on screen cannot replace a key that has come back.
+        check(runCatching { IdentityStore.loadOrCreate(context, true) }.isFailure)
         check(IdentityStore.loadOrCreate(context).public == first)
+        file.writeBytes(bytes.copyOf(12))
+        val recovered = IdentityStore.loadOrCreate(context, true).public
+        check(recovered != first && IdentityStore.loadOrCreate(context).public == recovered)
         check(file.delete())
         check(runCatching { IdentityStore.loadOrCreate(context) }.exceptionOrNull() is IdentityStore.Lost)
         check(IdentityStore.loadOrCreate(context, true).public != first)
@@ -232,11 +236,17 @@ object PlatformCheck {
             ParcelFileDescriptor.AutoCloseInputStream(test.uiAutomation.executeShellCommand("svc bluetooth $command"))
                 .use { it.readBytes() }
         }
+        val opening = CountDownLatch(1)
+        val resume = CountDownLatch(1)
         var missing = emptyList<String>()
         test.runOnMainSync {
             // Just after an installation the system may tell the app that the phone has started, before this check begins.
             BootReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
-            host = Participation.of(app) { _, _, _ -> node }
+            host = Participation.of(app) { _, _, _ ->
+                opening.countDown()
+                check(resume.await(15, TimeUnit.SECONDS))
+                node
+            }
             missing = host.missingPermissions()
         }
         check(missing.isEmpty()) { "Install the app with adb install -g: without $missing nothing can be tried" }
@@ -245,6 +255,21 @@ object PlatformCheck {
         val working = if (bluetooth) Host.Radio.ON else Host.Radio.UNSUPPORTED
         test.runOnMainSync { host.participate(true, true) }
         try {
+            // Hold the first start inside database opening until Stop has been requested.
+            try {
+                check(opening.await(15, TimeUnit.SECONDS))
+                test.runOnMainSync { host.participate(false, false) }
+            } finally { resume.countDown() }
+            val stopped = CountDownLatch(1)
+            test.runOnMainSync {
+                host.report { text ->
+                    if (" ms radio " !in text && !host.stopNotSaved &&
+                        participationMode(app.getSharedPreferences("node", 0).all) == ParticipationMode.PAUSED) stopped.countDown()
+                }
+            }
+            check(stopped.await(10, TimeUnit.SECONDS))
+            awaitState { host.radio == Host.Radio.OFF && manager.activeNotifications.none { it.id == 7 } }
+            test.runOnMainSync { host.participate(true, true) }
             awaitState { host.radio == working && manager.activeNotifications.any { it.id == 7 } }
             check(timed.await(30, TimeUnit.SECONDS)) { "maintained $calls times" }
             val answer = CountDownLatch(1)

@@ -115,7 +115,16 @@ bool dn_prepare(dn_store *s)
 {
     if (s->fault) return false;
     s->defer_compaction=true;
-    return s->tail+sizeof s->record<=s->base+DN_BANK || compact(s);
+    uint32_t used=s->tail-s->base, left=DN_BANK-used;
+    if (left<sizeof s->record) return compact(s);
+    if (left>=DN_ROOM*sizeof s->record) return true;
+
+    // Prepare for a full offer. Avoid rewriting a dense bank repeatedly
+    // unless we can recover at least one window of four large records.
+    uint32_t live=HEADER;
+    for (unsigned i=0; i<DN_SLOTS; i++)
+        if (s->slots[i].len) live+=span(s->slots[i].len);
+    return used<live+4*sizeof s->record || compact(s);
 }
 
 bool dn_save(dn_store *s, unsigned dst, unsigned remove, unsigned remember,

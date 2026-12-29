@@ -80,6 +80,7 @@ final class Driver {
         node = try Node.open(database: directory.appendingPathComponent("node.sqlite").path, identity: identity,
                              vault: files,wall: { Int64(Date().timeIntervalSince1970*1000)+clock.wall },
                              elapsed: { Int64(DispatchTime.now().uptimeNanoseconds/1000000)+clock.elapsed })
+        _ = try node.maintain()
     }
 
     private final class Clock { var wall: Int64 = 0, elapsed: Int64 = 0 }

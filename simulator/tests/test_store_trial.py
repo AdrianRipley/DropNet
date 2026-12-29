@@ -101,6 +101,30 @@ class StoreTrialTest(unittest.TestCase):
         self.assertEqual((row['admitted'], row['fresh'], row['survive'], row['junk']), (10, 10, 610, 64))
         self.assertEqual((row['taken'], row['out'], row['new_out'], row['givers_out']), (3, 2, 1, 2))
 
+    def test_pressure_separates_local_writes_from_carried_copies(self):
+        for size in trial.BATCHES:
+            # One visit at each of two labels, with room for all arrivals.
+            visits = [(600_000, 'x', 64, False), (615_000, 'g', 10, True)]
+            with patch.object(trial, 'visits', return_value=visits):
+                row = trial.run('changing_sparse', 7, 'base', batch=size)
+            self.assertEqual((row['original'], row['fresh'], row['own'], row['junk']), (600, 10, 5, size))
+            self.assertEqual(row['size'], 615 + size)
+        row = trial.yardstick('changing_sparse', 7100, 4)
+        self.assertEqual(row, trial.run('changing_sparse', 7100, 'base', batch=4))
+        self.assertEqual(row['own'], 5)
+        self.assertEqual(row['size'], row['survive'] + row['own'] + row['junk'])
+        self.assertEqual(row['evictions'], 605 + row['admitted'] + row['load_admitted'] - row['size'])
+        self.assertLessEqual(row['own_out'], row['own'])
+
+    def test_small_visits_can_leave_only_local_writes_from_the_start(self):
+        node = trial.Holding('base', 7100)
+        for i in range(605):
+            node.carry((0, i), f'prior{i % 20}' if i < 600 else None)
+        for visit in range(1, 1081):
+            node.receive(visit * 10_000, str(visit), 2)
+        self.assertEqual({key for key in node.live if key[0] == 0}, {(0, i) for i in range(600, 605)})
+        self.assertEqual(sum(label is None for label in node.live.values()), 5)
+
     def test_paired_summary_and_conservation(self):
         with patch.object(trial, 'SEEDS', range(4)):
             result = trial.campaign('traveller')

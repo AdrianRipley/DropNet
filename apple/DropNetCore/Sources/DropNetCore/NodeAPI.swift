@@ -50,11 +50,18 @@ public protocol NodeAPI: AnyObject {
 
     /// Nil when this node does not want another encounter now. `neighbour` is a random label, never an address.
     func open(initiator: Bool, neighbour: String, link: LinkKind) throws -> Session?
-    /// Does what is due (expiry, receipts to release, keys) and returns when to call again.
-    func maintain() throws -> Int64
+    /// The engine schedules the next turn. Standalone callers finish the work themselves.
+    var requestMaintenance: (() -> Void)? { get set }
+    /// One turn of maintenance. Nil means yield to the links, then take another turn.
+    func maintenanceStep() throws -> Int64?
 }
 
 public extension NodeAPI {
+    /// Finish all steps without a queue, for tests and the interoperation driver.
+    func maintain() throws -> Int64 {
+        while true { if let next = try maintenanceStep() { return next } }
+    }
+
     func saveReceipts(_ value: Bool) throws { receipts = value }
 
     /// The same as `importSteps` in one go, for tests and short files.

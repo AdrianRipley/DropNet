@@ -2,6 +2,7 @@
 name: Unsigned Android candidate
 on:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -41,7 +42,7 @@ jobs:
             grep '^Pkg.Revision' "$tools/source.properties"
             grep -E '^(package|minSdkVersion|targetSdkVersion):' "$RUNNER_TEMP/badging"
             cd "$GITHUB_WORKSPACE"
-            sha256sum .github/actions/android/{wrapper.sha256,verification-metadata.xml}
+            sha256sum .github/actions/android/wrapper.sha256 android/gradle/verification-metadata.xml
           ) > BUILD.txt
           sha256sum "$apk" BUILD.txt > SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

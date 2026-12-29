@@ -64,6 +64,19 @@ class EnergyTrialTest(unittest.TestCase):
         self.assertIn(env.id, sender.closed)
         self.assertFalse(sender.carry)
 
+    def test_known_offer_holds_its_reservation(self):
+        device = trial.Device(replace(trial.policy.PHONE, tries=4))
+        device.advance(0)
+        env = envelope(1)
+        device.store(env, None)
+        self.assertEqual(device.room(1), 4)
+        for _ in range(4):
+            self.assertEqual(device.admit(env, 1), trial.KNOWN)
+        self.assertFalse(device.budget.attempts)
+        self.assertEqual(device.budget.reserve(0, 2), 0)
+        device.budget.release(1, device.remaining)
+        self.assertEqual(device.budget.reserve(0, 2), 4)
+
     def test_oldest_in_largest_group_and_private_refusal(self):
         device = trial.Device(replace(trial.policy.PHONE, envelopes=3))
         device.advance(0)

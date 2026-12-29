@@ -13,8 +13,10 @@ extension Participation {
 
     static func invented(_ engine: Engine) -> Participation? {
         guard isInvented else { return nil }
-        let first = ProcessInfo.processInfo.arguments.contains("-first-start")
-        return Participation(engine: engine, bluetooth: InventedLinks(engine), network: InventedLinks(engine),
+        let args = ProcessInfo.processInfo.arguments
+        let first = args.contains("-first-start")
+        let radio: LinkState = args.contains("-bluetooth-denied") ? .denied : args.contains("-bluetooth-off") ? .poweredOff : .on
+        return Participation(engine: engine, bluetooth: InventedLinks(engine, radio), network: InventedLinks(engine),
                              source: .invented(FakeNode(empty: first), welcomed: !first), settings: .standard)
     }
 }
@@ -23,8 +25,9 @@ private final class InventedLinks: BluetoothTransport {
     var advertisingState: LinkState { state }
     private let engine: Engine
     private(set) var state = LinkState.off
-    init(_ engine: Engine) { self.engine = engine }
-    func start() { state = .on; engine.linksChanged?() }
+    private let active: LinkState
+    init(_ engine: Engine, _ active: LinkState = .on) { self.engine = engine; self.active = active }
+    func start() { state = active; engine.linksChanged?() }
     func stop() { state = .off; engine.linksChanged?() }
     func hurry() {}
     func foreground(_ yes: Bool) {}
@@ -80,7 +83,7 @@ final class FakeNode: NodeAPI {
         Overview(carried: 128, waiting: texts.filter { $0.state == .waiting }.count,
                  travelling: texts.filter { $0.state == .travelling }.count,
                  capacity: 4_096, bytes: 91_000, encounters: 7, lastEncounter: now - 240_000, unread: unread.count,
-                 heldBack: 1, clockSuspect: false)
+                 heldBack: texts.isEmpty ? 0 : 1, clockSuspect: false)
     }
 
     func chats() -> [Chat] {
@@ -189,6 +192,7 @@ final class FakeNode: NodeAPI {
         return { steps.popLast() }
     }
     func open(initiator: Bool, neighbour: String, link: LinkKind) -> Session? { nil }
-    func maintain() -> Int64 { now + 3_600_000 }
+    var requestMaintenance: (() -> Void)?
+    func maintenanceStep() -> Int64? { now + 3_600_000 }
 }
 #endif

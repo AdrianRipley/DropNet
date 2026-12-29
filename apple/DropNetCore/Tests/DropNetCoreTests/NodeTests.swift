@@ -14,6 +14,7 @@ final class Time {
     var mono: Int64 = 0
     func node(_ identity: LocalIdentity? = nil, path: String = ":memory:", vault: Vault = Vault()) throws -> Core {
         let n = try Core(path,identity,vault,{ self.ms },{ self.mono })
+        _ = try n.maintain()
         n.random = { $0 == 8 ? Data(repeating:1,count:8) : randomBytes($0) }
         n.shuffle = { $0 }
         return n

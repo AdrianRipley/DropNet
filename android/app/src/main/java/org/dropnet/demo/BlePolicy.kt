@@ -15,6 +15,8 @@ internal class BlePeers {
     fun canCall(address: String, now: Long) = labels[address]?.let { !pauses.blocked(it, now) } ?: true
 }
 
+internal fun stopVisible(enabled: Boolean, blocked: Boolean) = enabled && !blocked
+
 internal enum class ScanAction { IGNORE, DELIVER, START_SERVICE, SHORT_JOB }
 
 internal fun scanAction(sdk: Int, optedIn: Boolean, active: Boolean, allowed: Boolean,
@@ -29,21 +31,40 @@ internal fun scanAction(sdk: Int, optedIn: Boolean, active: Boolean, allowed: Bo
 internal const val FRESH_MS = 15_000L
 internal fun freshScan(ageMillis: Long, connectable: Boolean) = connectable && ageMillis in 0L..FRESH_MS
 
-/** One non-persistent handoff. A stream of matches must not continually replace a scheduled job. */
-internal class ScanHandoff<T> {
-    private var candidate: T? = null
-    private var next = 0L
+internal data class Candidate<T>(val device: T, val seen: Long) {
+    fun fresh(now: Long) = freshScan(now - seen, true)
+}
 
-    fun offer(value: T, now: Long): Boolean {
-        if (now < next) return false
-        candidate = value
+/** A bounded shortlist. A new match may improve a pending job, but must
+ * never continually replace it or bypass the 30 second scheduling limit. */
+internal class ScanHandoff<T> {
+    private var next = 0L
+    var candidates = emptyList<Candidate<T>>()
+        private set
+
+    private fun merge(values: Sequence<Candidate<T>>) {
+        for (match in values) {
+            if (candidates.any { it.device == match.device && it.seen >= match.seen }) continue
+            candidates = (candidates.filterNot { it.device == match.device } + match)
+                .sortedByDescending { it.seen }.take(3)
+        }
+    }
+
+    fun offer(values: Sequence<Candidate<T>>, now: Long): Boolean {
+        if (now < next && candidates.isEmpty()) return false
+        merge(values)
+        if (now < next || candidates.isEmpty()) return false
         next = now + 30_000
         return true
     }
 
-    fun take() = candidate.also { candidate = null }
-    fun expire(value: T) { if (candidate === value) candidate = null }
-    fun reset() { candidate = null; next = 0 }
+    fun take(restored: List<Candidate<T>>): List<Candidate<T>> {
+        merge(restored.asSequence())
+        return candidates.also { candidates = emptyList() }
+    }
+
+    fun expire(started: Long) { if (next == started + 30_000) candidates = emptyList() }
+    fun reset() { candidates = emptyList(); next = 0 }
 }
 
 /** Start, stop and finish run on the main thread. The worker reads active. */
@@ -99,16 +120,60 @@ internal fun radioStatus(location: Boolean, scanFailed: Boolean, advertising: Bo
 internal class BlePauses {
     private val history = ReconnectPause()
     private var revision = 0L
+    private val stalled = LinkedHashMap<String, Pair<Long, Int>>() // until, stalls in a row
 
     fun offered() { revision++ }
-    fun blocked(label: String, now: Long) = history.blocked(label, now, revision)
+    fun blocked(label: String, now: Long) = now < (stalled[label]?.first ?: 0L) || history.blocked(label, now, revision)
 
     inner class Encounter(private val label: String, private val central: Boolean) {
         private val initial = revision
 
-        fun ended(now: Long, outcome: Session.Outcome, visible: Boolean, jitter: Long) {
-            if (central) history.record(label, now, initial, outcome, jitter, hidden = !visible)
+        fun ended(now: Long, outcome: Session.Outcome, visible: Boolean, jitter: Long, stalledSetup: Boolean = false) {
+            if (!central) return
+            val before = stalled.remove(label)?.second ?: 0
+            if (stalledSetup) {
+                if (stalled.size >= 128) stalled.remove(stalled.keys.first())
+                val pause = if (before >= 4) STALLED_PAUSE_MS else minOf(STALLED_PAUSE_MS, STALLED_FIRST_MS shl before)
+                stalled[label] = now + pause to before + 1
+            }
+            history.record(label, now, initial, outcome, jitter, hidden = !visible)
         }
+    }
+}
+
+/** A subscription can cross a call before either side has a HELLO reply.
+ * The smaller initiator nonce wins on both phones. An exact tie leaves both
+ * bounded exchanges alive instead of making both phones refuse. */
+internal class BleCall(private val yieldCall: () -> Unit) {
+    private var nonce: ByteArray? = null
+    var answered = false
+        private set
+
+    fun answered() { answered = true }
+
+    // Even at MTU 23 the first value holds the complete eight-byte nonce.
+    fun sending(first: ByteArray) {
+        if (first.size >= 12 && first[1] == 1.toByte()) nonce = first.copyOfRange(4, 12)
+    }
+
+    fun accept(hello: ByteArray): Boolean {
+        if (answered || hello.size !in 26..64 || hello[0] != 1.toByte() || hello[1] != 4.toByte() ||
+            (hello[15].toInt() and 255) > 32) return false
+        val ours = nonce
+        if (ours != null) {
+            for (i in ours.indices) {
+                val order = (ours[i].toInt() and 255) - (hello[i + 3].toInt() and 255)
+                if (order < 0) return false
+                if (order > 0) {
+                    yieldCall()
+                    return true
+                }
+            }
+            return true
+        }
+        // The other caller got here before our first write.
+        yieldCall()
+        return true
     }
 }
 
@@ -121,9 +186,9 @@ internal class BleSlots<T>(sdk: Int = 26, lowRam: Boolean = false) {
     private var graceUntil = 0L
     val full get() = callers.size + incoming.size >= 3 || callers.size >= callLimit
 
-    fun subscribe(peer: T, now: Long): Boolean {
+    fun subscribe(peer: T, now: Long, crossing: Boolean = false): Boolean {
         if (incoming.size >= inboundLimit || callers.size + incoming.size >= 3 ||
-            peer in callers || !incoming.add(peer)) return false
+            (peer in callers && !crossing) || !incoming.add(peer)) return false
         // Give the next scan window a chance even if a neighbour keeps subscribing.
         if (now >= graceUntil + 10_000 || graceUntil == 0L) graceUntil = now + 2000
         return true

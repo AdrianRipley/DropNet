@@ -6,13 +6,14 @@ on:
     branches: [main, 'work/**']
   pull_request:
   workflow_dispatch:
+  workflow_call: # release.yml builds v* tags once, in the same run as the other candidates.
 
 permissions:
   contents: read
 
 # A newer push replaces the run of an older one, except on main.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: apple-${{ github.ref }}
   cancel-in-progress: ${{ github.ref_name != 'main' }}
 
 defaults:
@@ -21,7 +22,7 @@ defaults:
     shell: bash
 
 # Free Macs are few, those with Apple silicon most of all, and a job that finds none is cancelled after some minutes:
-# the app is built on both kinds and the tests of the core use Intel. The screens need Apple silicon: on the Intel
+# the app is built on both kinds. The screens need Apple silicon: on the Intel
 # Macs the simulators take more than an hour, and the Mac app waits for a system icon service that does not answer.
 # They wait until the app has been built. When no Mac is free they are cancelled before starting: run them again later.
 jobs:
@@ -61,10 +62,12 @@ jobs:
         with:
           persist-credentials: false
       - run: sh App/make-project.sh
-      - name: Build for the Mac, signed only for the computer that runs it
+      - name: Build an unsigned Mac candidate on tags and a local preview otherwise
         run: |
+          options=()
+          if [[ $GITHUB_REF == refs/tags/* ]]; then options+=(CODE_SIGNING_ALLOWED=NO); fi
           xcodebuild build -project DropNet.xcodeproj -scheme DropNet -configuration Release \
-            -destination 'generic/platform=macOS' -derivedDataPath output/build -quiet
+            -destination 'generic/platform=macOS' -derivedDataPath output/build -quiet "${options[@]}"
       - name: Build for iPhone and iPad without a signature
         run: |
           xcodebuild build -project DropNet.xcodeproj -scheme DropNet -configuration Release \
@@ -73,9 +76,17 @@ jobs:
         run: |
           mac=output/build/Build/Products/Release/DropNet.app
           ios=output/build/Build/Products/Release-iphoneos/DropNet.app
-          codesign --verify --strict --verbose=2 "$mac"
-          codesign --display --entitlements - "$mac" | tee output/entitlements.txt
-          if grep -F get-task-allow output/entitlements.txt; then echo "debuggers may attach to the Mac app"; exit 1; fi
+          if [[ $GITHUB_REF == refs/tags/* ]]; then
+            # The linker can still add an ad hoc signature on Apple silicon.
+            for app in "$mac" "$ios"; do
+              if codesign -d "$app" 2>/dev/null; then codesign --remove-signature "$app"; fi
+              if codesign -d "$app" 2>/dev/null; then exit 1; fi
+            done
+          else
+            codesign --verify --strict --verbose=2 "$mac"
+            codesign --display --entitlements - "$mac" | tee output/entitlements.txt
+            if grep -F get-task-allow output/entitlements.txt; then echo "debuggers may attach to the Mac app"; exit 1; fi
+          fi
           lipo -archs "$mac/Contents/MacOS/DropNet"
           for resources in "$mac/Contents/Resources" "$ios"; do
             for file in LICENSE PrivacyInfo.xcprivacy it.lproj/Localizable.strings it.lproj/InfoPlist.strings; do
@@ -95,8 +106,10 @@ jobs:
           mkdir -p output/packages output/ipa/Payload
           cp -R output/build/Build/Products/Release-iphoneos/DropNet.app output/ipa/Payload/
           (cd output/ipa && zip -qry ../packages/DropNet-unsigned.ipa Payload)
-          ditto -c -k --keepParent output/build/Build/Products/Release/DropNet.app output/packages/DropNet-macOS.zip
-          cd output/packages && shasum -a 256 DropNet-unsigned.ipa DropNet-macOS.zip | tee SHA256SUMS
+          archive=DropNet-macOS.zip
+          if [[ $GITHUB_REF == refs/tags/* ]]; then archive=DropNet-macOS-unsigned.zip; fi
+          ditto -c -k --keepParent output/build/Build/Products/Release/DropNet.app "output/packages/$archive"
+          cd output/packages && shasum -a 256 *.ipa *.zip | tee SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dropnet-apple-unsigned-${{ matrix.os }}

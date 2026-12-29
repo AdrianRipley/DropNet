@@ -111,6 +111,7 @@ class Program:
     """The Host of the page. Creating it takes the folder; `run` or `close` gives it back."""
 
     version = VERSION
+    on_warning = None
 
     def __init__(self, folder, options=Options()):
         self.folder, self.options = folder, options
@@ -154,6 +155,7 @@ class Program:
 
     def _begin(self):
         """What belongs to the present node."""
+        self.privacy_warning = None
         self._since = time.monotonic()
         self._outage = 0
         self._down_since = None
@@ -164,7 +166,8 @@ class Program:
         if options.bluetooth:
             # A computer that is there for DropNet may switch its radio on; that of a person never by itself.
             self._links[LinkKind.BLUETOOTH] = BluetoothLink(self.node, self._event, power_on=options.always_on,
-                                                            scan_every_4s=options.scan_every_4s)
+                                                            scan_every_4s=options.scan_every_4s,
+                                                            on_privacy=self._privacy)
         if options.network:
             self._links[LinkKind.NETWORK] = NetworkLink(self.node, self._event, port=options.port,
                                                         peers=options.peers, loopback=options.loopback)
@@ -194,6 +197,15 @@ class Program:
         if self.page:
             self.page.changed()
 
+    def _privacy(self, enabled):
+        warning = None if enabled else 'banner.privacyOff' if enabled is False else 'banner.privacyUnknown'
+        if warning != self.privacy_warning:
+            self.privacy_warning = warning
+            self._note(f'Bluetooth address privacy {enabled if enabled is not None else "unknown"}')
+            if warning and self.on_warning:
+                with suppress(Exception):
+                    self.on_warning(warning)
+
     def _note(self, text):
         self._event(f'+{time.monotonic() - self._since:.1f} s app {text}')
 
@@ -208,6 +220,8 @@ class Program:
         results = await asyncio.gather(*(link.start() if on else link.stop() for link in self._links.values()),
                                        return_exceptions=True)
         self._measure_outage(time.monotonic())
+        if not on:
+            self.privacy_warning = None
         for kind, error in zip(self._links, results):  # one link never stops the rest
             if error:
                 self._note(f'{kind.value} {"start" if on else "stop"} failed: {type(error).__name__}')

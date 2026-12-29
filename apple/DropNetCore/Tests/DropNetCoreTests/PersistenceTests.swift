@@ -209,6 +209,152 @@ final class PersistenceTests: XCTestCase {
         XCTAssertEqual(try reopened.export().1,1)
     }
 
+    func testOwnReceiptAfterRelayRefusalAndRestartWithFullReceiptTable() throws {
+        for enabled in [true, false] {
+            let path = file.appendingPathExtension(String(enabled))
+            defer { try? FileManager.default.removeItem(at:path) }
+            let owner = try LocalIdentity(), vault = Vault(), sender = try time.node(LocalIdentity())
+            let old = try pseudo(1).1
+            let id: Data
+            do {
+                let b = try time.node(owner,path:path.path,vault:vault)
+                b.capacity = 0
+                b.receiptCapacity = 1
+                XCTAssertTrue(b.learn([old]))
+                let peer = try sender.add(b)
+                _ = try b.add(sender)
+                XCTAssertEqual(try sender.send(contact:peer,text:"here",days:1),.saved)
+                id = try XCTUnwrap(sender.db.rows("SELECT eid FROM message").first?.bytes("eid"))
+                let log = try meet(sender,b)
+                XCTAssertTrue(log.contains { $0.first == 7 && $0.last == 0 })
+                XCTAssertEqual(try b.chats().first?.last.text,"here")
+                XCTAssertNil(try b.lookup(id))
+                XCTAssertEqual(try b.db.count("SELECT count(*) n FROM due"),1)
+                if !enabled { try b.saveReceipts(false) }
+            }
+            do {
+                let b = try time.node(owner,path:path.path,vault:vault)
+                b.receiptCapacity = 1
+                time.ms += hourMS
+                _ = try b.maintain()
+                XCTAssertEqual(try b.db.count("SELECT count(*) n FROM due"),0)
+                XCTAssertEqual(try b.db.count("SELECT count(*) n FROM inventory WHERE tag=164"),1)
+                XCTAssertEqual(try b.counters()["receipts_released"],enabled ? 1 : 0)
+                XCTAssertEqual(try b.lookup(old.id) != nil,!enabled)
+                XCTAssertFalse(b.learn([try pseudo(2).1]))
+            }
+            let b = try time.node(owner,path:path.path,vault:vault)
+            XCTAssertEqual(try b.lookup(id)?.isReceipt == true,enabled)
+            if enabled {
+                XCTAssertEqual(try b.db.count("SELECT preferred n FROM inventory WHERE id=?", [id]),1)
+                _ = try sender.importFile(b.export().0)
+                XCTAssertEqual(try sender.chats().first?.last.state,.delivered)
+            }
+        }
+    }
+
+    func testWeeklyReadRefusalDoesNotBlockStartOrDueReceipts() throws {
+        final class LockedVault: KeyVault {
+            struct Locked: Error {}
+            var reads = 0, locked = true
+            let vault = Vault()
+            func save(name: String, secret: Data) { vault.save(name:name, secret:secret) }
+            func load(name: String) throws -> Data? {
+                reads += 1
+                if locked { throw Locked() }
+                return vault.load(name:name)
+            }
+            func delete(name: String) { vault.delete(name:name) }
+        }
+        let vault = LockedVault(), owner = try LocalIdentity(), a = try time.node(LocalIdentity())
+        do {
+            let b = try time.node(owner,path:file.path,vault:vault.vault)
+            let peer = try a.add(b)
+            _ = try b.add(a)
+            XCTAssertEqual(try a.send(contact:peer,text:"first",days:1),.saved)
+            try meet(a,b)
+            XCTAssertEqual(try a.send(contact:peer,text:"second",days:1),.saved)
+            let second = try Item(XCTUnwrap(a.db.rows("SELECT raw FROM inventory ORDER BY rowid DESC").first?.bytes("raw")))
+            var pending: [Arrival] = []
+            XCTAssertEqual(b.accept(second,via:"v",file:true,pending:&pending),1)
+        }
+        let keys = vault.vault.values
+        time.ms += hourMS
+        let b = try Node.open(database:file.path,identity:owner,vault:vault,wall:{ self.time.ms },elapsed:{ 0 })
+        XCTAssertEqual(b.me,owner.publicIdentity)
+        XCTAssertEqual(vault.reads,0)
+        XCTAssertThrowsError(try b.maintain()) { XCTAssertTrue($0 is LockedVault.Locked) }
+        XCTAssertEqual(try b.counters()["receipts_released"],1)
+        XCTAssertEqual(try b.overview().unread,1)
+        XCTAssertEqual(vault.vault.values,keys)
+        vault.locked = false
+        _ = try b.maintain()
+        XCTAssertEqual(try b.overview().unread,2)
+        XCTAssertEqual(vault.vault.values,keys)
+    }
+
+    func testMaintenanceYieldsBetweenDueAndOpeningBatches() throws {
+        let b = try time.node(LocalIdentity()), a = try time.node(LocalIdentity())
+        let peer = try a.add(b)
+        _ = try b.add(a)
+        for i in 1...17 {
+            let item = try pseudo(Int64(i)).1
+            try b.db.run("INSERT INTO delivered(id,until) VALUES(?,?)", [item.id,item.expires+24])
+            try b.db.run("INSERT INTO due VALUES(?,?,0)", [item.id,item.raw])
+            XCTAssertEqual(try a.send(contact:peer,text:String(i),days:1),.saved)
+        }
+        XCTAssertEqual(try a.send(contact:peer,text:"last",days:1),.saved)
+        var pending: [Arrival] = []
+        for row in try a.db.rows("SELECT raw FROM inventory ORDER BY rowid") {
+            XCTAssertEqual(b.accept(try Item(row.bytes("raw")),via:"v",file:true,pending:&pending),1)
+        }
+        b.senderCapacity = 1
+        var sawFirstBatch = false, complete = false
+        for _ in 0..<12 {
+            let next = try b.maintenanceStep()
+            let due = try b.db.count("SELECT count(*) n FROM due")
+            if due == 1, try b.overview().unread == 0 { sawFirstBatch = true }
+            if next != nil { complete = true; break }
+        }
+        XCTAssertTrue(sawFirstBatch)
+        XCTAssertTrue(complete,"a sender at capacity must not cause an endless retry")
+        XCTAssertEqual(try b.overview().unread,1)
+        XCTAssertEqual(try b.counters()["receipts_released"],17)
+        b.senderCapacity = 18
+        var sawOpeningBatch = false
+        for _ in 0..<12 {
+            let next = try b.maintenanceStep()
+            if try b.overview().unread == 17 { sawOpeningBatch = true }
+            if next != nil { break }
+        }
+        XCTAssertTrue(sawOpeningBatch)
+        XCTAssertEqual(try b.overview().unread,18)
+    }
+
+    func testDeferredHoldsNotifyAndVerificationSurvivesInterruptedMaintenance() throws {
+        let owner = try LocalIdentity(), vault = Vault(), sender = try time.node(LocalIdentity())
+        do {
+            let b = try time.node(owner,path:file.path,vault:vault)
+            let recipient = try sender.add(b), peer = try b.add(sender,false)
+            var requests = 0, held = false
+            b.requestMaintenance = { requests += 1 }
+            XCTAssertEqual(try sender.send(contact:recipient,text:"here",days:1),.saved)
+            try meet(sender,b)
+            XCTAssertEqual(requests,1)
+            XCTAssertEqual(try b.overview().heldBack,0)
+            b.onChange = { if $0 == .other { held = true } }
+            _ = try b.maintain()
+            XCTAssertTrue(held)
+            XCTAssertEqual(try b.overview().heldBack,1)
+            XCTAssertTrue(try b.verify(contact:peer,shown:XCTUnwrap(sender.me)))
+            XCTAssertEqual(requests,2)
+            XCTAssertTrue(try b.chats().isEmpty)
+        }
+        let reopened = try time.node(owner,path:file.path,vault:vault)
+        XCTAssertEqual(try reopened.overview().heldBack,0)
+        XCTAssertEqual(try reopened.chats().first?.last.text,"here")
+    }
+
     func testRealSQLiteFullDoesNotAcknowledgeAWrite() throws {
         let n = try time.node(LocalIdentity())
         try n.db.run("PRAGMA max_page_count=1")

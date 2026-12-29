@@ -374,7 +374,8 @@ class Store:
         if self.scalar('SELECT 1 FROM receipt WHERE id=?', (key,)):
             return KNOWN
         carried = self.scalar('SELECT 1 FROM envelope WHERE id=?', (key,))
-        had = bool(carried or self.scalar('SELECT had FROM remembered WHERE id=?', (key,)))
+        # A local confirmation has priority even if relay admission was refused.
+        had = bool(released or carried or self.scalar('SELECT had FROM remembered WHERE id=?', (key,)))
         if self.scalar('SELECT count(*) FROM receipt') >= self.limits.receipts:
             if not had:
                 return REFUSED

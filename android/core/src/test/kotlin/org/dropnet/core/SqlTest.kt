@@ -13,7 +13,7 @@ import java.io.File
  */
 class SqlTest {
     private val keywords = ("SELECT FROM WHERE AND OR NOT NULL INSERT INTO VALUES REPLACE IGNORE UPDATE SET DELETE CREATE TABLE INDEX ON " +
-        "PRIMARY KEY AUTOINCREMENT UNIQUE INTEGER TEXT BLOB ORDER BY DESC LIMIT GROUP UNION ALL").split(" ").toSet()
+        "PRIMARY KEY AUTOINCREMENT UNIQUE INTEGER TEXT BLOB ORDER BY DESC LIMIT GROUP UNION ALL LEFT JOIN AS").split(" ").toSet()
 
     /** These two answer with a row and take no part in the examination of words: their text is fixed here. */
     private val pragmas = setOf("PRAGMA secure_delete = ON", "PRAGMA wal_checkpoint(TRUNCATE)")
@@ -21,8 +21,8 @@ class SqlTest {
     private val tables = setOf("meta", "envelope", "receipt", "due", "delivered", "contact", "message", "receive_key", "met", "sqlite_master")
     private val names = tables + ("envelope_held envelope_opened message_contact name value id raw expires own via arrived opened held had " +
         "release_at until sender commitment ed x state pending_ed pending_x receive_last mine body created received secret taken unread " +
-        "unsupported current_code public last_hour due_seen time differs type seen").split(" ")
-    private val token = Regex("""'[^']*'|[A-Za-z_][A-Za-z_0-9]*|[0-9]+|<=|>=|[(),=<>+*?]|\s+""")
+        "unsupported current_code public last_hour due_seen time differs type seen c").split(" ")
+    private val token = Regex("""'[^']*'|[A-Za-z_][A-Za-z_0-9]*|[0-9]+|<=|>=|[.(),=<>+*?]|\s+""")
 
     /** Null if SQLite 3.18 on Android runs [sql] and it cannot return rows without bound; otherwise what is wrong. */
     private fun fault(sql: String): String? {
@@ -42,7 +42,7 @@ class SqlTest {
             val called = tokens.getOrNull(i + 1) == "("
             // A key of two columns is written `PRIMARY KEY(a, b)`.
             val key = word == "KEY" && tokens.getOrNull(i - 1) == "PRIMARY"
-            if (word in functions != called && word !in tables && word !in setOf("VALUES", "SELECT") && !key) return "use of $word"
+            if (word in functions != called && word !in tables && word !in setOf("VALUES", "SELECT", "AND") && !key) return "use of $word"
         }
         val verb = tokens.first()
         // UPDATE FROM came with 3.33; ORDER BY and LIMIT on UPDATE and DELETE are not compiled into Android.

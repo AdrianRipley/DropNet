@@ -96,6 +96,16 @@ final class AppTextTests: XCTestCase {
         XCTAssertEqual(keys.subtracting(used), [], "no longer used")
     }
 
+    func testChatAndScanInstructions() throws {
+        let texts = try catalog("Localizable").strings
+        let english = Set(texts.map { $0.value.localizations?["en"]?.stringUnit?.value ?? $0.key })
+        XCTAssertTrue(english.contains("Turn this on to verify a live scan. Otherwise compare safety numbers. Confirm any code change separately."))
+        XCTAssertTrue(english.contains("Travelling · carried %lld times"))
+        XCTAssertTrue(english.contains("Messages held back: %lld. Verify the sender in Contacts."))
+        XCTAssertTrue(english.contains("How it works"))
+        XCTAssertFalse(english.contains { $0.lowercased().contains("storage report") })
+    }
+
     func testTranslationsAreCompleteAndTakeTheSameValues() throws {
         func values(_ text: String) -> [String] {
             text.split(separator: "%").dropFirst().map { $0.hasPrefix("lld") ? "lld" : String($0.prefix(1)) }

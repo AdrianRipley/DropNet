@@ -27,10 +27,13 @@ internal class BleLink(
     private val catchUp: () -> Unit,
     private val notifyPeer: (ByteArray) -> Boolean,
     private val requestClose: (BleLink) -> Unit,
+    private val caller: () -> BleCall? = { null },
     private val finished: (BleLink, Session.Outcome, String) -> Unit,
 ) {
     private val started = SystemClock.elapsedRealtime()
     private val setup = if (central) BleSetup(started) else null
+    val call = if (central) BleCall { fail(Reason.YIELDED) } else null
+    val stalledSetup get() = setup?.stalled == true
     private var prefer2M = false
     private var gatt: BluetoothGatt? = null
     private var rx: BluetoothGattCharacteristic? = null
@@ -39,6 +42,7 @@ internal class BleLink(
     private var session: Session? = null
     private val codec = GattFrames()
     private val sender = GattSender(codec)
+    private var aborted = false
     private var closing = false
     private var closed = false
     private var sent = 0
@@ -101,6 +105,13 @@ internal class BleLink(
             if (sender.pending == null) close()
             return@safely
         }
+        if (frame != null && received == 0) {
+            if (central) call?.answered()
+            else if (caller()?.accept(frame) == false) {
+                respond(false)
+                return@safely close()
+            }
+        }
         respond(true)
         bytes += value.size
         if (frame != null && session?.closed == null) {
@@ -108,7 +119,7 @@ internal class BleLink(
             received++
             // A delayed timer on the worker must not let a late HELLO reset the deadline.
             session!!.tick()
-            if (session!!.closed == null) session!!.received(frame)
+            if (session!!.closed == null) metrics.receive(session!!, frame, node::counters)
             drain()
         }
     }
@@ -119,6 +130,7 @@ internal class BleLink(
 
     private fun send(value: ByteArray) {
         val accepted = if (central) {
+            if (bytes == 0) call?.sending(value)
             val characteristic = checkNotNull(rx)
             val commands = characteristic.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0
             characteristic.writeType = if (needsResponse(value[0], commands)) BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
@@ -126,13 +138,13 @@ internal class BleLink(
             characteristic.value = value
             gatt?.writeCharacteristic(characteristic) == true
         } else notifyPeer(value)
-        if (!accepted) close() else worker.postDelayed(timeout, 10_000)
+        if (!accepted) fail(Reason.REJECTED) else worker.postDelayed(timeout, 10_000)
     }
 
     fun sent(status: Int) = safely {
-        if (status != BluetoothGatt.GATT_SUCCESS) return@safely close()
+        if (status != BluetoothGatt.GATT_SUCCESS) return@safely fail(Reason.CALLBACK)
         worker.removeCallbacks(timeout)
-        val value = sender.confirm()
+        val value = metrics.confirm(sender)
         bytes += value.size
         if (value[0] < 0) sent++
         if (closing) return@safely close()
@@ -146,7 +158,8 @@ internal class BleLink(
     }
 
     private fun fail(why: Reason) {
-        setup?.failed(why)
+        aborted = true
+        setup?.failed(why, SystemClock.elapsedRealtime())
         close()
     }
 
@@ -160,6 +173,9 @@ internal class BleLink(
         requestClose(this)
     }
 
+    // The losing subscription can outlive its remote client on a shared connection.
+    fun canCancelConnection() = caller() == null
+
     private fun disconnect() {
         worker.removeCallbacks(timeout)
         runCatching { gatt?.disconnect() }
@@ -169,6 +185,7 @@ internal class BleLink(
 
     // Explicit stop is an abort. A normal exchange waits for the final write in GattSender.
     fun stop() {
+        aborted = true
         setup?.failed(Reason.STOPPED)
         if (!central) close()
         lost()
@@ -183,7 +200,7 @@ internal class BleLink(
         worker.removeCallbacks(ticker)
         if (session != null) priority(false)
         disconnect()
-        val outcome = runCatching { session?.end() }.getOrNull() ?: Session.Outcome.FAILED
+        val outcome = metrics.finish(session, sender, aborted)
         finished(this, outcome, linkReport(setup, mtu, sent, received, bytes, started, now, outcome))
     }
 
@@ -209,7 +226,7 @@ internal class BleLink(
         if (setup?.stage != Stage.CONNECT) return
         setup.advance(Stage.SEARCH, SystemClock.elapsedRealtime())
         if (gatt?.discoverServices() != true) return fail(Reason.REJECTED)
-        worker.postDelayed(timeout, 10_000)
+        worker.postDelayed(timeout, DISCOVERY_MS)
     }
 
     private fun subscribe() {

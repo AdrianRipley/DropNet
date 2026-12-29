@@ -194,7 +194,7 @@ class ChatsTab(ui: ScreenActivity, args: Bundle, private val select: (Int) -> Un
         if (view != null) (write.layoutParams as FrameLayout.LayoutParams).bottomMargin = ui.dp(16) + edges.bottom
     }
 
-    override fun refresh() = load({ Data(it.chats(), it.contacts().size, it.overview()) }) { data ->
+    override fun refresh() = load({ node -> node.chatList().let { Data(it.chats, it.contactCount, node.overview()) } }) { data ->
         status.show(Status.of(ui, data.overview))
         Status.clock(ui, data.overview).let { clock.visibility = if (it == null) View.GONE else View.VISIBLE; it?.let(clock::show) }
         held.visibility = if (data.overview.heldBack == 0) View.GONE else View.VISIBLE

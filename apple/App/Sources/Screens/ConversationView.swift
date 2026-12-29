@@ -6,6 +6,7 @@ import SwiftUI
 
 struct ConversationView: View {
     let contact: Int64
+    let overview: Overview?
 
     @EnvironmentObject private var node: Participation
     @EnvironmentObject private var router: Router
@@ -33,7 +34,7 @@ struct ConversationView: View {
         .defaultScrollAnchor(.bottom)
         .overlay {
             if loaded, messages.isEmpty {
-                Notice("No messages", .conversation, "What you write here is locked for your contact and carried by nearby devices.")
+                Notice("No messages", .conversation, "Verify their code to see their messages. They must verify yours to see what you send.")
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { bottom.background(Color("RainCanvas")) }
@@ -153,6 +154,7 @@ struct ConversationView: View {
     @ViewBuilder private var bottom: some View {
         VStack(alignment: .leading, spacing: 8) {
             Color("RainDivider").frame(height: 1).accessibilityHidden(true)
+            ChatLink(overview: overview, waiting: messages.contains { $0.state == .waiting }).rainFont(.detail)
             if let problem {
                 HStack(alignment: .firstTextBaseline) {
                     Label(problem, systemImage: "exclamationmark.triangle").rainFont(.detail)
@@ -328,6 +330,7 @@ private struct DayLine: View {
 }
 
 private struct MessageBubble: View {
+    @State private var explains = false
     let message: ChatMessage
     let name: String
     @Environment(\.dynamicTypeSize) private var size
@@ -352,6 +355,10 @@ private struct MessageBubble: View {
                 .background(own ? Color("RainOutgoing") : Color("RainIncoming"), in: shape)
                 .padding(own ? .leading : .trailing, size.isAccessibilitySize ? 0 : 44)
             MessageStatus(message: message, time: time)
+                .onTapGesture { if own { explains = true } }
+                .alert(Text(verbatim: message.stateText), isPresented: $explains) {
+                    Button("OK") {}.accessibilityIdentifier("statusDetails")
+                } message: { message.stateExplanation }
         }
         .frame(maxWidth: 500, alignment: own ? .trailing : .leading)
         .frame(maxWidth: .infinity, alignment: own ? .trailing : .leading)

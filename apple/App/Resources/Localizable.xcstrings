@@ -301,36 +301,70 @@
         }
       }
     },
-    "A matching receipt came back. Reading is unknown." : {
+    "A device saved a copy. The same device can count more than once." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die passende Zustellbestätigung ist da. Ob die Nachricht gelesen wurde, ist unbekannt."
+            "value" : "Ein Gerät hat eine Kopie gespeichert. Es kann mehrfach gezählt werden."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ha vuelto la confirmación de entrega. No se sabe si se ha leído."
+            "value" : "Un dispositivo guardó una copia. El mismo dispositivo puede contar más de una vez."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La confirmation de remise est revenue. On ignore si le message a été lu."
+            "value" : "Un appareil a gardé une copie. Le même appareil peut compter plusieurs fois."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chegou a confirmação de entrega. Não se sabe se a mensagem foi lida."
+            "value" : "Um dispositivo guardou uma cópia. O mesmo dispositivo pode contar mais de uma vez."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "È tornata la conferma di consegna. Non si sa se il messaggio è stato letto."
+            "value" : "Un dispositivo ha salvato una copia. Lo stesso dispositivo può essere contato più volte."
+          }
+        }
+      }
+    },
+    "A message waits until a device confirms saving a copy. Delivery does not mean it was read." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine Nachricht wartet, bis ein Gerät eine Kopie bestätigt. Zugestellt heißt nicht gelesen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El mensaje espera hasta que un dispositivo confirma que guardó una copia. Entregado no significa leído."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le message attend qu’un appareil confirme avoir gardé une copie. Remis ne veut pas dire lu."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A mensagem espera até um dispositivo confirmar que guardou uma cópia. Entregue não significa lida."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il messaggio resta in attesa finché un dispositivo conferma di aver salvato una copia. Consegnato non significa letto."
           }
         }
       }
@@ -643,6 +677,40 @@
         }
       }
     },
+    "Ask your contact for the number in “My code” in person or on a call if you recognise their voice. If it differs, do not verify. Ask for the code again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Frag nach der Nummer unter „Mein Code“, persönlich oder am Telefon, wenn du die Stimme erkennst. Wenn sie abweicht, bestätige nichts. Bitte erneut um den Code."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pide el número de «Mi código» en persona o en una llamada si reconoces su voz. Si no coincide, no verifiques. Vuelve a pedir el código."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demande le numéro de « Mon code » en personne ou au téléphone si tu reconnais sa voix. S’il diffère, ne valide rien. Redemande le code."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pede o número de «O meu código» pessoalmente ou numa chamada se reconheceres a voz. Se for diferente, não confirmes. Pede o código de novo."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiedi al contatto il numero in “Il mio codice” di persona o in chiamata se riconosci la voce. Se è diverso, non confermare. Chiedi di nuovo il codice."
+          }
+        }
+      }
+    },
     "Asks the devices that carry it to discard it. It may have arrived already." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -708,6 +776,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Disponibile"
+          }
+        }
+      }
+    },
+    "Being found over Bluetooth" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Über Bluetooth gefunden werden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Que te encuentren por Bluetooth"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Être trouvé par Bluetooth"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ser encontrado por Bluetooth"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Farsi trovare via Bluetooth"
           }
         }
       }
@@ -780,6 +882,40 @@
         }
       }
     },
+    "Bluetooth is off. Turn it on in Settings." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bluetooth ist aus. Schalte es in den Einstellungen ein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bluetooth desactivado. Actívalo en los ajustes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bluetooth désactivé. Active-le dans les réglages."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bluetooth desligado. Liga-o nas definições."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bluetooth spento. Attivalo nelle impostazioni."
+          }
+        }
+      }
+    },
     "Bluetooth is switched off" : {
       "localizations" : {
         "de" : {
@@ -814,6 +950,40 @@
         }
       }
     },
+    "Bluetooth permission denied. Check Settings." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bluetooth nicht erlaubt. Prüfe die Einstellungen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bluetooth sin permiso. Revisa los ajustes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accès au Bluetooth refusé. Vérifie les réglages."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acesso ao Bluetooth recusado. Verifica as definições."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accesso al Bluetooth negato. Controlla le impostazioni."
+          }
+        }
+      }
+    },
     "Bluetooth search" : {
       "localizations" : {
         "de" : {
@@ -844,40 +1014,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ricerca Bluetooth"
-          }
-        }
-      }
-    },
-    "Bluetooth visibility" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bluetooth-Sichtbarkeit"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Visibilidad Bluetooth"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Visibilité Bluetooth"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Visibilidade Bluetooth"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Visibilità Bluetooth"
           }
         }
       }
@@ -1050,6 +1186,170 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Annullato"
+          }
+        }
+      }
+    },
+    "Travelling · carried %lld times" : {
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Unterwegs · %lld Mal übernommen"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Unterwegs · %lld Mal übernommen"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Travelling · carried %lld time"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Travelling · carried %lld times"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "En camino · %lld recogida"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "En camino · %lld recogidas"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "En camino · %lld recogidas"
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "En chemin · %lld relais"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "En chemin · %lld relais"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "En chemin · %lld relais"
+                }
+              }
+            }
+          }
+        },
+        "it" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "In viaggio · %lld passaggio"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "In viaggio · %lld passaggi"
+                }
+              }
+            }
+          }
+        },
+        "pt" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "A caminho · %lld recolha"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "A caminho · %lld recolhas"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "A caminho · %lld recolhas"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Carried by others" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Von anderen weitergetragen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transportados por otros"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transportés par d’autres"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transportadas por outros"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Portati da altri"
           }
         }
       }
@@ -1391,6 +1691,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Confronta il numero di sicurezza prima di scrivere."
+          }
+        }
+      }
+    },
+    "Connections in progress" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laufende Verbindungen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conexiones en curso"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexions en cours"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ligações em curso"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connessioni in corso"
           }
         }
       }
@@ -2398,36 +2732,110 @@
         }
       }
     },
-    "If the code has changed, confirm it separately. Otherwise a live scan verifies the contact." : {
+    "How it works" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bestätige einen geänderten Code gesondert. Sonst genügt das Scannen vor Ort zur Prüfung."
+            "value" : "So funktioniert es"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Si el código ha cambiado, confírmalo aparte. Si no, el escaneo en persona verifica el contacto."
+            "value" : "Cómo funciona"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Si le code a changé, confirme-le séparément. Sinon, le scan en personne vérifie le contact."
+            "value" : "Comment ça marche"
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se o código mudou, confirma-o à parte. Caso contrário, a leitura presencial verifica o contacto."
+            "value" : "Como funciona"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se il codice è cambiato, confermalo a parte. Altrimenti la scansione di persona verifica il contatto."
+            "value" : "Come funziona"
+          }
+        }
+      }
+    },
+    "If the code has changed, confirm it separately. Otherwise a live scan verifies the contact." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn this on to verify a live scan. Otherwise compare safety numbers. Confirm any code change separately."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schalte dies ein, um einen Scan vor Ort zu bestätigen. Vergleiche sonst die Sicherheitsnummern. Bestätige Codeänderungen separat."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activa esta opción para verificar un escaneo en persona. Si no, compara los números de seguridad. Confirma los cambios de código por separado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Active cette option pour valider un scan en personne. Sinon, compare les numéros de sécurité. Confirme tout changement de code séparément."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ativa esta opção para verificar uma leitura presencial. Caso contrário, compara os números de segurança. Confirma qualquer mudança de código à parte."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attiva questa opzione per verificare una scansione di persona. Altrimenti confronta i numeri di sicurezza. Conferma a parte ogni cambio di codice."
+          }
+        }
+      }
+    },
+    "If you take part, nearby devices can find yours. It carries encrypted messages for others using Bluetooth, the local network and battery. The camera only scans codes." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn du mitmachst, ist dein Gerät in der Nähe sichtbar. Es trägt verschlüsselte Nachrichten für andere weiter. Das braucht Akku, Bluetooth und das lokale Netzwerk. Die Kamera scannt nur Codes."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si participas, los dispositivos cercanos pueden encontrar el tuyo. Lleva mensajes cifrados de otros y usa batería, Bluetooth y la red local. La cámara solo escanea códigos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si tu participes, les appareils proches peuvent trouver le tien. Il transporte des messages chiffrés pour les autres et utilise la batterie, le Bluetooth et le réseau local. La caméra ne sert qu’à scanner des codes."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se participares, os dispositivos próximos podem encontrar o teu. Transporta mensagens cifradas para outros e usa bateria, Bluetooth e a rede local. A câmara só lê códigos."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se partecipi, i dispositivi vicini possono trovare il tuo. Trasporta messaggi cifrati per gli altri e usa batteria, Bluetooth e rete locale. La fotocamera serve solo a leggere i codici."
           }
         }
       }
@@ -2668,40 +3076,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Licenze"
-          }
-        }
-      }
-    },
-    "Links opening or open" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verbindungen im Aufbau oder offen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conexiones en curso o abiertas"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connexions en cours ou établies"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ligações a abrir ou abertas"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Collegamenti in apertura o aperti"
           }
         }
       }
@@ -2978,6 +3352,40 @@
         }
       }
     },
+    "Messages held back: %lld. Verify the sender in Contacts." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zurückgehaltene Nachrichten: %lld. Prüfe den Absender unter „Kontakte“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mensajes retenidos: %lld. Verifica al remitente en Contactos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Messages retenus : %lld. Vérifie l’expéditeur dans Contacts."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mensagens retidas: %lld. Verifica o remetente em Contactos."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Messaggi trattenuti: %lld. Verifica il mittente in Contatti."
+          }
+        }
+      }
+    },
     "Messages pass from one nearby device to the next, without Internet, until they meet the person they are for. They may arrive late or not at all." : {
       "localizations" : {
         "de" : {
@@ -3046,36 +3454,36 @@
         }
       }
     },
-    "Messages, contacts, carried messages and keys are deleted from this device. This cannot be undone." : {
+    "Messages, contacts and keys on this device will be lost forever. Your contacts will need to verify your new code." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nachrichten, Kontakte, mitgeführte Nachrichten und Schlüssel werden von diesem Gerät gelöscht. Das lässt sich nicht rückgängig machen."
+            "value" : "Nachrichten, Kontakte und Schlüssel auf diesem Gerät gehen für immer verloren. Deine Kontakte müssen deinen neuen Code prüfen."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se borrarán de este dispositivo los mensajes, los contactos, los mensajes que transporta y las claves. No se puede deshacer."
+            "value" : "Perderás para siempre los mensajes, contactos y claves de este dispositivo. Tus contactos tendrán que verificar tu nuevo código."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les messages, les contacts, les messages transportés et les clés seront effacés de cet appareil. Cette action est irréversible."
+            "value" : "Les messages, contacts et clés de cet appareil seront définitivement perdus. Tes contacts devront vérifier ton nouveau code."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "As mensagens, os contactos, as mensagens transportadas e as chaves serão apagados deste dispositivo. Esta ação é irreversível."
+            "value" : "Vais perder para sempre as mensagens, os contactos e as chaves deste dispositivo. Os teus contactos terão de verificar o teu novo código."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Messaggi, contatti, messaggi trasportati e chiavi vengono cancellati da questo dispositivo. Non si può annullare."
+            "value" : "Perderai per sempre i messaggi, i contatti e le chiavi su questo dispositivo. I tuoi contatti dovranno verificare il tuo nuovo codice."
           }
         }
       }
@@ -3353,6 +3761,40 @@
         }
       }
     },
+    "No connection available. Check Network." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Verbindung verfügbar. Sieh unter „Netzwerk“ nach."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin conexión disponible. Revisa Red."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune connexion disponible. Consulte Réseau."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sem ligação disponível. Verifica a Rede."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessuna connessione disponibile. Controlla in Rete."
+          }
+        }
+      }
+    },
     "No contacts yet" : {
       "localizations" : {
         "de" : {
@@ -3455,6 +3897,40 @@
         }
       }
     },
+    "No device has confirmed saving a copy yet. One may already be on its way." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch kein Gerät hat eine Kopie bestätigt. Eine kann schon unterwegs sein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ningún dispositivo ha confirmado que guardó una copia. Puede que ya haya una en camino."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun appareil n’a encore confirmé avoir gardé une copie. Elle est peut-être déjà en route."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ainda nenhum dispositivo confirmou ter guardado uma cópia. Pode já haver uma a caminho."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun dispositivo ha ancora confermato di aver salvato una copia. Una potrebbe già essere in viaggio."
+          }
+        }
+      }
+    },
     "No messages" : {
       "localizations" : {
         "de" : {
@@ -3485,6 +3961,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nessun messaggio"
+          }
+        }
+      }
+    },
+    "No recent exchanges nearby. Keep DropNet open." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kein Austausch in letzter Zeit. Lass DropNet geöffnet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin intercambios recientes cerca. Mantén DropNet abierto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pas d’échange récent à proximité. Garde DropNet ouvert."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sem trocas recentes por perto. Mantém o DropNet aberto."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessuno scambio recente nelle vicinanze. Tieni DropNet aperto."
           }
         }
       }
@@ -3553,40 +4063,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Non ci sono più invii da fermare."
-          }
-        }
-      }
-    },
-    "No storage report yet. A copy may already be on its way." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Noch keine Speicherbestätigung. Eine Kopie kann bereits unterwegs sein."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nadie ha confirmado aún que lo haya guardado. Puede que ya haya una copia en camino."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucun appareil n’a encore confirmé l’enregistrement. Une copie est peut-être déjà en route."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ainda ninguém confirmou que a guardou. Uma cópia pode já estar a caminho."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nessuno ha ancora confermato di averlo salvato. Una copia potrebbe già essere in viaggio."
           }
         }
       }
@@ -4301,6 +4777,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Incolla il codice."
+          }
+        }
+      }
+    },
+    "Paused. Resume in Network." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pausiert. Unter „Netzwerk“ fortsetzen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En pausa. Reanuda en Red."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En pause. Reprends dans Réseau."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Em pausa. Retoma em Rede."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In pausa. Riprendi in Rete."
           }
         }
       }
@@ -5301,40 +5811,6 @@
         }
       }
     },
-    "Storage reported. The same device can report more than once." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Speicherung bestätigt. Dasselbe Gerät kann sie mehrmals bestätigen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Guardado confirmado. El mismo dispositivo puede confirmarlo varias veces."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enregistrement confirmé. Le même appareil peut le confirmer plusieurs fois."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gravação confirmada. O mesmo dispositivo pode confirmá-la várias vezes."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Salvataggio confermato. Lo stesso dispositivo può confermarlo più volte."
-          }
-        }
-      }
-    },
     "Take part in the network" : {
       "localizations" : {
         "de" : {
@@ -5369,36 +5845,36 @@
         }
       }
     },
-    "Taking part needs Bluetooth and the local network. The camera is only used to scan a contact code. You will be asked when each one is needed." : {
+    "Tap a message status for details." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zur Teilnahme sind Bluetooth und das lokale Netzwerk nötig. Die Kamera dient nur zum Scannen von Kontaktcodes. Die App fragt nach jeder Erlaubnis, sobald sie sie braucht."
+            "value" : "Tippe auf den Status einer Nachricht, um mehr zu erfahren."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para participar hacen falta Bluetooth y la red local. La cámara solo se usa para escanear códigos de contacto. La app te pedirá cada permiso cuando lo necesite."
+            "value" : "Toca el estado de un mensaje para ver los detalles."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pour participer, il faut Bluetooth et le réseau local. L’appareil photo sert uniquement à scanner les codes de contact. L’app te demandera chaque autorisation au moment voulu."
+            "value" : "Touche l’état d’un message pour en savoir plus."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para participar, é preciso usar Bluetooth e a rede local. A câmara serve apenas para ler códigos de contacto. A app pede-te cada permissão quando for necessária."
+            "value" : "Toca no estado de uma mensagem para saberes mais."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Per partecipare servono il Bluetooth e la rete locale. La fotocamera serve solo a leggere il codice di un contatto. Ogni permesso ti sarà chiesto quando serve."
+            "value" : "Tocca lo stato di un messaggio per saperne di più."
           }
         }
       }
@@ -6255,40 +6731,6 @@
         }
       }
     },
-    "They are for you, but their sender is not one of your verified contacts." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sie sind für dich, stammen aber von keinem deiner geprüften Kontakte."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Son para ti, pero quien los envió no está entre tus contactos verificados."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ces messages te sont destinés, mais la personne qui les a envoyés ne figure pas parmi tes contacts vérifiés."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "São para ti, mas quem as enviou não está nos teus contactos verificados."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sono per te, ma chi li ha inviati non è tra i tuoi contatti verificati."
-          }
-        }
-      }
-    },
     "This app uses only its own code and the libraries of the system." : {
       "localizations" : {
         "de" : {
@@ -6663,74 +7105,6 @@
         }
       }
     },
-    "Travelling" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unterwegs"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En camino"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En route"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A caminho"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "In viaggio"
-          }
-        }
-      }
-    },
-    "Travelling · storage reports: %lld" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unterwegs · Speicherbestätigungen: %lld"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En camino · guardados confirmados: %lld"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En route · enregistrements signalés : %lld"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A caminho · gravações confirmadas: %lld"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "In viaggio · salvataggi segnalati: %lld"
-          }
-        }
-      }
-    },
     "Travels for %lld days" : {
       "localizations" : {
         "de" : {
@@ -7066,6 +7440,74 @@
         }
       }
     },
+    "Verify the sender’s code in Contacts to see these messages." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prüfe unter „Kontakte“ den Code des Absenders, um diese Nachrichten zu sehen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verifica el código del remitente en Contactos para ver estos mensajes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifie le code de l’expéditeur dans Contacts pour voir ces messages."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verifica o código do remetente em Contactos para veres estas mensagens."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verifica il codice del mittente in Contatti per vedere questi messaggi."
+          }
+        }
+      }
+    },
+    "Verify their code to see their messages. They must verify yours to see what you send." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prüfe den Code der anderen Person, um ihre Nachrichten zu sehen. Sie muss deinen prüfen, um deine zu sehen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verifica su código para ver sus mensajes. La otra persona debe verificar el tuyo para ver lo que le envías."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifie son code pour voir ses messages. L’autre personne doit vérifier le tien pour voir ce que tu envoies."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verifica o código da outra pessoa para veres as mensagens dela. Ela tem de verificar o teu para ver o que envias."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verifica il codice dell’altra persona per vedere i suoi messaggi. Per vedere i tuoi, deve verificare il tuo codice."
+          }
+        }
+      }
+    },
     "Verify this contact before writing." : {
       "localizations" : {
         "de" : {
@@ -7199,40 +7641,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ciò che è rimasto fuori era scaduto o non ha trovato spazio. Per andare avanti, importa di nuovo lo stesso file."
-          }
-        }
-      }
-    },
-    "What you write here is locked for your contact and carried by nearby devices." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Was du hier schreibst, wird für deinen Kontakt verschlüsselt und von Geräten in der Nähe mitgeführt."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lo que escribes aquí se cifra para tu contacto y lo llevan los dispositivos cercanos."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ce que tu écris ici est chiffré pour ton contact et transporté par les appareils à proximité."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O que escreves aqui é cifrado para o teu contacto e transportado pelos dispositivos por perto."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ciò che scrivi qui viene cifrato per il tuo contatto e trasportato dai dispositivi vicini."
           }
         }
       }
@@ -7550,40 +7958,6 @@
         }
       }
     },
-    "Your contact finds it in “My code”. Compare it in person or on a call in which you recognise the voice." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dein Kontakt findet sie unter „Mein Code“. Vergleicht sie persönlich oder bei einem Anruf, bei dem du die Stimme erkennst."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu contacto lo encontrará en «Mi código». Compáralo en persona o en una llamada en la que reconozcas su voz."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ton contact le trouvera dans « Mon code ». Compare-le en personne ou lors d’un appel où tu reconnais sa voix."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O teu contacto encontra-o em «O meu código». Compara-o pessoalmente ou numa chamada em que reconheças a voz."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il tuo contatto lo trova in “Il mio codice”. Confrontatelo di persona o in una chiamata in cui riconosci la voce."
-          }
-        }
-      }
-    },
     "Your contacts will have to scan and verify your new code. Messages locked for the old keys can no longer be opened." : {
       "localizations" : {
         "de" : {
@@ -7618,36 +7992,36 @@
         }
       }
     },
-    "Your message waits until a device reports saving it. A receipt confirms delivery. It says nothing about reading." : {
+    "Your contact’s device confirmed delivery. This does not mean they read it." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deine Nachricht wartet, bis ein Gerät das Speichern meldet. Eine Zustellbestätigung belegt die Ankunft. Ob die Nachricht gelesen wurde, bleibt offen."
+            "value" : "Das Gerät deines Kontakts hat die Zustellung bestätigt. Ob die Nachricht gelesen wurde, ist unbekannt."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tu mensaje espera hasta que un dispositivo confirma que lo ha guardado. Un recibo confirma la entrega. No indica si se ha leído."
+            "value" : "El dispositivo de tu contacto confirmó la entrega. Eso no significa que haya leído el mensaje."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ton message attend qu’un appareil confirme son enregistrement. Un reçu confirme la remise. Il ne dit rien sur la lecture."
+            "value" : "L’appareil de ton contact a confirmé la remise. Cela ne veut pas dire que le message a été lu."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A tua mensagem espera até um dispositivo confirmar que a guardou. O recibo confirma a entrega. Não indica se foi lida."
+            "value" : "O dispositivo do teu contacto confirmou a entrega. Isso não significa que a mensagem tenha sido lida."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Il tuo messaggio attende finché un dispositivo conferma di averlo salvato. La ricevuta conferma la consegna. Non indica se è stato letto."
+            "value" : "Il dispositivo del tuo contatto ha confermato la consegna. Questo non significa che abbia letto il messaggio."
           }
         }
       }

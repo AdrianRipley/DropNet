@@ -200,6 +200,8 @@ internal class Inbox(private val db: Db, private val identity: LocalIdentity?, p
      */
     fun rotate(now: Long) {
         if (identity == null) return
+        // A cleanup that fails keeps its marker for the next turn. The keys already here still load, and no new one is made.
+        val cleaned = try { discardIncompleteKey(); true } catch (_: Exception) { false }
         val hour = now / HOUR_MILLIS
         rotationHour = hour
         val confirmed = clock.confirmed(now)
@@ -231,17 +233,21 @@ internal class Inbox(private val db: Db, private val identity: LocalIdentity?, p
         complete = waiting.isEmpty()
         // One that may come back still counts as the pair of its week: another at every failure would take all the places.
         val current = newest(here.map { it.first } + waiting)
-        if (kept.size < Limits.RECEIVE_KEYS && (current == null || hour - (current.second - RECEIVE_KEY_HOURS) >= Limits.NEW_KEY_HOURS)) {
+        if (cleaned && kept.size < Limits.RECEIVE_KEYS && (current == null || hour - (current.second - RECEIVE_KEY_HOURS) >= Limits.NEW_KEY_HOURS)) {
             val private = X25519PrivateKeyParameters(random).encoded
             try {
                 val made = Sealing.publicOf(private) to hour + RECEIVE_KEY_HOURS
                 val alias = name(made.first)
+                // Record the public key before touching the vault. A completed rotation has no marker.
+                db.exec(Sql.META_SET, PENDING_KEY, made.first)
                 try {
                     vault.save(alias, private)
-                    db.insert(Sql.KEY_INSERT, made.first, made.second)
+                    db.transaction {
+                        check(db.insert(Sql.KEY_INSERT, made.first, made.second) >= 0)
+                        db.exec(Sql.META_DELETE, PENDING_KEY)
+                    }
                 } catch (failure: Exception) {
-                    // A retry must not leave one untracked secret for each failed database write.
-                    runCatching { vault.delete(alias) }
+                    runCatching { discardIncompleteKey() }
                     throw failure
                 }
                 keys = keys + Sealing.keyPair(private)
@@ -261,9 +267,17 @@ internal class Inbox(private val db: Db, private val identity: LocalIdentity?, p
             ?.let { (public, last) -> listOf(EXT_RECEIVE_KEY to public + bytesOf(last, 4)) } ?: emptyList()
     }
 
+    private fun discardIncompleteKey() {
+        val pending = db.query(Sql.META_GET, PENDING_KEY) { it.bytes(0) }.singleOrNull() ?: return
+        check(pending.size == 32)
+        vault.delete(name(pending))
+        db.exec(Sql.META_DELETE, PENDING_KEY)
+    }
+
     private fun name(public: ByteArray) = "receive-" + public.joinToString("") { "%02x".format(it) }
 
     private companion object {
+        const val PENDING_KEY = "pending_receive_key"
         const val REFUSED_REMEMBERED = 1_024
     }
 }

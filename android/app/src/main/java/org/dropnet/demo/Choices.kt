@@ -21,6 +21,7 @@ object Choices {
 
     /** Tells this installation from the one before "Erase everything", which takes this name away too. */
     fun installation(context: Context): String = file(context).run {
+        if (Erase.pending(context)) return UUID.randomUUID().toString()
         getString("installation", null) ?: UUID.randomUUID().toString().also { edit().putString("installation", it).apply() }
     }
 

@@ -72,17 +72,30 @@ class Node(db: Db, private val identity: LocalIdentity?, vault: KeyVault, wall: 
         )
     }
 
-    override fun chats(): List<Chat> = db.contacts().mapNotNull { known ->
-        messages(known.contact.id, 1).lastOrNull()?.let { Chat(known.contact, it, db.count(Sql.UNREAD_OF, known.contact.id)) }
-    }.sortedByDescending { it.last.received }
-
-    override fun messages(contact: Long, limit: Int): List<ChatMessage> {
+    override fun chatList(): ChatList {
         val now = clock.now()
-        return db.query(Sql.MESSAGES, contact, limit.coerceIn(0, MESSAGES_AT_ONCE)) { Stored(it, now).message }.reversed()
+        var count = 0
+        val chats = db.query(Sql.CHATS) { row ->
+            val person = known(row, 14)?.contact ?: return@query null
+            count++
+            if (row.isNull(0)) null else Chat(person, Stored(row, now).message, row.long(23).toInt())
+        }.filterNotNull().sortedByDescending { it.last.received }
+        return ChatList(chats, count)
     }
 
-    override fun markRead(contact: Long, last: Long) {
-        if (db.exec(Sql.MARK_READ, contact, last) > 0) changed(Change.OTHER)
+    override fun messages(contact: Long, limit: Int, boundary: Boundary?): List<ChatMessage> {
+        val now = clock.now()
+        val size = limit.coerceIn(0, MESSAGES_AT_ONCE)
+        fun decode(row: Db.Row) = Stored(row, now).message
+        if (boundary == null) return db.query(Sql.MESSAGES, contact, size, row = ::decode).reversed()
+        val rows = db.query(if (boundary.newer) Sql.NEWER else Sql.OLDER, contact, boundary.received, boundary.id, size, row = ::decode)
+        return if (boundary.newer) rows else rows.reversed()
+    }
+
+    override fun markRead(contact: Long, shown: List<Long>) {
+        if (shown.isEmpty()) return
+        val count = db.transaction { shown.sumOf { db.exec(Sql.MARK_READ, contact, it) } }
+        if (count > 0) changed(Change.OTHER)
     }
 
     override fun send(contacts: List<Long>, text: String, days: Int): SendResult {
@@ -104,7 +117,7 @@ class Node(db: Db, private val identity: LocalIdentity?, vault: KeyVault, wall: 
         val first = if (last != null && last in now until now + 1_000) last + 1 else now
         val hour = now / HOUR_MILLIS
         val announcement = inbox.announcement(now)
-        if (announcement.isEmpty()) return SendResult.FULL
+        if (announcement.isEmpty()) return SendResult.KEY_UNAVAILABLE
         // Seal separately before taking the write lock. No group or shared identifier is stored.
         val messages = recipients.mapIndexed { index, to ->
             val secret = Limits.secret(secure)
@@ -121,7 +134,7 @@ class Node(db: Db, private val identity: LocalIdentity?, vault: KeyVault, wall: 
                         envelope.expires * HOUR_MILLIS, envelope.id.bytes, secret, MessageState.WAITING.ordinal, 0, 0) >= 0)
                 }
             }
-        } catch (_: Exception) { return SendResult.FULL }
+        } catch (_: Exception) { return SendResult.SAVE_FAILED }
         changed(Change.OFFER)
         return SendResult.SAVED
     }
@@ -175,6 +188,8 @@ class Node(db: Db, private val identity: LocalIdentity?, vault: KeyVault, wall: 
         val now = clock.now()
         return db.query(Sql.MESSAGE, message) { Stored(it, now) }.firstOrNull()
     }
+
+    override fun contact(id: Long): Contact? = db.contact(id)?.contact
 
     override fun contacts(): List<Contact> = db.contacts().map { it.contact }.sortedBy { it.name.lowercase() }
 
@@ -395,7 +410,7 @@ class Node(db: Db, private val identity: LocalIdentity?, vault: KeyVault, wall: 
         val message = ChatMessage(row.long(0), row.long(1), String(row.bytes(3), Charsets.UTF_8), row.long(4), row.long(5), expires,
             if (state != MessageState.WAITING) state else if (!onWay) MessageState.EXPIRED
             else if (row.long(8) > 0) MessageState.TRAVELLING else MessageState.WAITING,
-            row.long(8).toInt(), row.long(9) != 0L, if (row.isNull(12)) null else row.long(12) == 1L)
+            row.long(8).toInt(), row.long(9) != 0L, if (row.isNull(12)) null else row.long(12) == 1L, row.long(13) == 1L)
     }
 
     private companion object {

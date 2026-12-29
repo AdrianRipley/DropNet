@@ -35,6 +35,117 @@ class NodeTest {
         throw AssertionError("Nothing was thrown")
     }
 
+    private fun history(rows: Int) {
+        bob.db.raw("INSERT INTO message(contact, mine, body, created, received, expires, state, taken, unread, unsupported) " +
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < $rows) " +
+            "SELECT $toAlice, 0, x'61', i, i / 3, i, 0, 0, 1, 0 FROM n")
+    }
+
+    @Test fun onlyDisplayedIdsCountEvenWhenTheLastArrivalWasInsertedFirst() {
+        history(201)
+        val page = bob.node.messages(toAlice, 200)
+        assertEquals(200, page.size)
+        bob.node.markRead(toAlice, page.takeLast(4).map { it.id })
+        assertEquals(197, bob.node.overview().unread)
+        bob.node.markRead(toAlice, page.map { it.id })
+        assertEquals(1, bob.node.overview().unread)
+        assertEquals(1L, bob.node.messages(toAlice, 201).single { it.unread }.id)
+        bob.db.raw("UPDATE message SET unread = 1, received = 30 - id * 10 WHERE id <= 2")
+        val pair = bob.node.messages(toAlice, 201).filter { it.unread }
+        assertEquals(listOf(2L, 1L), pair.map { it.id })
+        bob.node.markRead(toAlice, pair.map { it.id })
+        assertEquals(0, bob.node.overview().unread)
+    }
+
+    @Test fun everyArrivalIsReachableInBothDirectionsWithTies() {
+        history(10_001)
+        val all = ArrayList<Long>()
+        var edge: Boundary? = null
+        repeat(51) {
+            val page = bob.node.messages(toAlice, 200, edge)
+            all.addAll(0, page.map { it.id })
+            edge = page.first().let { Boundary(it.received, it.id, false) }
+        }
+        assertEquals((1L..10_001L).toList(), all)
+        assertTrue(bob.node.messages(toAlice, 200, edge).isEmpty())
+        edge = edge!!.copy(newer = true)
+        repeat(50) { index ->
+            val page = bob.node.messages(toAlice, 200, edge)
+            assertEquals(all.subList(1 + index * 200, 201 + index * 200), page.map { it.id })
+            edge = page.last().let { Boundary(it.received, it.id, true) }
+        }
+        assertTrue(bob.node.messages(toAlice, 200, edge).isEmpty())
+    }
+
+    @Test fun aSingleQueryIncludesEmptyContactsAndTheLatestPreviewWithUnreadTotals() {
+        history(200)
+        bob.knows(carol)
+        bob.node.markRead(toAlice, listOf(4L, 6L))
+        val log = ArrayList<String>().also { bob.db.seen = it }
+        val list = bob.node.chatList()
+        assertEquals(listOf(Sql.CHATS), log)
+        assertEquals(2, list.contactCount)
+        assertEquals(200L, list.chats.single().last.id)
+        assertEquals(198, list.chats.single().unread)
+        log.clear()
+        assertEquals(toAlice, bob.node.contact(toAlice)?.id)
+        assertEquals(listOf(Sql.CONTACT_BY_ID), log)
+    }
+
+    @Test fun aCleanupThatKeepsFailingDoesNotHideTheKeysAlreadyHere() {
+        val peer = Peer("peer", time)
+        val orphan = ByteArray(32) { 7 }
+        peer.db.exec(Sql.META_SET, "pending_receive_key", orphan)
+        var refuse = true
+        val vault = object : KeyVault by peer.vault {
+            override fun delete(name: String) { if (refuse) throw java.io.IOException("busy") else peer.vault.delete(name) }
+        }
+        val node = Node(peer.db, peer.identity, vault, { time.wall }, { time.elapsed })
+        time.advance(Limits.NEW_KEY_HOURS * HOUR_MILLIS)
+        node.inbox.rotate(time.wall)
+        assertEquals(1, node.inbox.announcement(time.wall).size)
+        assertEquals(1, peer.db.query(Sql.KEYS) { it.bytes(0) }.size)
+        assertEquals(1, peer.count("meta", "name = 'pending_receive_key'"))
+        refuse = false
+        node.inbox.rotate(time.wall)
+        assertEquals(2, peer.db.query(Sql.KEYS) { it.bytes(0) }.size)
+        assertEquals(0, peer.count("meta", "name = 'pending_receive_key'"))
+    }
+
+    @Test fun aRestartAfterEachRotationWriteKeepsOnlyCommittedKeys() {
+        class Interrupted : Error()
+        // Marker, vault, insertion, marker removal, transaction commit.
+        for (cut in 1..5) {
+            val peer = Peer("peer", time)
+            val initial = peer.vault.secrets.keys.single()
+            var writes = 0
+            fun wrote() { if (++writes == cut) throw Interrupted() }
+            val db = object : Db by peer.db {
+                override fun exec(sql: String, vararg args: Any?) = peer.db.exec(sql, *args).also {
+                    if (sql == Sql.META_DELETE && args.firstOrNull() == "pending_receive_key") wrote()
+                }
+                override fun insert(sql: String, vararg args: Any?) = peer.db.insert(sql, *args).also { if (sql == Sql.KEY_INSERT) wrote() }
+                override fun <T> transaction(block: () -> T) = peer.db.transaction(block).also {
+                    if (writes == 4 || writes == 0 && peer.count("meta", "name = 'pending_receive_key'") == 1) wrote()
+                }
+            }
+            val vault = object : KeyVault by peer.vault {
+                override fun save(name: String, secret: ByteArray) { peer.vault.save(name, secret); wrote() }
+            }
+            val node = Node(db, peer.identity, vault, { time.wall }, { time.elapsed })
+            time.advance(Limits.NEW_KEY_HOURS * HOUR_MILLIS)
+            failure<Interrupted> { node.inbox.rotate(time.wall) }
+            val before = peer.vault.secrets.keys.toSet()
+            peer.restart(close = false)
+            val committed = peer.db.query(Sql.KEYS) { "receive-" + hex(it.bytes(0)) }.toSet()
+            assertEquals(2, committed.size)
+            assertTrue(initial in committed)
+            assertEquals(committed, peer.vault.secrets.keys)
+            if (cut == 5) assertEquals(before, committed)
+            assertEquals(0, peer.count("meta", "name = 'pending_receive_key'"))
+        }
+    }
+
     // Delivery, receipts, cancellation
 
     @Test fun maintenanceLeavesAnArrivalToTheLinkUntilItsAck() {
@@ -410,7 +521,7 @@ class NodeTest {
         bob.shift = -25 * HOUR_MILLIS
         bob.restart()
         assertTrue(bob.node.inbox.announcement(time.wall + bob.shift).isEmpty())
-        assertEquals(SendResult.FULL, bob.node.send(toAlice, "no announcement", 3))
+        assertEquals(SendResult.KEY_UNAVAILABLE, bob.node.send(toAlice, "no announcement", 3))
         assertEquals(0, bob.count("message"))
         assertEquals(0, bob.count("envelope"))
         assertEquals(Limits.RECEIVE_KEYS, bob.vault.secrets.size)
@@ -552,7 +663,7 @@ class NodeTest {
 
     @Test fun anIgnoredMessageInsertRollsBackItsEnvelope() {
         alice.db.raw("CREATE TRIGGER skip BEFORE INSERT ON message BEGIN SELECT RAISE(IGNORE); END")
-        assertEquals(SendResult.FULL, alice.node.send(toBob, "not saved", 3))
+        assertEquals(SendResult.SAVE_FAILED, alice.node.send(toBob, "not saved", 3))
         assertEquals(0, alice.count("envelope"))
     }
 
@@ -859,7 +970,7 @@ class NodeTest {
 
         // An own message and its envelope are written together or not at all.
         alice.db.failing = { it == Sql.MESSAGE_INSERT }
-        assertEquals(SendResult.FULL, alice.node.send(toBob, "lost", 3))
+        assertEquals(SendResult.SAVE_FAILED, alice.node.send(toBob, "lost", 3))
         assertEquals(listOf(1, 1), listOf(alice.count("envelope"), alice.count("message")))
         alice.db.failing = { false }
         assertEquals(SendResult.SAVED, alice.node.send(toBob, "kept", 3))
@@ -890,6 +1001,20 @@ class NodeTest {
         }
     }
 
+    @Test fun sharedBytesCountEnvelopesAndPublishedReceiptsOnly() {
+        history(201)
+        assertEquals(0L, bob.node.overview().bytes)
+        alice.node.send(toBob, "test", 3)
+        meet(alice, bob)
+        assertEquals(1, bob.count("due"))
+        assertEquals(ENVELOPE_SIZES.first().toLong(), bob.node.overview().bytes)
+        time.advance(61 * minute)
+        bob.node.maintain()
+        assertEquals(1, bob.count("receipt"))
+        assertEquals(RECEIPT_BYTES.toLong(), bob.node.overview().bytes)
+        assertEquals(202, bob.count("message"))
+    }
+
     @Test fun countersAndTheOverviewTellWhatHappenedAndSurviveARestart() {
         alice.node.send(toBob, "count me", 3)
         assertEquals(ENVELOPE_SIZES[0].toLong(), alice.node.overview().bytes)
@@ -906,7 +1031,7 @@ class NodeTest {
         assertEquals(time.wall, bob.node.overview().lastEncounter)
         time.advance(61 * minute)
         assertEquals(0, bob.node.overview().encounters)
-        bob.node.markRead(toAlice)
+        bob.node.markRead(toAlice, listOf(only(bob, toAlice).id))
         assertEquals(0, bob.node.overview().unread)
     }
 
@@ -1138,7 +1263,7 @@ class NodeTest {
         assertTrue(given.all { alice.node.hold.envelope(it.first.id) != null })
         // A failed send must not count an eviction that rolled back.
         alice.db.failing = { it == Sql.MESSAGE_INSERT }
-        assertEquals(SendResult.FULL, alice.node.send(toBob, "rollback", 3))
+        assertEquals(SendResult.SAVE_FAILED, alice.node.send(toBob, "rollback", 3))
         alice.db.failing = { false }
         assertEquals(10, alice.count("envelope", "held = 0"))
         assertEquals(10L, alice.node.counters()["envelopes_evicted"])
@@ -1482,7 +1607,7 @@ class NodeTest {
         val ten = ids.take(10)
         var writes = 0
         alice.db.failing = { it == Sql.MESSAGE_INSERT && ++writes == 10 }
-        assertEquals(SendResult.FULL, send(ten))
+        assertEquals(SendResult.SAVE_FAILED, send(ten))
         alice.db.failing = { false }
         assertEquals(10, writes)
         assertEquals(0, alice.count("message"))

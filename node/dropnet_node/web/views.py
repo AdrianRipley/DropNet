@@ -53,6 +53,7 @@ def state(host):
         'running': host.running,
         'welcome': host.welcome,
         'clockWaiting': host.clock_waiting,
+        'privacyWarning': getattr(host, 'privacy_warning', None),
         'links': [{'kind': s.kind.value, 'state': s.state} for s in host.links()],
         'identity': _key(me) if me else None,
         'qr': me is not None and importlib.util.find_spec('segno') is not None,

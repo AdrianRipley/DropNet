@@ -210,11 +210,13 @@ class _Meeting:
 class BluetoothLink:
     """Await start/stop on the node loop. Forward Change.OFFER to offer_changed().
 
-    on_event takes one address-free report line. power_on requests one Linux
+    on_event takes one address-free report line. On Linux, on_privacy gets
+    the current privacy setting or None if unknown. power_on requests one Linux
     power-on when an adapter first appears. Later changes made by the user are always respected.
     """
 
-    def __init__(self, node, on_event=None, *, power_on=False, scan_every_4s=False):
+    def __init__(self, node, on_event=None, *, power_on=False, scan_every_4s=False, on_privacy=None):
+        self.on_privacy = on_privacy
         self.scan_every_4s = scan_every_4s
         self.node, self.on_event, self.power_on = node, on_event, power_on
         self.state = 'off'
@@ -433,7 +435,15 @@ class BluetoothLink:
                     continue
             if radio and radio.retry_due() and not self._active:
                 return
-            await asyncio.sleep(3.38 if self.scan_every_4s else 4 if time.monotonic() < boosted else 9)
+            idle = 3.38 if self.scan_every_4s else 4 if time.monotonic() < boosted else 9
+            if radio:
+                # A caller that left before subscribing may now be ready to answer.
+                with suppress(TimeoutError):
+                    async with asyncio.timeout(idle):
+                        await radio.rescan.wait()
+                        radio.rescan.clear()
+            else:
+                await asyncio.sleep(idle)
 
     async def _central(self, bleak, device, radio=None):
         # A connected peer may still be discovering our service before subscribing.

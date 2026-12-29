@@ -2,6 +2,7 @@
 #include "ram.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 
 static device d, snapshot;
 static dn_store s;
@@ -9,6 +10,7 @@ static dn_link l;
 static byte env[1013], rcpt[53], frame[1024], raw[1026];
 static const uint32_t hour=494000;
 static unsigned cuts;
+void radio_test(void);
 
 static void reset(void)
 {
@@ -90,9 +92,14 @@ static void quotas(void)
         assert(!dn_admit(&s,1,env,501));
     }
     assert(!dn_room(&s,1) && dn_room(&s,2)==DN_ROOM);
+    make(500,hour+1);
+    assert(!dn_admit(&s,1,env,501) && s.tries==DN_TRIES/2);
+    make(500,hour);
     for (unsigned i=0; i<DN_TRIES/2; i++) assert(!dn_admit(&s,2,env,501));
     d.now=599999;
     assert(!dn_room(&s,3));
+    make(501,hour+1);
+    assert(!dn_admit(&s,3,env,501) && s.tries==DN_TRIES);
     d.now++;
     assert(dn_room(&s,1)==DN_ROOM);
     for (unsigned i=0; i<DN_CAP; i++) {
@@ -294,6 +301,40 @@ static void between_links(void)
     assert(dn_mount(&s,port(&d)) && contains(rcpt,53)==53);
 }
 
+// A dense bank can have less than one encounter free even after a copy.
+static void dense_bank(void)
+{
+    reset();
+    for (unsigned i=0; i<DN_SLOTS; i++) {
+        make(i,hour+4);
+        dn_entry e;
+        bool body=i<DN_CAP;
+        assert(dn_item(body ? env : rcpt,body ? sizeof env : sizeof rcpt,&e));
+        if (i>=DN_CAP+DN_RECEIPTS) e.len=16;
+        assert(dn_save(&s,i,DN_NONE,DN_NONE,&e,e.len==16 ? e.id : body ? env : rcpt));
+    }
+    assert(s.tail==DN_IMAGE && DN_BANK-s.tail<DN_ROOM*sizeof s.record);
+    assert(dn_prepare(&s) && s.generation==1);
+    for (unsigned i=1; i<=4; i++) {
+        make(DN_SLOTS+i,hour+4);
+        dn_entry e;
+        assert(dn_item(env,sizeof env,&e));
+        assert(dn_save(&s,0,DN_NONE,DN_NONE,&e,env));
+        if (i==4) {
+            // Interrupt publication of the early copy, then retry from the old bank.
+            d.cut=DN_BANK+DN_IMAGE-1;
+            assert(!dn_prepare(&s) && s.fault);
+            d.cut=-1;
+            assert(dn_mount(&s,port(&d)) && s.generation==1);
+            assert(contains(env,sizeof env)==sizeof env);
+            cuts++;
+        }
+        assert(dn_prepare(&s) && s.generation==(i==4 ? 2u : 1u));
+    }
+    assert(dn_prepare(&s) && s.generation==2);
+    assert(dn_mount(&s,port(&d)) && contains(env,sizeof env)==sizeof env);
+}
+
 static void clocks(void)
 {
     reset();
@@ -305,6 +346,14 @@ static void clocks(void)
     }
     d.wall=0;
     assert(!dn_start(&l,&s,true,false,7));
+    dn_expire(&s);
+    assert(contains(env,sizeof env)==1013);
+    // A cold mount has neither an anchor nor the previous high-water mark.
+    assert(dn_mount(&s,port(&d)) && !dn_start(&l,&s,false,false,7));
+    assert(!dn_admit(&s,1,rcpt,53));
+    make(2,hour+1);
+    assert(!dn_admit(&s,1,env,sizeof env));
+    make(1,hour+1);
     dn_expire(&s);
     assert(contains(env,sizeof env)==1013);
     d.wall=(uint64_t)(hour+1)*3600000;
@@ -457,6 +506,62 @@ static void delayed_write(void)
     assert(dn_mount(&s,port(&d)) && contains(env,sizeof env)==1013);
 }
 
+static void peer_room(void)
+{
+    reset();
+    const unsigned rooms[]={0,255,256,257,65535};
+    for (unsigned i=0; i<sizeof rooms/sizeof *rooms; i++) {
+        assert(dn_start(&l,&s,false,false,7));
+        memcpy(frame,l.hello,26);
+        put16(frame+16,rooms[i]);
+        dn_receive(&l,frame,26);
+        assert(l.status==DN_ACTIVE && l.send_room==(rooms[i]>256 ? 256 : rooms[i]));
+    }
+}
+
+// Hold every other field valid and check every length, including partial
+// tokens and receipts, through a full twentieth receipt beyond the limit.
+static void lengths(void)
+{
+    byte sample[1+20*53];
+    for (unsigned n=0; n<=sizeof sample; n++) {
+        memset(sample,0,sizeof sample);
+        dn_entry e;
+        sample[0]=DN_ENV;
+        assert(dn_item(sample,n,&e)==(n==501 || n==1013));
+        sample[0]=DN_RCPT;
+        assert(dn_item(sample,n,&e)==(n==53));
+        sample[0]=1; sample[1]=4;
+        assert(dn_frame(sample,n)==(n>=26 && n<=64));
+        sample[0]=2;
+        for (sample[1]=0; sample[1]<=7; sample[1]++)
+            assert(dn_frame(sample,n)==(n==2+(4u<<sample[1])));
+        sample[0]=3;
+        assert(dn_frame(sample,n)==(n>=2 && n<=17));
+        sample[0]=4;
+        for (unsigned i=0; i<256; i++) put32(sample+2+4*i,i);
+        sample[1]=0;
+        assert(dn_frame(sample,n)==(n==1022));
+        sample[1]=1;
+        assert(dn_frame(sample,n)==(n<=1022 && n%4==2));
+        sample[1]=2;
+        assert(dn_frame(sample,n)==(n>=6 && n<=1022 && n%4==2));
+        sample[0]=5; sample[1]=0;
+        assert(dn_frame(sample,n)==(n==1024));
+        sample[1]=1;
+        assert(dn_frame(sample,n)==(n>=2 && n<=1024));
+        sample[0]=6; sample[1]=DN_ENV;
+        assert(dn_frame(sample,n)==(n==502 || n==1014));
+        sample[0]=7; sample[17]=2;
+        assert(dn_frame(sample,n)==(n==18));
+        sample[0]=8;
+        for (unsigned i=1; i<sizeof sample; i+=53) sample[i]=DN_RCPT;
+        assert(dn_frame(sample,n)==(n>=54 && n<=1008 && n%53==1));
+        sample[0]=9;
+        assert(dn_frame(sample,n)==(n==1));
+    }
+}
+
 static void fragmentation(void)
 {
     dn_joiner j={0};
@@ -470,23 +575,13 @@ static void fragmentation(void)
     assert(!memcmp(j.frame,frame,1024));
 }
 
-static void exchange(void)
+static void communicate(dn_store *other)
 {
-    static dn_store other;
     static dn_link peer;
     dn_link *side[]={&l,&peer};
     dn_joiner incoming[2]={0};
     byte seq[2]={0}, value[DN_VALUE];
-    reset();
-    fresh(&snapshot);
-    snapshot.seed=42;
-    assert(dn_mount(&other,port(&snapshot)));
-    for (unsigned i=0; i<20; i++) {
-        make(i,hour+5);
-        assert(dn_admit(i%2 ? &other : &s,1,env,sizeof env)==1);
-        if (i<2) assert(dn_admit(i%2 ? &s : &other,2,rcpt,53)==1);
-    }
-    assert(dn_start(&l,&s,true,false,3) && dn_start(&peer,&other,false,false,4));
+    assert(dn_start(&l,&s,true,false,3) && dn_start(&peer,other,false,false,4));
     for (unsigned k=0; k<256 && !l.complete; k++) {
         unsigned i=k%2;
         size_t n=dn_poll(side[i],frame), at=0;
@@ -502,6 +597,21 @@ static void exchange(void)
         dn_sent(side[i]);
     }
     assert(l.status==DN_DONE && peer.complete && peer.status==DN_ACTIVE);
+}
+
+static void exchange(void)
+{
+    static dn_store other;
+    reset();
+    fresh(&snapshot);
+    snapshot.seed=42;
+    assert(dn_mount(&other,port(&snapshot)));
+    for (unsigned i=0; i<20; i++) {
+        make(i,hour+5);
+        assert(dn_admit(i%2 ? &other : &s,1,env,sizeof env)==1);
+        if (i<2) assert(dn_admit(i%2 ? &s : &other,2,rcpt,53)==1);
+    }
+    communicate(&other);
     for (unsigned k=0; k<2; k++) {
         assert(dn_mount(&s,port(k ? &snapshot : &d)));
         for (unsigned i=0; i<20; i++) {
@@ -509,6 +619,56 @@ static void exchange(void)
             assert(contains(env,sizeof env)==(i<2 ? 53u : 1013u));
         }
     }
+}
+
+// One more large record fits, but most of the bank is obsolete.
+static void nearly_full(void)
+{
+    static dn_store sender;
+    reset();
+    assert(dn_prepare(&s));
+    for (unsigned i=0; i<49; i++) {
+        make(i,hour+5);
+        assert(dn_admit(&s,1,env,sizeof env)==1 && dn_admit(&s,1,rcpt,53)==1);
+        d.now+=60000;
+        d.wall+=60000;
+    }
+    d.now+=600000;
+    d.wall+=600000;
+    dn_expire(&s);
+    assert(DN_BANK-s.tail==1256 && dn_room(&s,3)==16);
+    fresh(&snapshot);
+    snapshot.seed=42;
+    assert(dn_mount(&sender,port(&snapshot)));
+    for (unsigned i=0; i<16; i++) {
+        make(100+i,hour+5);
+        assert(dn_admit(&sender,1,env,sizeof env)==1);
+    }
+    d.writes=d.changes=0;
+    clock_t start=clock();
+    assert(dn_prepare(&s));
+    clock_t ready=clock();
+    unsigned generation=s.generation;
+    communicate(&sender);
+    clock_t end=clock();
+    assert(s.generation==generation && !s.fault);
+    unsigned tries=s.tries;
+    assert(dn_mount(&s,port(&d)));
+    unsigned stored=0;
+    for (unsigned i=0; i<16; i++) {
+        make(100+i,hour+5);
+        stored+=contains(env,sizeof env)==sizeof env;
+    }
+    for (unsigned i=0; i<49; i++) {
+        make(i,hour+5);
+        assert(contains(rcpt,53)==53);
+    }
+    printf("49 pairs: %u stored, %u refused, %u unsent, %u writes (%u bytes), "
+           "%u bank erases, prepare %.3f ms, exchange %.3f ms (host CPU)\n",
+           stored,tries-stored,16-tries,d.writes,d.changes-DN_BANK*d.erases[1],
+           d.erases[1],1000.0*(ready-start)/CLOCKS_PER_SEC,1000.0*(end-ready)/CLOCKS_PER_SEC);
+    assert(stored==16 && tries==16 && d.erases[1]==1 && d.writes==2*(49+1+16));
+    assert(dn_prepare(&s) && s.generation==generation);
 }
 
 static void storage_damage(void)
@@ -741,6 +901,7 @@ static void damage(unsigned rounds)
 
 int main(int argc, char **argv)
 {
+    radio_test();
     items();
     quotas();
     between_links();
@@ -754,8 +915,12 @@ int main(int argc, char **argv)
     delayed_write();
     storage_damage();
     late();
+    peer_room();
+    lengths();
     fragmentation();
     exchange();
+    nearly_full();
+    dense_bank();
     printf("Core tests passed, %u simulated cuts and commit boundaries\n",cuts);
     if (argc>1) {
         uint32_t seed=(uint32_t)strtoul(argv[1],NULL,10);

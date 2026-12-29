@@ -78,7 +78,7 @@ internal class BleServer(
                 // fallback, for a TX subscriber that ignored the close marker.
                 runCatching {
                     val gatt = server ?: return@runCatching
-                    if (gatt.connect(device, false)) gatt.cancelConnection(device)
+                    if (link.canCancelConnection() && gatt.connect(device, false)) gatt.cancelConnection(device)
                 }
                 link.lost()
             })

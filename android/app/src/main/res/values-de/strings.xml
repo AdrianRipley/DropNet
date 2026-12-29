@@ -36,6 +36,8 @@
     <string name="permission_bluetooth">Wenn du teilnimmst, sucht dein Telefon nach Geräten in der Nähe und ist für sie erkennbar.</string>
     <string name="permission_location">Standort: Diese Android-Version verlangt ihn für die Bluetooth-Suche. DropNet liest deinen Standort nicht aus.</string>
     <string name="permission_notifications">Benachrichtigungen zeigen, wenn DropNet aktiv ist oder eine Nachricht ankommt, ohne den Text anzuzeigen. Du kannst auch ohne sie teilnehmen.</string>
+    <string name="stop_not_saved">Vorerst pausiert. Tippe erneut auf Stoppen, um die Auswahl zu speichern.</string>
+    <string name="stop_hidden">Benachrichtigungen sind aus. Öffne DropNet zum Stoppen.</string>
     <string name="permissions_later">Du kannst ablehnen und die App trotzdem nutzen. Unter „Netzwerk“ kannst du das später ändern.</string>
     <string name="only_open">Nur bei geöffneter App</string>
     <string name="also_background">Auch im Hintergrund</string>
@@ -92,8 +94,8 @@
     <string name="state_waiting">Wartet</string>
     <string name="state_travelling">Unterwegs</string>
     <plurals name="state_travelling_by">
-        <item quantity="one">Unterwegs · %d Speichermeldung</item>
-        <item quantity="other">Unterwegs · %d Speichermeldungen</item>
+        <item quantity="one">Unterwegs · %d Mal übernommen</item>
+        <item quantity="other">Unterwegs · %d Mal übernommen</item>
     </plurals>
     <string name="state_delivered">Zugestellt</string>
     <string name="state_expired">Abgelaufen</string>
@@ -101,8 +103,8 @@
     <string name="earlier_code">Früherer Code · %s</string>
     <string name="unknown_code">Code unbekannt · %s</string>
     <string name="meaning_received">Diese Nachricht war für dich bestimmt. Die Handys, die sie transportiert haben, konnten sie nicht lesen.</string>
-    <string name="meaning_waiting">Noch hat kein Telefon das Speichern einer Kopie gemeldet. Eine Kopie kann schon unterwegs sein.</string>
-    <string name="meaning_travelling">Mindestens ein Telefon hat das Speichern einer Kopie gemeldet. Meldungen können sich wiederholen und bestätigen keine Zustellung.</string>
+    <string name="meaning_waiting">Noch hat kein Handy bestätigt, dass es eine Kopie übernommen hat. Eine Kopie kann schon unterwegs sein.</string>
+    <string name="meaning_travelling">Mindestens ein Handy hat eine Kopie übernommen. Dasselbe Handy kann mehrfach zählen. Die Zustellung ist noch nicht bestätigt.</string>
     <string name="meaning_delivered">Eine Zustellbestätigung für diese Nachricht kam zurück. Ob sie gelesen wurde, bleibt offen.</string>
     <string name="meaning_expired">Die Frist ist abgelaufen, ohne dass eine Bestätigung zurückkam. Die Nachricht kann trotzdem angekommen sein.</string>
     <string name="meaning_cancelled">Der Abbruch fordert Telefone auf, ihre Kopien zu löschen. Bereits weitergegebene Kopien können noch ankommen.</string>
@@ -140,9 +142,9 @@
     <string name="lifetime_1">Für etwas, das morgen nichts mehr nützt</string>
     <string name="lifetime_3">Für die meisten Nachrichten</string>
     <string name="lifetime_7">Mehr Chancen anzukommen</string>
-    <string name="chat_empty">Scanne den Code von %1$s und lass deinen scannen. Habt ihr sie als Text geteilt, prüft beide Nummern.</string>
+    <string name="chat_empty">Auch %1$s muss dich hinzufügen und verifizieren. Zeige deinen Code oder vergleicht beide Nummern.</string>
     <string name="chat_waiting">Wenn %1$s bei dir ist, kann es ein paar Minuten dauern. Prüfe nach zehn Minuten auf beiden Handys, ob DropNet geöffnet ist und „Am Netzwerk teilnehmen“ und Bluetooth eingeschaltet sind. Bis einschließlich Android 11 muss auch der Standort eingeschaltet sein.</string>
-    <string name="chat_travelling">Ein Telefon hat eine Kopie gemeldet. Hast du den Code von %1$s verifiziert und umgekehrt? Eine Bestätigung kann über eine Stunde brauchen.</string>
+    <string name="chat_travelling">Ein Handy hat eine Kopie übernommen. Hast du den Code von %1$s verifiziert und umgekehrt? Eine Bestätigung kann über eine Stunde brauchen.</string>
     <string name="chat_pending">Du kannst %1$s noch nicht schreiben. Prüfe zuerst, ob der Code wirklich zu %1$s gehört. Sonst könnte jemand anderes deine Nachrichten lesen.</string>
     <string name="chat_changed">Prüfe den Code von %1$s vor dem Schreiben erneut. Bereits weitergegebene Kopien können das alte Telefon noch erreichen.</string>
     <string name="chat_draft_kept">Dein angefangener Text bleibt erhalten.</string>
@@ -227,7 +229,7 @@
     <string name="take_part">Am Netzwerk teilnehmen</string>
     <string name="take_part_detail">Nachrichten senden, empfangen und transportieren, wenn andere Handys in der Nähe sind</string>
     <string name="background">Im Hintergrund weiterlaufen</string>
-    <string name="background_detail">Auch bei ausgeschaltetem Bildschirm, mit einer dauerhaften Benachrichtigung. Das verbraucht etwas Akku.</string>
+    <string name="background_detail">Auch bei ausgeschaltetem Bildschirm. Das verbraucht etwas Akku.</string>
     <string name="autostart">Mit dem Handy starten</string>
     <string name="autostart_detail">Nach einem Neustart, ohne die App zu öffnen</string>
     <string name="now_title">Jetzt auf diesem Handy</string>
@@ -250,7 +252,7 @@
         <item quantity="one">%d deiner Nachrichten unterwegs</item>
         <item quantity="other">%d deiner Nachrichten unterwegs</item>
     </plurals>
-    <string name="space_used">%s Speicher belegt</string>
+    <string name="space_used">%s für gespeicherte Umschläge und geteilte Bestätigungen, ohne Chats</string>
     <string name="files_title">Dateien</string>
     <string name="files_text">Der Nachrichtentext ist verschlüsselt. Größen, Ablaufzeiten und Belege sind sichtbar. Dateien können Kopien für andere enthalten. Wähle einen lokalen Ordner, um offline zu bleiben. Manche Dienste synchronisieren online.</string>
     <string name="import_row">Datei importieren</string>
@@ -318,10 +320,10 @@
     <string name="erase_failed_title">Ein Teil der Daten ist noch da</string>
     <string name="erase_failed">Versuch es noch einmal. Passiert es wieder, deinstalliere die App. Dadurch werden alle ihre Daten gelöscht.</string>
     <string name="identity_title">Schlüssel dieses Handys</string>
-    <string name="identity_lost_title">Die Schlüssel sind verloren</string>
-    <string name="identity_lost_text">Die Schlüssel zum Öffnen deiner Nachrichten waren durch dieses Handy geschützt und lassen sich nicht mehr wiederherstellen. Das kann nach dem Zurücksetzen der Displaysperre oder bei einem Systemfehler passieren.\n\nVorhandene Nachrichten und Kontakte bleiben erhalten. Du kannst keine neuen Nachrichten schreiben oder empfangen, aber das Handy trägt weiterhin Nachrichten für andere.\n\nMit neuen Schlüsseln bekommst du einen neuen Code. Alle deine Kontakte müssen ihn erneut verifizieren.</string>
+    <string name="identity_lost_title">Schlüssel fehlen oder sind beschädigt</string>
+    <string name="identity_lost_text">Du kannst keine neuen Nachrichten senden oder öffnen. Deine Chats und Kontakte bleiben hier. Das Handy befördert weiter Nachrichten für andere. Versuche es erneut, bevor du eine neue Identität erstellst.</string>
     <string name="identity_unreadable_title">Die Schlüssel sind gerade nicht lesbar</string>
-    <string name="identity_unreadable_text">Sie sind noch auf diesem Handy, aber das System gibt sie nicht frei. Starte das Handy neu und öffne DropNet wieder.\n\nDeinstalliere die App nicht und lösche ihre Daten nicht. Dadurch würdest du die Schlüssel endgültig verlieren. Das Handy trägt so lange weiterhin Nachrichten für andere.</string>
+    <string name="identity_unreadable_text">Du kannst gerade keine neuen Nachrichten senden oder öffnen. Deine Chats und Kontakte bleiben hier. Versuche es erneut oder starte das Handy neu. Deinstalliere die App nicht und lösche ihre Daten nicht.</string>
     <string name="identity_new">Neue Identität erstellen</string>
     <string name="identity_new_title">Neue Schlüssel erstellen?</string>
     <string name="identity_new_text">Dein Code ändert sich. Nachrichten, die noch zum alten Code unterwegs sind, lassen sich nie mehr öffnen. Alle Kontakte müssen dich erneut verifizieren.</string>
@@ -335,4 +337,9 @@
     <string name="licence_zxing_detail">QR-Codes · Apache-Lizenz 2.0</string>
     <string name="licence_kotlin_detail">Programmiersprache · Apache-Lizenz 2.0</string>
     <string name="licence_font_detail">Schrift · SIL Open Font License 1.1</string>
+    <string name="messages_newer">Neuere Nachrichten anzeigen</string>
+    <string name="identity_retry">Schlüssel erneut lesen</string>
+    <string name="send_key_unavailable">Nicht gesendet. Ein Schlüssel ist nicht verfügbar. Prüfe Datum und Uhrzeit und versuche es erneut.</string>
+    <string name="send_failed">Deine Nachricht konnte nicht gespeichert werden. Versuche es erneut.</string>
+    <string name="message_help">Tippe auf eine Nachricht für Details und Optionen.</string>
 </resources>
