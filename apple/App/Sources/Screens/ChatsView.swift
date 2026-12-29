@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import DropNetCore
+import DropNetLinks
 import SwiftUI
 
 struct ChatsView: View {
+    let overview: Overview?
     @EnvironmentObject private var node: Participation
     @State private var chats: [Chat]?
 
@@ -17,9 +19,90 @@ struct ChatsView: View {
                 Notice("No conversations yet", .chats, "Add a contact, then write the first message.")
             }
         }
+        .safeAreaInset(edge: .bottom) { ChatNotices(overview: overview) }
         .navigationTitle("Chats")
-        .toolbar { AddContactButton() }
+        .toolbar {
+            ToolbarItem(placement: .navigation) { ChatHelp() }
+            ToolbarItem { AddContactButton() }
+        }
         .task(id: node.revision) { chats = (try? await node.ask { try $0.chats() }) ?? chats }
+    }
+}
+
+struct ChatNotices: View {
+    let overview: Overview?
+    var showLink = true
+    @EnvironmentObject private var router: Router
+
+    var body: some View {
+        VStack {
+            if showLink { ChatLink(overview: overview, waiting: (overview?.waiting ?? 0) > 0) }
+            if let held = overview?.heldBack, held > 0 {
+                Button { router.place = .contacts } label: {
+                    Label("Messages held back: \(held). Verify the sender in Contacts.", systemImage: "tray.full")
+                }
+                .accessibilityIdentifier("heldMessages")
+            }
+        }
+        .rainFont(.detail).padding(.horizontal)
+    }
+}
+
+struct ChatLink: View {
+    let overview: Overview?
+    let waiting: Bool
+    @EnvironmentObject private var node: Participation
+    @EnvironmentObject private var router: Router
+
+    @ViewBuilder var body: some View {
+        switch node.links.chatIssue(participating: node.participating, waiting: waiting,
+                                    recent: overview?.encounters != 0) {
+        case .paused:
+            Button("Paused. Resume in Network.") { router.place = .network }
+                .accessibilityIdentifier("chatPaused")
+        case .denied:
+            Text("Bluetooth permission denied. Check Settings.").accessibilityIdentifier("chatBluetoothDenied")
+        case .poweredOff:
+            Text("Bluetooth is off. Turn it on in Settings.").accessibilityIdentifier("chatBluetoothOff")
+        case .unavailable:
+            Button("No connection available. Check Network.") { router.place = .network }
+                .accessibilityIdentifier("chatUnavailable")
+        case .quiet:
+            Text("No recent exchanges nearby. Keep DropNet open.").accessibilityIdentifier("chatQuiet")
+        case nil: EmptyView()
+        }
+    }
+}
+
+struct ChatHelp: View {
+    @State private var showing = false
+
+    var body: some View {
+        Button { showing = true } label: { Label("How it works", systemImage: "questionmark.circle") }
+            .accessibilityIdentifier("chatHelp")
+            .sheet(isPresented: $showing) {
+                SheetFrame {
+                    List {
+                        Section {
+                            Text("Messages pass from one nearby device to the next, without Internet, until they meet the person they are for. They may arrive late or not at all.")
+                                .accessibilityIdentifier("chatGuide")
+                            Text("Verify their code to see their messages. They must verify yours to see what you send.")
+                            Text("Tap a message status for details.")
+                        }.rainRow()
+                        explanation("Waiting", .waiting)
+                        explanation("Carried by others", .travelling)
+                        explanation("Delivered", .delivered)
+                        explanation("Expired", .expired)
+                        explanation("Cancelled", .cancelled)
+                    }
+                    .rainList()
+                    .navigationTitle("How it works")
+                }
+            }
+    }
+
+    private func explanation(_ label: LocalizedStringKey, _ state: MessageState) -> some View {
+        Section { state.explanation } header: { Text(label) }.rainRow()
     }
 }
 
@@ -131,7 +214,7 @@ extension ChatMessage {
         switch state {
         case .received: return String(localized: "Received")
         case .waiting: return String(localized: "Waiting")
-        case .travelling: return String(localized: "Travelling · storage reports: \(takenBy)")
+        case .travelling: return String(localized: "Carried by \(takenBy)")
         case .delivered: return String(localized: "Delivered")
         case .expired: return String(localized: "Expired")
         case .cancelled: return String(localized: "Cancelled")
@@ -150,12 +233,16 @@ extension ChatMessage {
     }
 
     /// What the state does and does not say.
-    var stateExplanation: Text? {
-        switch state {
+    var stateExplanation: Text? { state.explanation }
+}
+
+extension MessageState {
+    var explanation: Text? {
+        switch self {
         case .received: return nil
-        case .waiting: return Text("No storage report yet. A copy may already be on its way.")
-        case .travelling: return Text("Storage reported. The same device can report more than once.")
-        case .delivered: return Text("A matching receipt came back. Reading is unknown.")
+        case .waiting: return Text("No device has confirmed saving a copy yet. One may already be on its way.")
+        case .travelling: return Text("A device saved a copy. The same device can count more than once.")
+        case .delivered: return Text("Your contact’s device confirmed delivery. This does not mean they read it.")
         case .expired: return Text("The time is over without a confirmation. It may have arrived all the same.")
         case .cancelled: return Text("Asks the devices that carry it to discard it. It may have arrived already.")
         }

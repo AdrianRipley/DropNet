@@ -208,7 +208,7 @@ struct ContactView: View {
                             .accessibilityIdentifier("verify")
                     }
                 } header: { Text("Safety number of this contact") } footer: {
-                    Text("Your contact finds it in “My code”. Compare it in person or on a call in which you recognise the voice.")
+                    Text("Ask your contact for the number in “My code” in person or on a call if you recognise their voice. If it differs, do not verify. Ask for the code again.")
                 }
                 .rainRow()
                 Section {
