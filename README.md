@@ -40,8 +40,9 @@ everyone. Two ideas guide it:
   all fine here", never a call for help.
 
 In a [simulation](simulator/PARTICIPATION_STUDY.md) with 400 participants under earlier rules, about 34% of
-messages arrived within three days when nobody carried for others. When everybody carried, more than 99%
-arrived. Results depend on movement, participation, load and how often devices can exchange data.
+messages arrived within three days when nobody carried for others. Within the same three days, about 41%
+arrived when one person in ten carried for others and 57% when one in five did. When everybody carried, more
+than 99% arrived. Results depend on movement, participation, load and how often devices can exchange data.
 
 It can help people whose paths cross and who can wait: a neighbourhood, a campus, a place with poor or no
 coverage, or where the Internet is down for days. If there is no chain of encounters or
