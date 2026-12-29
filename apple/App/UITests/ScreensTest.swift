@@ -71,8 +71,7 @@ final class ScreensTest: XCTestCase {
         picture("first-verified")
         press(app.buttons["close"].firstMatch)
         let message = field("message")
-        press(message)
-        message.typeText("Ciao")
+        write("Ciao", in: message)
         press(app.buttons["send"])
         XCTAssertTrue(showing("Ciao").waitForExistence(timeout: 10))
         picture("first-message")
@@ -80,12 +79,10 @@ final class ScreensTest: XCTestCase {
 
     private func give(code: String, name: String) {
         let place = field("code")
-        press(place)
-        place.typeText(code)
+        write(code, in: place)
         press(find("goOn"))
         let title = field("name")
-        press(title)
-        title.typeText(name)
+        write(name, in: title)
         press(find("add"))
     }
 
@@ -130,8 +127,7 @@ final class ScreensTest: XCTestCase {
         XCTAssertTrue(message.waitForExistence(timeout: 10), "the conversation did not open")
         if language == "en" { XCTAssertTrue(showing("Travels for 3 days").waitForExistence(timeout: 10)) }
         picture("\(name)-2-conversation")
-        press(message)
-        message.typeText("On my way")
+        write("On my way", in: message)
         press(app.buttons["send"])
         XCTAssertTrue(showing("On my way").waitForExistence(timeout: 10), "the sent message is not shown")
         picture("\(name)-3-sent")
@@ -250,6 +246,15 @@ final class ScreensTest: XCTestCase {
         #else
         element.click()
         #endif
+    }
+
+    /// The keyboard can come late, and a tap that is lost never calls it.
+    private func write(_ text: String, in field: XCUIElement) {
+        press(field)
+        #if os(iOS)
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 10) { press(field) }
+        #endif
+        field.typeText(text)
     }
 
     private func go(to place: String, tab: Int) {

@@ -20,9 +20,8 @@ defaults:
     working-directory: apple
     shell: bash
 
-# Free Macs are few, those with Apple silicon most of all, and a job that finds none is cancelled after some minutes:
-# the app is built on both kinds, the tests and the screens use Intel,
-# and the pictures of the screens wait for the tests, not for a Mac with Apple silicon.
+# Free Macs are few and a job that finds none is cancelled after some minutes: Intel and Apple silicon are both used,
+# and the pictures of the screens wait until the app has been built.
 jobs:
   inputs:
     uses: ./.github/workflows/changes.yml
@@ -33,7 +32,7 @@ jobs:
     needs: inputs
     if: needs.inputs.outputs.run == 'true'
     name: Tests of the core and of the links
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -112,26 +111,18 @@ jobs:
     name: Every screen on ${{ matrix.name }}
     # The first click on a Mac window fails on GitHub's machines and the reason is not known yet: shown, not blocking.
     continue-on-error: ${{ matrix.name == 'mac' }}
-    needs: core
-    runs-on: macos-26-intel
-    timeout-minutes: 90
+    needs: app
+    if: ${{ !cancelled() && needs.app.result != 'failure' && needs.app.result != 'skipped' }} # also when only one kind of Mac was free
+    runs-on: macos-26
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          # In two halves: an Intel Mac needs more than an hour for all of them.
-          - name: iphone-1
+          - name: iphone
             destination: platform=iOS Simulator,name=iPhone 17
-            tests: testChangedCode testFirstStart testEnglish testDark testItalian
-          - name: iphone-2
-            destination: platform=iOS Simulator,name=iPhone 17
-            tests: testLargeText testFrench testSpanish testGerman testPortuguese
-          - name: ipad-1
+          - name: ipad
             destination: platform=iOS Simulator,name=iPad (A16)
-            tests: testChangedCode testFirstStart testEnglish testDark testItalian
-          - name: ipad-2
-            destination: platform=iOS Simulator,name=iPad (A16)
-            tests: testLargeText testFrench testSpanish testGerman testPortuguese
           - name: mac
             destination: platform=macOS
     steps:
@@ -142,12 +133,8 @@ jobs:
       - name: Open every screen with invented content
         env:
           DESTINATION: ${{ matrix.destination }}
-          TESTS: ${{ matrix.tests }}
-        timeout-minutes: 75 # a limit of the step keeps the pictures, that of the job does not
         run: |
-          only=()
-          for test in $TESTS; do only+=("-only-testing:DropNetUITests/ScreensTest/$test"); done
-          xcodebuild test -project DropNet.xcodeproj -scheme DropNet -destination "$DESTINATION" ${only[@]+"${only[@]}"} \
+          xcodebuild test -project DropNet.xcodeproj -scheme DropNet -destination "$DESTINATION" \
             -derivedDataPath output/build -resultBundlePath output/screens.xcresult -quiet
       - name: Say why a test failed
         if: failure()

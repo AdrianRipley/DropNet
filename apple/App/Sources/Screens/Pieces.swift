@@ -66,13 +66,15 @@ private struct RainField: ViewModifier {
 }
 
 struct RainAction: ButtonStyle {
+    /// For what can be done beside the main thing.
+    var quiet = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.isFocused) private var focused
 
     func makeBody(configuration: Configuration) -> some View {
         let down = configuration.isPressed
-        let ink = down ? Color("RainOnPrimaryDown") : Color("RainOnPrimary")
-        let fill = down ? Color("RainPrimaryDown") : Color("RainPrimary")
+        let ink = quiet ? Color("RainOnSecondary") : down ? Color("RainOnPrimaryDown") : Color("RainOnPrimary")
+        let fill = quiet ? Color("RainSecondary").opacity(down ? 0.7 : 1) : down ? Color("RainPrimaryDown") : Color("RainPrimary")
         return configuration.label
             .rainFont(.label)
             .multilineTextAlignment(.center)

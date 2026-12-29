@@ -92,7 +92,7 @@ struct MyCodeView: View {
                         Button { Clipboard.copy(me.code) } label: { Label("Copy", systemImage: "doc.on.doc") }
                         ShareLink(item: me.code) { Label("Share", systemImage: "square.and.arrow.up") }
                     }
-                    .rainFont(.label).buttonStyle(.bordered).controlSize(.large)
+                    .buttonStyle(RainAction(quiet: true))
                     Color("RainDivider").frame(height: 1)
                     Text("My safety number").rainFont(.title).accessibilityAddTraits(.isHeader)
                     SafetyNumber(number: me.safetyNumber)
