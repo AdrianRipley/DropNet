@@ -181,9 +181,9 @@ struct AddContactView: View {
                     .buttonStyle(RainAction())
                     .disabled(saving || name.allSatisfy(\.isWhitespace))
                     .accessibilityIdentifier("add")
-                problemLabel
             }
             .rainRow()
+            problemLabel
         }
         .formStyle(.grouped)
         .rainList()
