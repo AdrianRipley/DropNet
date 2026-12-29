@@ -142,6 +142,9 @@ private struct WideLayout: View {
                     Text("Chats").rainFont(.title).foregroundStyle(Color("RainText")).textCase(nil)
                 }
             }
+            #if os(macOS)
+            .tint(Color("RainOutgoing")) // the chosen row, whose words are white
+            #endif
             .scrollContentBackground(.hidden)
             .background(Color("RainSheet").ignoresSafeArea())
             .navigationTitle("DropNet")

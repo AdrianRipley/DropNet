@@ -10,7 +10,13 @@ struct ContactsView: View {
         List {
             Section {
                 NavigationLink { MyCodeView() } label: {
-                    Label("My code", image: "RainQr").rainFont(.name)
+                    Label { Text("My code") } icon: {
+                        Image("RainQr")
+                            #if os(macOS)
+                            .padding(.trailing, 12)
+                            #endif
+                    }
+                    .rainFont(.name)
                         .foregroundStyle(Color("RainOnSecondary")).frame(minHeight: 56)
                         #if os(macOS)
                         .padding(.horizontal, 12)
@@ -155,6 +161,11 @@ struct ContactView: View {
                             .foregroundStyle(person.state == .keyChanged ? Color("RainOnEmber") : Color("RainState"))
                     }
                     .padding(.vertical, 6)
+                    #if os(macOS)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, person.state == .keyChanged ? 12 : 0)
+                    .background(person.state == .keyChanged ? Color("RainEmber") : Color.clear, in: RoundedRectangle(cornerRadius: 16))
+                    #endif
                 } footer: {
                     switch person.state {
                     case .verified: Text("Messages are locked for the key that you verified.")

@@ -26,16 +26,52 @@ extension View {
     }
 
     func rainList() -> some View {
+        #if os(macOS)
+        // Without the ink of the page: the forms of the Mac would draw their dividers with it.
+        rainFont(.body)
+            .scrollContentBackground(.hidden)
+            .background(Color("RainCanvas").ignoresSafeArea())
+            .toolbarBackground(Color("RainCanvas"), for: .windowToolbar)
+        #else
         scrollContentBackground(.hidden).rainPage()
+        #endif
     }
 
     func rainRow() -> some View {
         self
+            #if os(macOS)
+            .foregroundStyle(Color("RainText"), RainDetail())
+            #endif
             .listRowBackground(Color("RainSheet"))
             .listRowSeparatorTint(Color("RainDivider"))
     }
 
+    /// A row that asks for attention. The forms of the Mac ignore the background of a row, so there it is part of it.
+    func rainNotice() -> some View {
+        self
+            #if os(macOS)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(Color("RainNotice"), in: RoundedRectangle(cornerRadius: 16))
+            #else
+            .listRowBackground(Color("RainNotice"))
+            #endif
+            .foregroundStyle(Color("RainOnNotice")).tint(Color("RainOnNotice"))
+    }
+
     func rainField() -> some View { modifier(RainField()) }
+}
+
+struct NoticeSection<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        #if os(macOS)
+        Section { VStack(alignment: .leading, spacing: 8) { content }.rainNotice() }
+        #else
+        Section { content }.rainNotice()
+        #endif
+    }
 }
 
 private struct RainField: ViewModifier {

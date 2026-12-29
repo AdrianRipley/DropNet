@@ -140,37 +140,29 @@ struct NetworkView: View {
     @ViewBuilder private var warnings: some View {
         switch node.identityProblem {
         case .lost:
-            Section {
+            NoticeSection {
                 Label("The keys of this device are gone", systemImage: "lock.slash").rainFont(.label)
                 Text("You can still carry other people's messages. To write and receive, new keys are needed.")
                 Button("Make new keys…") { replaces = true }
             }
-            .foregroundStyle(Color("RainOnNotice")).tint(Color("RainOnNotice"))
-            .listRowBackground(Color("RainNotice"))
         case .unreadable:
-            Section {
+            NoticeSection {
                 Label("The keys of this device cannot be read now", systemImage: "lock.slash").rainFont(.label)
                 Text("Nothing has been replaced. Unlock the device or start it again, then open DropNet.")
             }
-            .foregroundStyle(Color("RainOnNotice")).tint(Color("RainOnNotice"))
-            .listRowBackground(Color("RainNotice"))
         case nil: EmptyView()
         }
         if numbers?.clockSuspect == true {
-            Section {
+            NoticeSection {
                 Label("Some devices nearby have a different time. If the time of this device is right, change nothing.",
                       systemImage: "clock.badge.exclamationmark")
             }
-            .foregroundStyle(Color("RainOnNotice")).tint(Color("RainOnNotice"))
-            .listRowBackground(Color("RainNotice"))
         }
         if let held = numbers?.heldBack, held > 0 {
-            Section {
+            NoticeSection {
                 Label("Messages held back: \(held)", systemImage: "tray.full")
                 Text("They are for you, but their sender is not one of your verified contacts.").rainFont(.detail)
             }
-            .foregroundStyle(Color("RainOnNotice")).tint(Color("RainOnNotice"))
-            .listRowBackground(Color("RainNotice"))
         }
     }
 

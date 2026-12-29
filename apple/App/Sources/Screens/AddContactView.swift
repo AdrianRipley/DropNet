@@ -127,8 +127,7 @@ struct AddContactView: View {
     @ViewBuilder private var problemLabel: some View {
         if let problem {
             Label(problem.text, systemImage: "exclamationmark.triangle")
-                .rainFont(.label).foregroundStyle(Color("RainOnNotice"))
-                .listRowBackground(Color("RainNotice"))
+                .rainFont(.label).rainNotice()
                 .accessibilityIdentifier(problem.rawValue)
         }
     }
