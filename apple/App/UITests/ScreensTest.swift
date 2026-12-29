@@ -80,8 +80,7 @@ final class ScreensTest: XCTestCase {
         turnOn("recipient2")
         XCTAssertTrue(words(any("sendCount")).contains("2"))
         let message = field("message")
-        press(message)
-        message.typeText("Two messages")
+        write("Two messages", in: message)
         press(app.buttons["send"])
         XCTAssertTrue(any("sendCount").waitForNonExistence(timeout: 20))
         for id in ["chat1", "chat2"] {
@@ -131,8 +130,7 @@ final class ScreensTest: XCTestCase {
         picture("first-verified")
         press(app.buttons["close"].firstMatch)
         let message = field("message")
-        press(message)
-        message.typeText("Ciao")
+        write("Ciao", in: message)
         press(app.buttons["send"])
         XCTAssertTrue(showing("Ciao").waitForExistence(timeout: 10))
         picture("first-message")
@@ -140,12 +138,10 @@ final class ScreensTest: XCTestCase {
 
     private func give(code: String, name: String) {
         let place = field("code")
-        press(place)
-        place.typeText(code)
+        write(code, in: place)
         press(find("goOn"))
         let title = field("name")
-        press(title)
-        title.typeText(name)
+        write(name, in: title)
         press(find("add"))
     }
 
@@ -193,19 +189,18 @@ final class ScreensTest: XCTestCase {
         XCTAssertTrue(message.waitForExistence(timeout: 10), "the conversation did not open")
         if language == "en" { XCTAssertTrue(showing("Travels for 3 days").waitForExistence(timeout: 10)) }
         picture("\(name)-2-conversation")
-        press(message)
-        message.typeText("On my way")
+        write("On my way", in: message)
         press(app.buttons["send"])
         XCTAssertTrue(showing("On my way").waitForExistence(timeout: 10), "the sent message is not shown")
         picture("\(name)-3-sent")
 
         // Nothing can be written to a contact who is not verified.
-        back()
+        back(to: "chat2")
         press(any("chat2"))
         XCTAssertTrue(message.waitForNonExistence(timeout: 10), "a contact who is not verified can be written to")
         picture("\(name)-4-not-verified")
 
-        back()
+        back(to: "chat2")
         go(to: "contacts", tab: 1)
         let myCodeLabels = ["en": "My code", "it": "Il mio codice", "fr": "Mon code", "es": "Mi código",
                             "de": "Mein Code", "pt": "O meu código"]
@@ -216,7 +211,7 @@ final class ScreensTest: XCTestCase {
         XCTAssertTrue(any("scanOther").waitForExistence(timeout: 10))
         picture("\(name)-6-my-code")
         back(leaving: "safetyNumber", to: "myCode")
-        press(find("contact2"))
+        open("contact2", shows: any("safetyNumber"))
         XCTAssertTrue(find("verify").exists, "the contact did not open")
         picture("\(name)-7-contact")
         back(leaving: "verify", to: "contact2")
@@ -243,7 +238,7 @@ final class ScreensTest: XCTestCase {
         back(leaving: "reportText", to: "report")
         press(find("licences"))
         picture("\(name)-12-licences")
-        back()
+        back(to: "licences")
         // Asks before erasing.
         press(find("erase"))
         picture("\(name)-13-erase")
@@ -322,6 +317,15 @@ final class ScreensTest: XCTestCase {
         #endif
     }
 
+    /// The keyboard can come late, and a tap that is lost never calls it.
+    private func write(_ text: String, in field: XCUIElement) {
+        press(field)
+        #if os(iOS)
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 10) { press(field) }
+        #endif
+        field.typeText(text)
+    }
+
     /// On iOS only the switch itself answers, not the words beside it.
     private func turnOn(_ id: String) {
         let row = find(id)
@@ -346,10 +350,19 @@ final class ScreensTest: XCTestCase {
     private func back(leaving id: String, to target: String) {
         let detail = any(id), row = any(target)
         back()
-        if !detail.waitForNonExistence(timeout: 10), detail.exists, !row.exists || !row.isHittable { back() }
-        XCTAssertTrue(detail.waitForNonExistence(timeout: 20), "Back did not close \(id) after one retry")
+        for _ in 0..<3 where !detail.waitForNonExistence(timeout: 10) {
+            if detail.exists, !row.exists || !row.isHittable { back() }
+        }
+        XCTAssertTrue(detail.waitForNonExistence(timeout: 20), "Back did not close \(id) after three retries")
         XCTAssertTrue(row.waitForExistence(timeout: 20) && row.wait(for: \.isHittable, toEqual: true, timeout: 20),
                       "Back closed \(id) but \(target) did not become visible")
+    }
+
+    /// The same for a screen without an identifier of its own: the row it was opened from has to come back.
+    private func back(to target: String) {
+        back()
+        if !any(target).waitForExistence(timeout: 10) { back() }
+        XCTAssertTrue(any(target).waitForExistence(timeout: 20), "Back did not return to \(target)")
     }
 
     /// With a sidebar the conversations have no button to go back.
