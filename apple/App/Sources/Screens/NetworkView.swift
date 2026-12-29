@@ -65,9 +65,9 @@ struct NetworkView: View {
             Toggle("Take part in the network", isOn: Binding { node.participating } set: { node.participate($0) })
                 .rainFont(.label).tint(Color("RainSwitchOn"))
                 .accessibilityIdentifier("participate")
-            LabeledContent("Links opening or open") { Text(node.links.connections, format: .number).rainFont(.state) }
+            LabeledContent("Connections in progress") { Text(node.links.connections, format: .number).rainFont(.state) }
             LabeledContent("Bluetooth search") { node.links.search.label }
-            LabeledContent("Bluetooth visibility") { node.links.advertising.label }
+            LabeledContent("Being found over Bluetooth") { node.links.advertising.label }
             LabeledContent("Local network") { networkLabel }
             #if os(iOS)
             if node.links.search == .denied || node.links.advertising == .denied || node.links.network == .denied {
@@ -96,14 +96,14 @@ struct NetworkView: View {
             } label: { Label("Waiting", image: "RainWaiting") }
             LabeledContent {
                 Text(numbers.travelling, format: .number).rainFont(.state)
-            } label: { Label("Travelling", image: "RainTravelling") }
+            } label: { Label("Carried by others", image: "RainTravelling") }
             LabeledContent {
                 Text(numbers.bytes, format: .byteCount(style: .file)).rainFont(.state)
             } label: { Label("Space used", image: "RainStorage") }
         } header: {
             Text("Now").textCase(nil).rainFont(.title).foregroundStyle(Color("RainText"))
         } footer: {
-            Text("Your message waits until a device reports saving it. A receipt confirms delivery. It says nothing about reading.")
+            Text("A message waits until a device confirms saving a copy. Delivery does not mean it was read.")
                 .rainFont(.detail).foregroundStyle(RainDetail())
         }
         .rainRow()
@@ -173,7 +173,7 @@ struct NetworkView: View {
         if let held = numbers?.heldBack, held > 0 {
             NoticeSection {
                 Label("Messages held back: \(held)", systemImage: "tray.full")
-                Text("They are for you, but their sender is not one of your verified contacts.").rainFont(.detail)
+                Text("Verify the sender’s code in Contacts to see these messages.").rainFont(.detail)
             }
         }
     }
@@ -290,7 +290,7 @@ struct EraseButton: View {
                     }
                 }
                 Button("Keep", role: .cancel) {}
-            } message: { Text("Messages, contacts, carried messages and keys are deleted from this device. This cannot be undone.") }
+            } message: { Text("Messages, contacts and keys on this device will be lost forever. Your contacts will need to verify your new code.") }
             .alert("Not everything could be erased. DropNet will try again at the next start.", isPresented: $failed) {
                 Button("OK") {}
             }

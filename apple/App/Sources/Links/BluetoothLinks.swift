@@ -13,7 +13,6 @@ final class BluetoothLinks: NSObject, BluetoothTransport {
     static let service = CBUUID(string: "F7486779-3A15-4E24-A4FF-52B0BA141FAC")
     static let rx = CBUUID(string: "F748677A-3A15-4E24-A4FF-52B0BA141FAC")
     static let tx = CBUUID(string: "F748677B-3A15-4E24-A4FF-52B0BA141FAC")
-    private static let connectTime: Int64 = 15_000
 
     private let engine: Engine
     private var central: CBCentralManager?
@@ -47,7 +46,7 @@ final class BluetoothLinks: NSObject, BluetoothTransport {
     /// The only link that this device starts.
     private final class Call {
         let neighbour: CBPeripheral
-        let started: Int64
+        var setup: LinkSetup
         /// What this device had to offer when it called.
         let revision: Int64
         var rx: CBCharacteristic?
@@ -56,7 +55,7 @@ final class BluetoothLinks: NSObject, BluetoothTransport {
         var end = CallEnd()
         var limit = 0
         init(_ neighbour: CBPeripheral, started: Int64, revision: Int64) {
-            self.neighbour = neighbour; self.started = started; self.revision = revision
+            self.neighbour = neighbour; self.setup = LinkSetup(started: started); self.revision = revision
         }
     }
 
@@ -123,6 +122,7 @@ final class BluetoothLinks: NSObject, BluetoothTransport {
     /// Brings the radio to what the user wants and what the system allows.
     private func refresh() {
         // A stop can race restoration, before either manager first reports poweredOn.
+        let hadConnections = !restoredNeighbours.isEmpty
         if central?.state == .poweredOn {
             for old in restoredNeighbours { central?.cancelPeripheralConnection(old) }
             restoredNeighbours = []
@@ -140,7 +140,8 @@ final class BluetoothLinks: NSObject, BluetoothTransport {
         if canLook != looking {
             looking = canLook
             if canLook {
-                let keep = restoredScan && central?.isScanning == true
+                let keep = BluetoothDecision.keepScan(serviceOnly: restoredScan, hasConnections: hadConnections,
+                                                      scanning: central?.isScanning == true)
                 restoredScan = false
                 schedule.reset(restoringAt: keep ? engine.elapsed() : nil)
                 scan()
@@ -179,10 +180,7 @@ final class BluetoothLinks: NSObject, BluetoothTransport {
 
     private func updateStates() {
         let search = status(central?.state)
-        var announcement = status(server?.state)
-        if announcement == .on {
-            announcement = advertising == nil ? .starting : advertising == true ? .on : .failed
-        }
+        let announcement = BluetoothDecision.announcement(power: status(server?.state), advertising: advertising)
         guard search != state || announcement != advertisingState else { return }
         state = search
         advertisingState = announcement
@@ -225,7 +223,7 @@ final class BluetoothLinks: NSObject, BluetoothTransport {
         if let call {
             if call.end.pending { if let reason = call.end.late(now: now) { closeCall(reason) } }
             else if let driver = call.driver { driver.tick(now: now); pump(call) }
-            else if now - call.started >= Self.connectTime { closeCall("no connection") }
+            else if call.setup.timedOut(at: now) { closeCall("no connection") }
         }
         for (id, guest) in guests { guest.driver.tick(now: now); pump(id, guest) }
     }
@@ -298,11 +296,12 @@ final class BluetoothLinks: NSObject, BluetoothTransport {
             pauses.record(old.neighbour.identifier.uuidString, now: engine.elapsed(), revision: old.revision, outcome: outcome,
                           jitter: .random(in: 0...3_000), hidden: engine.hidden)
         }
-        over(old.driver, .central, old.limit + 3, outcome, reason)
+        over(old.driver, .central, old.limit + 3, outcome, reason, old.setup)
     }
 
-    private func over(_ driver: LinkDriver?, _ role: LinkRole, _ mtu: Int, _ outcome: Outcome, _ reason: String) {
-        engine.log.ended(role, driver: driver, outcome: outcome, reason: reason, mtu: mtu)
+    private func over(_ driver: LinkDriver?, _ role: LinkRole, _ mtu: Int, _ outcome: Outcome, _ reason: String,
+                      _ setup: LinkSetup) {
+        engine.log.ended(role, driver: driver, outcome: outcome, reason: reason, mtu: mtu, setup: setup)
         tickWhileLinked()
         scan()
         engine.linksChanged?()
@@ -426,7 +425,8 @@ final class BluetoothLinks: NSObject, BluetoothTransport {
         engine.slots.giveBack(incoming: true)
         if tell { sayGoodbye(guest.central) }
         let outcome = guest.driver.end()
-        over(guest.driver, .peripheral, guest.central.maximumUpdateValueLength + 3, outcome, reason)
+        over(guest.driver, .peripheral, guest.central.maximumUpdateValueLength + 3, outcome, reason,
+             LinkSetup(started: guest.started, stage: .exchange))
     }
 
     private func sayGoodbye(_ central: CBCentral) {
@@ -443,7 +443,7 @@ extension BluetoothLinks: CBCentralManagerDelegate, CBPeripheralDelegate {
     func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
         restoredNeighbours = dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral] ?? []
         let services = dict[CBCentralManagerRestoredStateScanServicesKey] as? [CBUUID]
-        restoredScan = restoredNeighbours.isEmpty && services == [Self.service]
+        restoredScan = services == [Self.service]
         engine.log.add("ble central restored")
     }
 
@@ -454,7 +454,8 @@ extension BluetoothLinks: CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
-        guard current(peripheral) != nil else { central.cancelPeripheralConnection(peripheral); return }
+        guard let call = current(peripheral) else { central.cancelPeripheralConnection(peripheral); return }
+        call.setup.stage = .services
         peripheral.discoverServices([Self.service])
     }
 
@@ -467,10 +468,11 @@ extension BluetoothLinks: CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
-        guard current(peripheral) != nil else { return }
+        guard let call = current(peripheral) else { return }
         guard error == nil, let service = peripheral.services?.first(where: { $0.uuid == Self.service }) else {
             closeCall("no service"); return
         }
+        call.setup.stage = .characteristics
         peripheral.discoverCharacteristics([Self.rx, Self.tx], for: service)
     }
 
@@ -482,6 +484,7 @@ extension BluetoothLinks: CBCentralManagerDelegate, CBPeripheralDelegate {
             closeCall("no service"); return
         }
         call.rx = rx
+        call.setup.stage = .subscribe
         peripheral.setNotifyValue(true, for: tx)
     }
 
@@ -489,10 +492,12 @@ extension BluetoothLinks: CBCentralManagerDelegate, CBPeripheralDelegate {
         guard let call = current(peripheral), characteristic.uuid == Self.tx else { return }
         guard error == nil, characteristic.isNotifying else { endCall("no notifications"); return }
         guard call.driver == nil else { return }
+        call.setup.stage = .session
         guard let driver = engine.open(initiator: true, neighbour: labels.label(for: peripheral.identifier.uuidString),
                                        link: .bluetooth, framing: ValueFraming()) else {
             closeCall("not now"); return
         }
+        call.setup.stage = .exchange
         call.driver = driver
         engine.linksChanged?()
         driver.start()

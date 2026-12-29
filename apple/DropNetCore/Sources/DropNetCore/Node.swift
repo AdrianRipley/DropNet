@@ -6,6 +6,7 @@ public final class Node {
                                      "envelopes_taken","envelopes_evicted","envelopes_expired","messages_opened","receipts_learned",
                                      "receipts_released"]
 
+    /// Opens the store only. Attach the engine or call maintain() to do the first maintenance.
     public static func open(database: String, identity: LocalIdentity?, vault: KeyVault,
                             wall: @escaping () -> Int64, elapsed: @escaping () -> Int64) throws -> NodeAPI {
         try Core(database, identity, vault, wall, elapsed)
@@ -22,6 +23,10 @@ final class Core: NodeAPI {
     var budget = Budget()
     var refused: [Data] = []
     var deferred: [Arrival] = []
+    var requestMaintenance: (() -> Void)?
+    var maintenance = Maintenance.expire
+    // Verification may have committed just before the app stopped. Recheck held messages once on start.
+    var retryHeld = true
     var delay: (ClosedRange<Int64>) -> Int64 = { Int64.random(in:$0) }
     var expiryOffset: (ClosedRange<Int64>) -> Int64 = { Int64.random(in:$0) }
     var random: (Int) -> Data = randomBytes
@@ -46,7 +51,6 @@ final class Core: NodeAPI {
         highest = try db.count("SELECT value n FROM meta WHERE name='clock'")
         enabled = try db.count("SELECT value n FROM meta WHERE name='receipts'") == 1
         guard (0..<(1 << 48)).contains(highest) else { throw StoreError.invalidDatabase }
-        _ = try maintain()
     }
 
     deinit { try? flushStatistics() }
@@ -176,7 +180,7 @@ final class Core: NodeAPI {
             try write("INSERT INTO contact(name,code,verified) VALUES(?,?,?)", [name,code,inPerson ? 1 : 0])
         }
         let contact = try contacts().first { sameName($0.name,name) }
-        if contact?.state == .verified { try retry(unknown: true) }
+        if contact?.state == .verified { try retryAfterVerification() }
         onChange?(.other)
         return (result,contact)
     }
@@ -192,7 +196,7 @@ final class Core: NodeAPI {
                 UPDATE contact SET code=?,verified=1,weekly=CASE WHEN code=? THEN weekly END,pending=NULL WHERE id=?
                 """, [shown.code,shown.code,contact])
         }
-        try retry(unknown: true)
+        try retryAfterVerification()
         onChange?(.other)
         return true
     }

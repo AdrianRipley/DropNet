@@ -61,10 +61,11 @@ extension Core {
     }
 
     // Always called inside the same transaction as the author or recipient state change.
-    func replace(_ item: Item, _ time: Int64) throws -> Bool {
+    func replace(_ item: Item, _ time: Int64, local: Bool = false) throws -> Bool {
         let old = try db.rows("SELECT tag,preferred FROM inventory WHERE id=?", [item.id]).first
         if try old?.int("tag") == 164 { return false }
-        let preferred = try old?.int("preferred") ?? 0
+        // A private delivery can succeed even when we refused to carry its envelope.
+        let preferred: Int64 = local ? 1 : (try old?.int("preferred") ?? 0)
         var victim: Data?
         if try db.count("SELECT count(*) n FROM inventory WHERE tag=164") >= receiptCapacity {
             guard preferred != 0, let row = try db.rows("""

@@ -86,8 +86,10 @@ private final class NodeSession: Session {
             core.statistics.record(Meeting(via:machine.via,time:time,skew:abs(peer.hour-machine.hello.hour) >= 2))
         }
         // Wait for simultaneous links too, but bound the queue if links keep overlapping.
-        if core.budget.links == 0 || core.deferred.count >= 512 {
-            try? core.drain(time:time, all:true)
+        if let request = core.requestMaintenance {
+            if !core.deferred.isEmpty { request() }
+        } else if core.budget.links == 0 || core.deferred.count >= 512 {
+            while (try? core.drain(time:time, all:true)) == true {}
         }
         core.onChange?(.other)
         return result

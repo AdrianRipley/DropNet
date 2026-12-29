@@ -84,15 +84,17 @@ private struct BrokenView: View {
 private struct NarrowLayout: View {
     @EnvironmentObject private var node: Participation
     @EnvironmentObject private var router: Router
-    @State private var unread = 0
+    @State private var overview: Overview?
 
     var body: some View {
         TabView(selection: $router.place) {
             NavigationStack(path: path) {
-                ChatsView().navigationDestination(for: Int64.self) { ConversationView(contact: $0).id($0) }
+                ChatsView(overview: overview).navigationDestination(for: Int64.self) {
+                    ConversationView(contact: $0, overview: overview).id($0)
+                }
             }
             .tabItem { Label("Chats", systemImage: "bubble.left.and.bubble.right") }
-            .badge(unread)
+            .badge(overview?.unread ?? 0)
             .tag(Router.Place.chats)
             NavigationStack { ContactsView() }
                 .tabItem { Label("Contacts", systemImage: "person.2") }
@@ -101,7 +103,7 @@ private struct NarrowLayout: View {
                 .tabItem { Label("Network", systemImage: "point.3.connected.trianglepath.dotted") }
                 .tag(Router.Place.network)
         }
-        .task(id: node.revision) { unread = (try? await node.ask { try $0.overview().unread }) ?? unread }
+        .task(id: node.revision) { overview = (try? await node.ask { try $0.overview() }) ?? overview }
     }
 
     private var path: Binding<[Int64]> {
@@ -115,6 +117,7 @@ private struct WideLayout: View {
     @EnvironmentObject private var node: Participation
     @EnvironmentObject private var router: Router
     @State private var chats: [Chat] = []
+    @State private var overview: Overview?
     /// Shown also on an iPad held upright, where the system would hide it.
     @State private var columns = NavigationSplitViewVisibility.all
 
@@ -147,6 +150,9 @@ private struct WideLayout: View {
             #endif
             .scrollContentBackground(.hidden)
             .background(Color("RainSheet").ignoresSafeArea())
+            .safeAreaInset(edge: .bottom) {
+                ChatNotices(overview: overview, showLink: router.place == .chats && router.chat == nil)
+            }
             .navigationTitle("DropNet")
             .navigationSplitViewColumnWidth(min: 240, ideal: 328)
             #if os(iOS)
@@ -159,6 +165,7 @@ private struct WideLayout: View {
                         .foregroundStyle(Color("RainLink")).accessibilityLabel("DropNet")
                 }
                 #endif
+                ToolbarItem { ChatHelp() }
                 ToolbarItem { AddContactButton() }
             }
         } detail: {
@@ -166,7 +173,7 @@ private struct WideLayout: View {
             case .contacts: NavigationStack { ContactsView() }
             case .network: NavigationStack { NetworkView() }
             case .chats:
-                if let chat = router.chat { NavigationStack { ConversationView(contact: chat).id(chat) } } else {
+                if let chat = router.chat { NavigationStack { ConversationView(contact: chat, overview: overview).id(chat) } } else {
                     Notice("No conversation selected", .conversation,
                            "Choose one from the list, or add a contact.")
                         .rainPage()
@@ -174,7 +181,12 @@ private struct WideLayout: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
-        .task(id: node.revision) { chats = (try? await node.ask { try $0.chats() }) ?? chats }
+        .task(id: node.revision) {
+            if let result = try? await node.ask({ (try $0.chats(), try $0.overview()) }) {
+                chats = result.0
+                overview = result.1
+            }
+        }
     }
 
     private var selection: Binding<Spot?> {

@@ -50,7 +50,13 @@ final class StubNode: NodeAPI {
         { [self] in steps.isEmpty ? nil : try steps.removeFirst()() }
     }
     func open(initiator: Bool, neighbour: String, link: LinkKind) throws -> Session? { session }
-    func maintain() throws -> Int64 { maintained += 1; return due() }
+    var requestMaintenance: (() -> Void)?
+    var work: (() throws -> Int64?)?
+    func maintenanceStep() throws -> Int64? {
+        maintained += 1
+        if let work { return try work() }
+        return due()
+    }
 }
 
 final class StubTransport: BluetoothTransport {
@@ -423,8 +429,8 @@ final class EngineTests: XCTestCase {
         let queue = DispatchQueue(label: "test")
         let node = StubNode()
         let engine = Engine(queue: queue, wall: milliseconds, elapsed: milliseconds)
+        queue.sync { engine.use(node) }
         queue.sync {
-            engine.use(node)
             XCTAssertEqual(node.maintained, 1)
             (0..<5).forEach { _ in node.onChange?(.arrived) }
             node.onChange?(.other)
@@ -506,9 +512,9 @@ final class EngineTests: XCTestCase {
         queue.sync {
             XCTAssertEqual(node.maintained, 0, "no timer writes")
             engine.foreground(true)
-            XCTAssertEqual(node.maintained, 1)
             XCTAssertFalse(engine.held)
         }
+        queue.sync { XCTAssertEqual(node.maintained, 1) }
     }
 
     func testEraseClearsLinkStateAndReport() {
@@ -552,8 +558,8 @@ final class EngineTests: XCTestCase {
         queue.sync {
             XCTAssertEqual(node.maintained,0)
             engine.foreground(true)
-            XCTAssertEqual(node.maintained,1)
         }
+        queue.sync { XCTAssertEqual(node.maintained,1) }
     }
 
     func testOnlyAHiddenAppRests() {
@@ -565,11 +571,78 @@ final class EngineTests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.1)
         queue.sync {
             XCTAssertEqual(node.maintained, 0, "no timer writes")
-            // A neighbour that wakes the app is served, and what is due is done then.
+            // The link is served first. Maintenance resumes with the new grant of background time.
             engine.wake()
-            XCTAssertEqual(node.maintained, 1)
+            XCTAssertEqual(node.maintained, 0)
+            engine.resume()
         }
-        queue.sync { engine.foreground(true); XCTAssertFalse(engine.held) }
+        queue.sync { XCTAssertEqual(node.maintained, 1); engine.foreground(true); XCTAssertFalse(engine.held) }
+    }
+
+    func testSavedParticipationRequiresBothChoices() {
+        for invalid: Any? in [nil, false, "true", 1] {
+            XCTAssertFalse(ParticipationChoice(welcomed:invalid, participating:true).participating)
+            let paused = ParticipationChoice(welcomed:true, participating:invalid)
+            XCTAssertTrue(paused.welcomed)
+            XCTAssertFalse(paused.participating)
+        }
+        XCTAssertTrue(ParticipationChoice(welcomed:true, participating:true).participating)
+    }
+
+    func testLinksStartBeforeMaintenanceAndGetTurnsBeforeNormalRelease() {
+        let queue = DispatchQueue(label:"test"), node = StubNode(), link = StubTransport()
+        let engine = Engine(queue:queue, wall:{ 0 }, elapsed:{ 0 }, hidesOffScreen:true)
+        let finished = expectation(description:"released after the last batch")
+        node.session = ScriptedSession(out:[Data([6])], expected:1)
+        node.work = { [weak node] in
+            XCTAssertEqual(link.calls,["start"])
+            return node?.maintained == 3 ? .max : nil
+        }
+        queue.sync {
+            engine.add(link)
+            engine.participate(true)
+            engine.use(node)
+            XCTAssertEqual(node.maintained,0)
+            XCTAssertEqual(link.calls,["start"])
+            queue.async {
+                XCTAssertEqual(node.maintained,1)
+                let driver = engine.open(initiator:true, neighbour:"n", link:.network, framing:StreamFraming())
+                driver?.start()
+                XCTAssertEqual(driver?.next(limit:0, now:0)?.last,6)
+                _ = driver?.end()
+                engine.restWhenIdle {
+                    XCTAssertEqual(node.maintained,3)
+                    XCTAssertTrue(engine.held)
+                    finished.fulfill()
+                }
+            }
+        }
+        wait(for:[finished],timeout:5)
+    }
+
+    func testUnlockRetriesMaintenanceWithoutReplacingTheNodeOrWaitingForTimer() {
+        let queue = DispatchQueue(label:"test"), node = StubNode()
+        let engine = Engine(queue:queue,wall:{ 0 },elapsed:{ 0 })
+        node.work = { throw Full() }
+        queue.sync { engine.use(node) }
+        queue.sync {
+            XCTAssertEqual(node.maintained,1)
+            node.work = nil
+            engine.wake()
+        }
+        queue.sync { XCTAssertEqual(node.maintained,1); engine.unlocked() }
+        queue.sync { XCTAssertEqual(node.maintained,2); XCTAssertTrue(engine.node === node); engine.unlocked() }
+        queue.sync { XCTAssertEqual(node.maintained,2, "no extra work after a successful retry") }
+    }
+
+    func testExpirationDoesNotWaitForBusyQueue() {
+        let queue = DispatchQueue(label:"test")
+        let engine = Engine(queue:queue,wall:{ 0 },elapsed:{ 0 })
+        let release = DispatchSemaphore(value:0)
+        queue.async { XCTAssertEqual(release.wait(timeout:.now()+5),.success) }
+        engine.hold()
+        release.signal()
+        queue.sync { XCTAssertTrue(engine.held) }
     }
 
     func testRoomIsCountedInBytes() {

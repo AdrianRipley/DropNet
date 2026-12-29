@@ -20,6 +20,16 @@ public func savedChoice(_ value: Any?) -> Bool {
     return number.boolValue
 }
 
+/// Only resume a saved choice after the welcome was completed.
+public struct ParticipationChoice {
+    public let welcomed, participating: Bool
+
+    public init(welcomed: Any?, participating: Any?) {
+        self.welcomed = savedChoice(welcomed)
+        self.participating = self.welcomed && savedChoice(participating)
+    }
+}
+
 /// The central and peripheral can become available independently.
 public protocol BluetoothTransport: Transport {
     var advertisingState: LinkState { get }
@@ -64,7 +74,7 @@ public extension Transport {
     func forgetNeighbours() {}
 }
 
-/// The node, its clock and its links on one serial queue. Everything except `init`, `ask` and `run` is called on it.
+/// The node, its clock and its links on one serial queue. Everything except `init`, `ask`, `hold` and `run` is called on it.
 public final class Engine: @unchecked Sendable {
     public let queue: DispatchQueue
     public let log: EventLog
@@ -92,6 +102,8 @@ public final class Engine: @unchecked Sendable {
     private var hurried: Int64?
     private var hurryWaiting = false
     private var maintainWaiting = false
+    private var maintenanceFailed = false
+    private var afterMaintenance: (() -> Void)?
 
     /// `hidesOffScreen`: other devices cannot find this one while the app is not on screen.
     public init(queue: DispatchQueue, wall: @escaping () -> Int64, elapsed: @escaping () -> Int64,
@@ -141,11 +153,24 @@ public final class Engine: @unchecked Sendable {
         } catch { done(last == nil ? .failure(error) : .success((last, false))) }
     }
 
-    /// The time in the background is over. Returns when the work under way is finished, so that the app is not put to
-    /// sleep with its database locked. Never call it on the queue.
-    public func hold() { queue.sync { held = true } }
+    /// The expiration handler must return even if a database operation is still under way.
+    public func hold() { queue.async { self.held = true } }
 
-    /// The same, on the queue: nothing is under way off screen, and the system may put the app to sleep at any moment.
+    public func resume() {
+        held = false
+        wake()
+    }
+
+    /// On a normal release let the current maintenance finish before giving up background time.
+    public func restWhenIdle(_ done: @escaping () -> Void) {
+        if maintainWaiting && !held {
+            afterMaintenance = { [weak self] in self?.rest(); done() }
+        } else {
+            rest()
+            done()
+        }
+    }
+
     public func rest() { if hidden { held = true } }
 
     public func run(_ work: @escaping (Engine) -> Void) { queue.async { work(self) } }
@@ -155,17 +180,21 @@ public final class Engine: @unchecked Sendable {
     /// Starts to work with `node`; nil stops the links and lets the old one go, so that its database is closed.
     public func use(_ node: NodeAPI?) {
         self.node?.onChange = nil
+        self.node?.requestMaintenance = nil
         if node == nil { transports.forEach { $0.stop() } }
         installation += 1
         maintainWaiting = false
+        maintenanceFailed = false
+        finishMaintenance()
         hurryWaiting = false
         self.node = node
         node?.onChange = { [weak self] change in self?.nodeChanged(change) }
         generation += 1
         next = .max
         guard node != nil else { return }
-        maintain()
+        node?.requestMaintenance = { [weak self] in self?.maintainSoon() }
         if participating { transports.forEach { $0.start() } }
+        maintainSoon()
     }
 
     public func participate(_ on: Bool) {
@@ -192,7 +221,14 @@ public final class Engine: @unchecked Sendable {
     }
 
     /// Timers do not run while the app or the device sleeps: call this when something wakes it.
-    public func wake() { if node != nil, wall() >= next { maintain() } }
+    public func wake() { if node != nil, wall() >= next, !held { maintainSoon() } }
+
+    /// A protected-data notification can arrive before the timer for a failed vault read.
+    public func unlocked() {
+        guard maintenanceFailed else { return }
+        next = .min
+        wake()
+    }
 
     /// A new encounter, or nil when the node wants none now. `neighbour` is a random label.
     public func open(initiator: Bool, neighbour: String, link: LinkKind, framing: Framing) -> LinkDriver? {
@@ -207,7 +243,12 @@ public final class Engine: @unchecked Sendable {
 
     private func maintain() {
         guard let node else { return }
-        do { next = try node.maintain() } catch {
+        do {
+            guard let due = try node.maintenanceStep() else { maintainSoon(); return }
+            next = due
+            maintenanceFailed = false
+        } catch {
+            maintenanceFailed = true
             log.add("maintain failed")
             next = wall() + 60_000
         }
@@ -216,7 +257,7 @@ public final class Engine: @unchecked Sendable {
         after(min(max(next - wall(), shortest), 3_600_000)) { [weak self] in
             guard let self, mine == self.generation else { return }
             guard !self.held else { self.next = .min; return }
-            self.maintain()
+            self.maintainSoon()
         }
     }
 
@@ -237,9 +278,16 @@ public final class Engine: @unchecked Sendable {
         queue.async {
             guard mine == self.installation else { return }
             self.maintainWaiting = false
+            defer { if !self.maintainWaiting { self.finishMaintenance() } }
             guard !self.held else { self.next = .min; return }
             self.maintain()
         }
+    }
+
+    private func finishMaintenance() {
+        let done = afterMaintenance
+        afterMaintenance = nil
+        done?()
     }
 
     /// Many envelopes can arrive together: the links hear of them once in a while. Never from inside a call of the node.

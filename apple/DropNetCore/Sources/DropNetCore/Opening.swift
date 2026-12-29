@@ -13,6 +13,9 @@ struct Arrival {
 
 extension Core {
     private static let weeklyLimit = 64
+    private static let batchSize = 16
+    // Unmeasured grace period for overlapping links before private opening.
+    private static let openAfter: Int64 = 30_000
 
     func weekly(_ hour: Int64) throws -> Data {
         // At the limit keep every private key until its deletion is confirmed. An older
@@ -64,41 +67,49 @@ extension Core {
         }
     }
 
-    func drain(time: Int64, all: Bool) throws {
-        var waiting: [Arrival] = []
-        var ready: [Arrival] = []
+    // Keep an unsuccessful batch in memory, including refusals with no inventory row.
+    @discardableResult
+    func drain(time: Int64, all: Bool) throws -> Bool {
+        var waiting: [Arrival] = [], ready: [Arrival] = []
         for arrival in deferred {
-            if all || arrival.time < time-30000 { ready.append(arrival) }
+            if ready.count < Self.batchSize && (all || arrival.time < time-Self.openAfter) { ready.append(arrival) }
             else { waiting.append(arrival) }
         }
+        guard !ready.isEmpty else { return false }
+        try consider(ready,time:time)
         deferred = waiting
-        while !ready.isEmpty {
-            let batch = Array(ready.prefix(16))
-            do { try consider(batch,time:time) }
-            catch {
-                deferred = ready + deferred
-                throw error
-            }
-            ready.removeFirst(batch.count)
+        return !waiting.isEmpty && ready.count == Self.batchSize
+    }
+
+    func retryAfterVerification() throws {
+        refused.removeAll()
+        guard identity != nil else { return }
+        retryHeld = true
+        if let requestMaintenance {
+            if case .retry = maintenance { maintenance = .retry(nil) }
+            requestMaintenance()
+        } else {
+            var cursor: Cursor?
+            repeat { cursor = try retry(after:cursor,time:now()) } while cursor != nil
         }
     }
 
-    func retry(unknown: Bool, before: Int64 = Int64.max) throws {
-        if unknown { refused.removeAll() }
-        guard identity != nil else { return }
-        let time = now()
+    // Some live rows stay at opening=0 while a sender is at capacity. Always advance past them.
+    struct Cursor { let arrival, row: Int64 }
+    private func retry(after cursor: Cursor?, time: Int64) throws -> Cursor? {
+        let before = budget.links == 0 ? Int64.max : time-Self.openAfter
         let rows = try db.rows("""
             SELECT rowid,id,tag,expires,raw,arrival FROM inventory WHERE own=0 AND raw IS NOT NULL AND tag=212
-            AND (opening=0 OR opening=?) AND expires>? AND expires<=? AND arrival<? ORDER BY arrival,rowid
-            """, [unknown ? 2 : 0,time/hourMS,time/hourMS+192,before])
-        guard !rows.isEmpty else { return }
+            AND ((opening=0 AND arrival<?) OR (opening=2 AND ?)) AND expires>? AND expires<=?
+            AND (arrival,rowid)>(?,?) ORDER BY arrival,rowid LIMIT ?
+            """, [before,retryHeld ? 1 : 0,time/hourMS,time/hourMS+192,cursor?.arrival ?? .min,cursor?.row ?? .min,Self.batchSize])
         let items: [Arrival] = try rows.compactMap { row in
             guard let item = try checked(row) else { return nil }
             return try Arrival(item:item,time:row.int("arrival"))
         }
-        for start in stride(from:0,to:items.count,by:16) {
-            try consider(Array(items[start..<min(start+16,items.count)]),time:time)
-        }
+        if !items.isEmpty { try consider(items,time:time) }
+        guard rows.count == Self.batchSize, let last = rows.last else { retryHeld = false; return nil }
+        return try Cursor(arrival:last.int("arrival"),row:last.int("rowid"))
     }
 
     func consider(_ items: [Arrival], time: Int64) throws {
@@ -189,45 +200,70 @@ extension Core {
             }
             if let failure { throw failure }
         }
+        if rejected.contains(where: { $0.0 == 2 }) { onChange?(.other) }
     }
 
-    func maintain() throws -> Int64 {
-        do { return try performMaintenance() }
-        catch let error as StoreError where error.retryable { return min(max(0,wall()), (1 << 48)-1) + 60000 }
+    enum Maintenance {
+        case expire, release, rotate, drain, retry(Cursor?)
     }
 
-    private func performMaintenance() throws -> Int64 {
-        if disablingReceipts { try saveReceipts(false) }
+    func maintenanceStep() throws -> Int64? {
+        do { return try step() }
+        catch {
+            // Restart with due receipts even if the vault was temporarily unavailable.
+            maintenance = .expire
+            guard let failure = error as? StoreError, failure.retryable else { throw error }
+            return min(max(0,wall()), (1 << 48)-1) + 60000
+        }
+    }
+
+    private func step() throws -> Int64? {
         let time = now(), hour = time/hourMS
-        try expire(hour)
-        if identity != nil {
+        switch maintenance {
+        case .expire:
+            if disablingReceipts { try saveReceipts(false) }
+            try expire(hour)
+            if identity != nil { maintenance = .release; return nil }
+        case .release:
+            if try !releaseBatch(time:time) { maintenance = .rotate }
+            return nil
+        case .rotate:
             try rotate(hour)
-            try drain(time:time, all:budget.links == 0)
-            if budget.links == 0 { try retry(unknown: false) }
-            else { try retry(unknown:false, before:time-30000) }
-            while true {
-                let rows = try db.rows("SELECT rowid,* FROM due WHERE release<=? ORDER BY release LIMIT 16", [time])
-                if rows.isEmpty { break }
-                for row in rows {
-                    guard let item = try? Item(row.bytes("raw")), item.isReceipt, (try? row.bytes("id")) == item.id else {
-                        try write("DELETE FROM due WHERE rowid=?", [row.int("rowid")])
-                        continue
-                    }
-                    let released = try change {
-                        try write("DELETE FROM due WHERE id=?", [item.id])
-                        guard receipts, live(item.expires,hour), try replace(item,time) else { return false }
-                        try increment("receipts_released")
-                        return true
-                    }
-                    if released { onChange?(.offer) }
-                }
+            maintenance = .drain
+            return nil
+        case .drain:
+            if try !drain(time:time, all:budget.links == 0 || deferred.count >= 512) {
+                maintenance = .retry(nil)
             }
+            return nil
+        case .retry(let cursor):
+            if let next = try retry(after:cursor,time:time) { maintenance = .retry(next); return nil }
+            if budget.links == 0 && !deferred.isEmpty { maintenance = .drain; return nil }
+            maintenance = .expire
         }
         if elapsed() - statistics.lastFlush >= 60000 { try flushStatistics() }
         let next = min((hour+1)*hourMS,min(max(0,wall()), (1 << 48)-1)+hourMS)
         guard identity != nil else { return next }
         let due = try db.count("SELECT coalesce(min(release),?) n FROM due", [next])
-        let opening = deferred.map { $0.time+30001 }.min() ?? next
+        let opening = deferred.map { $0.time+Self.openAfter+1 }.min() ?? next
         return min(min(next,due),opening)
+    }
+
+    private func releaseBatch(time: Int64) throws -> Bool {
+        let rows = try db.rows("SELECT rowid,* FROM due WHERE release<=? ORDER BY release LIMIT ?", [time,Self.batchSize])
+        for row in rows {
+            guard let item = try? Item(row.bytes("raw")), item.isReceipt, (try? row.bytes("id")) == item.id else {
+                try write("DELETE FROM due WHERE rowid=?", [row.int("rowid")])
+                continue
+            }
+            let released = try change {
+                try write("DELETE FROM due WHERE id=?", [item.id])
+                guard receipts, live(item.expires,time/hourMS), try replace(item,time,local:true) else { return false }
+                try increment("receipts_released")
+                return true
+            }
+            if released { onChange?(.offer) }
+        }
+        return rows.count == Self.batchSize
     }
 }
