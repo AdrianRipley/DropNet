@@ -49,6 +49,8 @@ struct AddContactView: View {
     /// The contact with this name and another code: is it the same person?
     @State private var known: Contact?
     @State private var scannedChange: Contact?
+    /// The keyboard goes away when an answer appears under a button, or it would cover it.
+    @FocusState private var typing: Bool
 
     init(start: Start) {
         if case .code(let code) = start { _step = State(initialValue: .name(code: code, scanned: false)) }
@@ -118,6 +120,7 @@ struct AddContactView: View {
                           axis: .vertical)
                     .lineLimit(2...5)
                     .rainField()
+                    .focused($typing)
                     .autocorrectionDisabled()
                     #if os(iOS)
                     .textInputAutocapitalization(.never)
@@ -127,7 +130,7 @@ struct AddContactView: View {
                 Button("Paste") { if let text = Clipboard.text { pasted = text } }.rainFont(.label)
                 Button("Go on") {
                     if let code = contactCode(pasted) { problem = nil; step = .name(code: code, scanned: false) }
-                    else { problem = .invalidCode }
+                    else { typing = false; problem = .invalidCode }
                 }
                 .buttonStyle(RainAction())
                 .disabled(pasted.isEmpty)
@@ -154,7 +157,7 @@ struct AddContactView: View {
         Form {
             Section {
                 TextField("Name", text: $name, prompt: Text("Name").foregroundColor(Color("RainDetail")))
-                    .rainField().accessibilityIdentifier("name")
+                    .rainField().focused($typing).accessibilityIdentifier("name")
             } footer: {
                 Text("Only you see this name. It never leaves this device.").rainFont(.detail).foregroundStyle(RainDetail())
             }
@@ -177,9 +180,9 @@ struct AddContactView: View {
                     .buttonStyle(RainAction())
                     .disabled(saving || name.allSatisfy(\.isWhitespace))
                     .accessibilityIdentifier("add")
-                problemLabel
             }
             .rainRow()
+            problemLabel
         }
         .formStyle(.grouped)
         .rainList()
@@ -207,6 +210,7 @@ struct AddContactView: View {
     }
 
     private func add(_ code: String, inPerson: Bool, samePerson: Bool = false) {
+        typing = false
         saving = true
         problem = nil
         let name = name

@@ -225,6 +225,9 @@ final class ScreensTest: XCTestCase {
         picture("\(name)-8-add")
         give(code: "dropnet:1:wrong", name: "Test")
         XCTAssertTrue(any("invalidCode").waitForExistence(timeout: 10), "a wrong code was not refused")
+        #if os(iOS)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10), "the keyboard covers the answer")
+        #endif
         picture("\(name)-9-wrong-code")
         press(app.buttons["close"].firstMatch)
 
