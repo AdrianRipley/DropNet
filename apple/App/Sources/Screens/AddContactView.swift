@@ -68,68 +68,103 @@ struct AddContactView: View {
             }
         case .name(let code, let scanned): nameForm(code, scanned)
         case .done(let title, let text, let contact):
-            ContentUnavailableView { Text(verbatim: title) } description: { Text(verbatim: text) } actions: {
-                if let contact { Button("Open the contact") { dismiss(); router.show(chat: contact) } }
-                Button("Close") { dismiss() }
+            ContentUnavailableView {
+                Text(verbatim: title).rainFont(.title)
+            } description: {
+                Text(verbatim: text).rainFont(.body).foregroundStyle(RainDetail())
+            } actions: {
+                if let contact {
+                    Button("Open the contact") { dismiss(); router.show(chat: contact) }.buttonStyle(RainAction())
+                }
+                Button("Close") { dismiss() }.rainFont(.label)
             }
+            .rainPage()
         }
     }
 
     private var choose: some View {
         Form {
             Section {
-                Button { problem = nil; step = .scan } label: { Label("Scan with the camera", systemImage: "qrcode.viewfinder") }
-                    .accessibilityIdentifier("scan")
-            } footer: { Text("Best when you are together: open “My code” on the other device.") }
+                Button { problem = nil; step = .scan } label: {
+                    Label("Scan with the camera", image: "RainScan").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(RainAction())
+                .accessibilityIdentifier("scan")
+            } footer: {
+                Text("Best when you are together: open “My code” on the other device.")
+                    .rainFont(.detail).foregroundStyle(RainDetail())
+            }
+            .rainRow()
             Section {
-                TextField("dropnet:1:…", text: $pasted, axis: .vertical)
+                TextField("dropnet:1:…", text: $pasted, prompt: Text("dropnet:1:…").foregroundColor(Color("RainDetail")),
+                          axis: .vertical)
                     .lineLimit(2...5)
+                    .rainField()
                     .autocorrectionDisabled()
                     #if os(iOS)
                     .textInputAutocapitalization(.never)
                     #endif
                     .accessibilityLabel("Contact code")
                     .accessibilityIdentifier("code")
-                Button("Paste") { if let text = Clipboard.text { pasted = text } }
+                Button("Paste") { if let text = Clipboard.text { pasted = text } }.rainFont(.label)
                 Button("Go on") {
                     if let code = contactCode(pasted) { problem = nil; step = .name(code: code, scanned: false) }
                     else { problem = .invalidCode }
                 }
+                .buttonStyle(RainAction())
                 .disabled(pasted.isEmpty)
                 .accessibilityIdentifier("goOn")
-            } header: { Text("Or paste a code") }
+            } header: {
+                Text("Or paste a code").textCase(nil).rainFont(.title).foregroundStyle(Color("RainText"))
+            }
+            .rainRow()
             problemLabel
         }
         .formStyle(.grouped)
+        .rainList()
     }
 
     @ViewBuilder private var problemLabel: some View {
         if let problem {
-            Label(problem.text, systemImage: "exclamationmark.triangle").accessibilityIdentifier(problem.rawValue)
+            Label(problem.text, systemImage: "exclamationmark.triangle")
+                .rainFont(.label).rainNotice()
+                .accessibilityIdentifier(problem.rawValue)
         }
     }
 
     private func nameForm(_ code: String, _ scanned: Bool) -> some View {
         Form {
             Section {
-                TextField("Name", text: $name).accessibilityIdentifier("name")
-            } footer: { Text("Only you see this name. It never leaves this device.") }
+                TextField("Name", text: $name, prompt: Text("Name").foregroundColor(Color("RainDetail")))
+                    .rainField().accessibilityIdentifier("name")
+            } footer: {
+                Text("Only you see this name. It never leaves this device.").rainFont(.detail).foregroundStyle(RainDetail())
+            }
+            .rainRow()
             if scanned {
                 Section {
                     Toggle("The code was on the screen of this person, who is here with me", isOn: $present)
-                } footer: { Text("Then the contact is verified at once. Otherwise you compare the safety number later.") }
+                        .tint(Color("RainSwitchOn")).rainFont(.label)
+                } footer: {
+                    Text("Then the contact is verified at once. Otherwise you compare the safety number later.")
+                        .rainFont(.detail).foregroundStyle(RainDetail())
+                }
+                .rainRow()
             } else {
                 Text("A code received in this way has to be verified: you will compare the safety number with your contact.")
-                    .font(.footnote)
+                    .rainFont(.body).rainRow()
             }
             Section {
                 Button("Add") { add(code, inPerson: scanned && present) }
+                    .buttonStyle(RainAction())
                     .disabled(saving || name.allSatisfy(\.isWhitespace))
                     .accessibilityIdentifier("add")
                 problemLabel
             }
+            .rainRow()
         }
         .formStyle(.grouped)
+        .rainList()
         .alert("Is it the same person?", isPresented: Binding { known != nil } set: { if !$0 { known = nil } }, presenting: known) { _ in
             Button("Same person, new device") { add(code, inPerson: scanned && present, samePerson: true) }
             Button("Somebody else", role: .cancel) { problem = .nameTaken }
@@ -194,6 +229,7 @@ struct SheetFrame<Content: View>: View {
         NavigationStack {
             content.toolbar { ToolbarItem(placement: .cancellationAction) { Button(closes) { dismiss() }.accessibilityIdentifier("close") } }
         }
+        .tint(Color("RainLink"))
         #if os(macOS)
         .frame(width: 480, height: 540)
         #endif

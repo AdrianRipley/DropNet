@@ -9,6 +9,152 @@ import UIKit
 import AppKit
 #endif
 
+struct RainDetail: ShapeStyle {
+    func resolve(in environment: EnvironmentValues) -> Color {
+        environment.colorSchemeContrast == .increased ? Color("RainText") : Color("RainDetail")
+    }
+}
+
+extension View {
+    func rainPage() -> some View {
+        rainFont(.body)
+            .foregroundStyle(Color("RainText"), RainDetail())
+            .background(Color("RainCanvas").ignoresSafeArea())
+            #if os(macOS)
+            .toolbarBackground(Color("RainCanvas"), for: .windowToolbar)
+            #endif
+    }
+
+    func rainList() -> some View {
+        #if os(macOS)
+        // Without the ink of the page: the forms of the Mac would draw their dividers with it.
+        rainFont(.body)
+            .scrollContentBackground(.hidden)
+            .background(Color("RainCanvas").ignoresSafeArea())
+            .toolbarBackground(Color("RainCanvas"), for: .windowToolbar)
+        #else
+        scrollContentBackground(.hidden).rainPage()
+        #endif
+    }
+
+    func rainRow() -> some View {
+        self
+            #if os(macOS)
+            .foregroundStyle(Color("RainText"), RainDetail())
+            #endif
+            .listRowBackground(Color("RainSheet"))
+            .listRowSeparatorTint(Color("RainDivider"))
+    }
+
+    /// A row that asks for attention. The forms of the Mac ignore the background of a row, so there it is part of it.
+    func rainNotice() -> some View {
+        self
+            #if os(macOS)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(Color("RainNotice"), in: RoundedRectangle(cornerRadius: 16))
+            #else
+            .listRowBackground(Color("RainNotice"))
+            #endif
+            .foregroundStyle(Color("RainOnNotice")).tint(Color("RainOnNotice"))
+    }
+
+    func rainField() -> some View { modifier(RainField()) }
+}
+
+struct NoticeSection<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        #if os(macOS)
+        Section { VStack(alignment: .leading, spacing: 8) { content }.rainNotice() }
+        #else
+        Section { content }.rainNotice()
+        #endif
+    }
+}
+
+private struct RainField: ViewModifier {
+    @Environment(\.colorSchemeContrast) private var contrast
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .textFieldStyle(.plain)
+            .labelsHidden() // the forms of the Mac would write the example twice
+            .focused($focused)
+            .rainFont(.body)
+            .foregroundStyle(Color("RainText"))
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .frame(minHeight: 56)
+            .background(focused ? Color("RainSecondary") : Color("RainCanvas"), in: RoundedRectangle(cornerRadius: 27))
+            .overlay {
+                RoundedRectangle(cornerRadius: 27)
+                    .strokeBorder(focused ? Color("RainFocus") : Color("RainEdge"),
+                                  lineWidth: focused || contrast == .increased ? 2 : 1)
+                    .allowsHitTesting(false)
+                if focused {
+                    RoundedRectangle(cornerRadius: 33).strokeBorder(Color("RainFocus"), lineWidth: 3)
+                        .padding(-6).allowsHitTesting(false)
+                }
+            }
+    }
+}
+
+struct RainAction: ButtonStyle {
+    /// For what can be done beside the main thing.
+    var quiet = false
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.isFocused) private var focused
+
+    func makeBody(configuration: Configuration) -> some View {
+        let down = configuration.isPressed
+        let ink = quiet ? Color("RainOnSecondary") : down ? Color("RainOnPrimaryDown") : Color("RainOnPrimary")
+        let fill = quiet ? Color("RainSecondary").opacity(down ? 0.7 : 1) : down ? Color("RainPrimaryDown") : Color("RainPrimary")
+        return configuration.label
+            .rainFont(.label)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .frame(minHeight: 56)
+            .foregroundStyle(enabled ? ink : Color("RainOnInactive"))
+            .background(enabled ? fill : Color("RainInactive"), in: RoundedRectangle(cornerRadius: 28))
+            .contentShape(RoundedRectangle(cornerRadius: 28))
+            .overlay {
+                if focused {
+                    RoundedRectangle(cornerRadius: 34).strokeBorder(Color("RainFocus"), lineWidth: 3)
+                        .padding(-6).allowsHitTesting(false)
+                }
+            }
+    }
+}
+
+struct Avatar: View {
+    let name: String
+    var small = false
+
+    var body: some View {
+        Text(verbatim: String(name.prefix(1)).localizedUppercase)
+            .rainFont(small ? .preview : .initial)
+            .lineLimit(1).minimumScaleFactor(0.3)
+            .frame(width: small ? 22 : 36, height: small ? 22 : 36)
+            .foregroundStyle(Color("RainOnAvatar"))
+            .frame(width: small ? 28 : 44, height: small ? 28 : 44)
+            .background(Color("RainAvatar"), in: Circle())
+            .accessibilityHidden(true)
+    }
+}
+
+struct RainSign: View {
+    let image: String
+    @ScaledMetric(relativeTo: .footnote) private var size: CGFloat = 18
+
+    var body: some View {
+        Image(decorative: image).resizable().frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
 @MainActor
 enum Clipboard {
     static func copy(_ text: String) {

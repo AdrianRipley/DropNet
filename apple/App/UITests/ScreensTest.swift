@@ -20,12 +20,16 @@ final class ScreensTest: XCTestCase {
     func testGerman() throws { try everyScreen("de") }
     func testPortuguese() throws { try everyScreen("pt") }
 
-    #if os(iOS)
+    /// The app is told, because the simulator does not always obey in time.
     func testDark() throws {
+        #if os(iOS)
         XCUIDevice.shared.appearance = .dark
         defer { XCUIDevice.shared.appearance = .light }
-        try everyScreen("en", name: "dark")
+        #endif
+        try everyScreen("en", name: "dark", ["-dark", "YES"])
     }
+
+    #if os(iOS)
 
     func testLargeText() throws {
         try everyScreen("it", name: "large", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
@@ -67,8 +71,7 @@ final class ScreensTest: XCTestCase {
         picture("first-verified")
         press(app.buttons["close"].firstMatch)
         let message = field("message")
-        press(message)
-        message.typeText("Ciao")
+        write("Ciao", in: message)
         press(app.buttons["send"])
         XCTAssertTrue(showing("Ciao").waitForExistence(timeout: 10))
         picture("first-message")
@@ -76,12 +79,10 @@ final class ScreensTest: XCTestCase {
 
     private func give(code: String, name: String) {
         let place = field("code")
-        press(place)
-        place.typeText(code)
+        write(code, in: place)
         press(find("goOn"))
         let title = field("name")
-        press(title)
-        title.typeText(name)
+        write(name, in: title)
         press(find("add"))
     }
 
@@ -126,8 +127,7 @@ final class ScreensTest: XCTestCase {
         XCTAssertTrue(message.waitForExistence(timeout: 10), "the conversation did not open")
         if language == "en" { XCTAssertTrue(showing("Travels for 3 days").waitForExistence(timeout: 10)) }
         picture("\(name)-2-conversation")
-        press(message)
-        message.typeText("On my way")
+        write("On my way", in: message)
         press(app.buttons["send"])
         XCTAssertTrue(showing("On my way").waitForExistence(timeout: 10), "the sent message is not shown")
         picture("\(name)-3-sent")
@@ -248,6 +248,15 @@ final class ScreensTest: XCTestCase {
         #endif
     }
 
+    /// The keyboard can come late, and a tap that is lost never calls it.
+    private func write(_ text: String, in field: XCUIElement) {
+        press(field)
+        #if os(iOS)
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 10) { press(field) }
+        #endif
+        field.typeText(text)
+    }
+
     private func go(to place: String, tab: Int) {
         if app.tabBars.firstMatch.exists { return press(app.tabBars.buttons.element(boundBy: tab)) }
         // In a sidebar the icon of a row has the same identifier as its text and cannot be touched on iPad.
@@ -286,9 +295,13 @@ final class ScreensTest: XCTestCase {
     /// also complains about the parts of the system.
     private func audit(_ name: String) throws {
         var notes: [String] = []
-        try app.performAccessibilityAudit { issue in
-            notes.append("\(issue.compactDescription): \(issue.element?.debugDescription.prefix(200) ?? "")")
-            return true
+        do {
+            try app.performAccessibilityAudit { issue in
+                notes.append("\(issue.compactDescription): \(issue.element?.debugDescription.prefix(200) ?? "")")
+                return true
+            }
+        } catch where "\(error)".contains("failed to complete in time") || error.localizedDescription.contains("failed to complete in time") {
+            notes.append("The system did not finish in time: this list is not complete.") // on slow Macs
         }
         keep(XCTAttachment(string: notes.joined(separator: "\n\n")), "accessibility-\(name)")
     }

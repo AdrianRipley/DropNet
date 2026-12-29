@@ -10,8 +10,21 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         cover.watch()
+        titles()
         _ = Participation.shared
         return true
+    }
+
+    /// The system draws the titles of the pages and takes their look from here.
+    private func titles() {
+        let bar = UINavigationBar.appearance(), ink = UIColor(named: "RainText") ?? .label
+        var large: [NSAttributedString.Key: Any] = [.foregroundColor: ink], small = large
+        if let font = RainType.page.own(at: RainType.page.size) {
+            large[.font] = UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: font as UIFont)
+        }
+        if let font = RainType.name.own(at: RainType.name.size) { small[.font] = font as UIFont }
+        bar.largeTitleTextAttributes = large
+        bar.titleTextAttributes = small
     }
 }
 #else
@@ -42,6 +55,9 @@ struct DropNetApp: App {
                 .environmentObject(router)
                 .onOpenURL { router.open($0) }
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+                #if DEBUG
+                .preferredColorScheme(Participation.isDark ? .dark : nil)
+                #endif
                 #if os(macOS)
                 .frame(minWidth: 640, minHeight: 440)
                 #endif
