@@ -43,6 +43,8 @@
     <string name="permission_bluetooth">Se partecipi, il telefono cerca quelli vicini e può essere rilevato da loro.</string>
     <string name="permission_location">Posizione: questa versione di Android la chiede per cercare via Bluetooth. DropNet non legge dove ti trovi.</string>
     <string name="permission_notifications">Le notifiche segnalano quando DropNet è attivo o arriva un messaggio, senza mostrarne il testo. Puoi partecipare anche senza.</string>
+    <string name="stop_not_saved">In pausa per ora. Tocca di nuovo Ferma per salvare la scelta.</string>
+    <string name="stop_hidden">Notifiche disattivate. Per fermare la partecipazione, apri DropNet.</string>
     <string name="permissions_later">Puoi rifiutare e usare lo stesso l’app. Potrai cambiare idea nella pagina “Rete”.</string>
     <string name="only_open">Solo con l’app aperta</string>
     <string name="also_background">Anche in background</string>
@@ -254,7 +256,7 @@
     <string name="take_part">Partecipa alla rete</string>
     <string name="take_part_detail">Invia, riceve e porta messaggi quando ci sono altri telefoni vicini</string>
     <string name="background">Continua in secondo piano</string>
-    <string name="background_detail">Anche a schermo spento. Usa la batteria. Consenti le notifiche per vedere quando è attivo.</string>
+    <string name="background_detail">Anche a schermo spento. Consuma un po’ di batteria.</string>
     <string name="autostart">Riparti con il telefono</string>
     <string name="autostart_detail">Dopo un riavvio, senza aprire l’app</string>
     <string name="now_title">Ora su questo telefono</string>

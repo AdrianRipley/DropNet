@@ -16,7 +16,8 @@ def dependencies():
     for item in metadata.findall(".//{*}component"):
         yield "Maven", f"{item.get('group')}:{item.get('name')}", item.attrib["version"]
     for pin in json.loads(Path("apple/DropNetCore/Package.resolved").read_text())["pins"]:
-        yield "SwiftURL", pin["location"].removesuffix(".git"), pin["state"]["version"]
+        # The advisory database names Swift packages without a scheme.
+        yield "SwiftURL", pin["location"].removesuffix(".git").split("://", 1)[-1], pin["state"]["version"]
     for path in Path(".github").rglob("*.yml"):
         # A sub-action such as cache/restore shares the repository's commit.
         source = path.read_text()

@@ -70,7 +70,7 @@ A one-day message can travel for 18 to just under 31 hours.
 | State | Meaning |
 |---|---|
 | Waiting | No neighbour has reported storing it yet. Exporting a file does not count |
-| Travelling | At least one storage report. Reports can repeat and a neighbour can discard a copy |
+| Travelling | At least one storage report, shown as a count of times carried. Reports can repeat and a neighbour can discard a copy |
 | Delivered | A matching receipt came back. It cannot prove who made it or whether anyone read the text |
 | Expired | Time ran out without confirmation. The message may still have arrived |
 | Cancelled | Local sending stopped. A cancellation may reach other copies too late |

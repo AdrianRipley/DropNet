@@ -14,7 +14,7 @@ class Status(val text: String, val icon: Int, val problem: Boolean = false, val 
             val host = ui.host
             fun problem(text: Int, action: Int = 0, fix: () -> Unit = {}) =
                 Status(ui.getString(text), R.drawable.ic_warning, true, action, fix)
-            if (host.stopNotSaved) return problem(R.string.error_node, R.string.service_stop) { host.participate(false, false) }
+            if (host.stopNotSaved) return problem(R.string.stop_not_saved, R.string.service_stop) { host.participate(false, false) }
             if (host.identityProblem != null) return problem(R.string.status_identity, R.string.explain) { ui.open(Place.IDENTITY) }
             if (!host.participating) return problem(R.string.status_stopped, R.string.start) { host.participate(true, host.background) }
             val status = when (host.radio) {
@@ -37,7 +37,7 @@ class Status(val text: String, val icon: Int, val problem: Boolean = false, val 
                 Host.Radio.UNSUPPORTED -> problem(R.string.status_unsupported)
             }
             if (!host.stopHidden) return status
-            val warning = status.text + "\n" + ui.getString(R.string.permission_notifications)
+            val warning = status.text + "\n" + ui.getString(R.string.stop_hidden)
             return if (status.action != 0) Status(warning, status.icon, true, status.action, status.fix)
             else Status(warning, R.drawable.ic_warning, true, R.string.service_stop) { host.participate(false, false) }
         }

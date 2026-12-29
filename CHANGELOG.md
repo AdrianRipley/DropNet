@@ -57,6 +57,25 @@ computers, emulators and a virtual radio. The cryptography has had
 - CI builds the Android, Apple and computer versions, opens the Android app on emulators and lets nodes
   written in three languages meet. It also builds the C carrier and its firmware, checks downloaded
   dependencies against stored hashes and compares two builds of the Android app.
+- A person's own delivery confirmation is kept even when the receipt table is full or the envelope was
+  refused for carrying. A contact code that returns after a change must be confirmed again in every app.
+- Long conversations on Android can be read in both directions and messages off the screen stay unread.
+  Unreadable keys can be retried, damaged ones replaced on confirmation while chats are kept, and an
+  interrupted erase resumes before anything is opened.
+- Bluetooth on Android: crossed calls agree on one direction, service discovery gives up after 4 seconds
+  and leaves time for incoming calls, and **Stop** checks that the choice was saved.
+- The apps and the computer page say why nothing moves: participation paused, Bluetooth unavailable,
+  messages held until the sender is verified, no completed meeting in the last hour. A travelling message
+  shows how many times it was carried, in the same words everywhere.
+- The Apple apps start their links before housekeeping and release due confirmations first.
+- The C carrier reclaims space before an encounter, gives each neighbour a turn and stops if Bluetooth
+  cannot confirm a disconnection in time.
+- Linux looks again at once when a caller never subscribes and warns when Bluetooth address privacy is
+  off or unknown.
+- The specification and threat model describe what many changing visitors can displace from storage,
+  with a [study script](simulator/scripts/store_trial.py).
+- CI runs the minified Android app on emulators, compares version numbers and shared limits across the
+  implementations, tests virtual Bluetooth in both roles and gathers unsigned candidates on version tags.
 
 ### Fixed
 - Turning confirmations off, or removing a contact, now drops the confirmations still waiting at once, on

@@ -214,7 +214,7 @@ extension ChatMessage {
         switch state {
         case .received: return String(localized: "Received")
         case .waiting: return String(localized: "Waiting")
-        case .travelling: return String(localized: "Carried by \(takenBy)")
+        case .travelling: return String(localized: "Travelling · carried \(takenBy) times")
         case .delivered: return String(localized: "Delivered")
         case .expired: return String(localized: "Expired")
         case .cancelled: return String(localized: "Cancelled")

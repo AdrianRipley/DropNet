@@ -7,7 +7,8 @@ contacts, signing keys or decryption keys. It cannot open a message, write one,
 check who sent it or issue a delivery receipt.
 
 The **C core has been tested on Linux** with memory and loopback TCP.
-The prototype firmware compiled and linked on Zephyr 3.7.2. Bluetooth
+An earlier copy of the prototype firmware compiled and linked on Zephyr 3.7.2.
+Later firmware changes still need a build. **No board execution.** Bluetooth
 compatibility, battery life, flash endurance and timing on a microcontroller
 remain unverified.
 

@@ -44,6 +44,8 @@
     <string name="permission_bluetooth">If you take part, this phone looks for nearby phones and can be detected by them.</string>
     <string name="permission_location">Location: this version of Android asks for it to search over Bluetooth. DropNet does not read your position.</string>
     <string name="permission_notifications">Notifications show when DropNet is active or a message arrives, without its text. You can still take part without them.</string>
+    <string name="stop_not_saved">Paused for now. Tap Stop again to save this choice.</string>
+    <string name="stop_hidden">Notifications are off. To stop, open DropNet.</string>
     <string name="permissions_later">You can refuse and use the app all the same. You can change your mind under “Network”.</string>
     <string name="only_open">Only while the app is open</string>
     <string name="also_background">Also in the background</string>
@@ -104,10 +106,10 @@
     <!-- Conversation. The words for the states are fixed in docs/ARCHITECTURE.md -->
     <string name="state_received">Received</string>
     <string name="state_waiting">Waiting</string>
-    <string name="state_travelling">Carried</string>
+    <string name="state_travelling">Travelling</string>
     <plurals name="state_travelling_by">
-        <item quantity="one">Carried %d time</item>
-        <item quantity="other">Carried %d times</item>
+        <item quantity="one">Travelling · carried %d time</item>
+        <item quantity="other">Travelling · carried %d times</item>
     </plurals>
     <string name="state_delivered">Delivered</string>
     <string name="state_expired">Expired</string>
@@ -252,7 +254,7 @@
     <string name="take_part">Take part in the network</string>
     <string name="take_part_detail">Send, receive and carry messages when other phones are near</string>
     <string name="background">Keep running in the background</string>
-    <string name="background_detail">Also with the screen off. Uses battery. Allow notifications to see when it is active.</string>
+    <string name="background_detail">Also with the screen off. Uses some battery.</string>
     <string name="autostart">Start with the phone</string>
     <string name="autostart_detail">After a restart, without opening the app</string>
     <string name="now_title">On this phone now</string>

@@ -16,7 +16,6 @@ import android.database.sqlite.SQLiteDatabaseCorruptException
 import android.os.*
 import android.widget.Toast
 import org.dropnet.core.*
-import java.io.File
 import java.io.InputStream
 import java.util.zip.ZipFile
 import kotlin.random.Random
@@ -99,8 +98,9 @@ class Participation private constructor(
     private val events = ReportEvents()
     private var visible = false
     private var service = false
-    private var interrupted = prefs.all.let { it["serviceRunning"] == true || it["serviceDenied"] == true }
-    private val gate = ParticipationGate(participationMode(prefs.all)) { missingPermissions().isEmpty() }
+    private var interrupted = !Erase.pending(context) && prefs.all.let { it["serviceRunning"] == true || it["serviceDenied"] == true }
+    // An erase that was cut short clears every saved choice when storage next opens. Start paused.
+    private val gate = ParticipationGate(if (Erase.pending(context)) ParticipationMode.PAUSED else participationMode(prefs.all)) { missingPermissions().isEmpty() }
     private val mode get() = gate.mode
     internal fun eligible() = gate.eligible()
     override val stopNotSaved get() = gate.stopNotSaved
@@ -389,7 +389,7 @@ class Participation private constructor(
                 main.post {
                     if (!participating) {
                         gate.stopSaved(saved)
-                        if (!saved) notice(R.string.error_node)
+                        if (!saved) notice(R.string.stop_not_saved)
                         changed()
                     }
                 }

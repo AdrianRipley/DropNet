@@ -84,8 +84,8 @@ On Android 8–11 it asks to restart the visible service. On Android 10–11 the
 location permission, so detection may stop when foreground location access ends.
 From Android 12 a match alone does not authorise starting that service. When the service is absent, DropNet
 requests a short [expedited job](https://developer.android.com/reference/android/app/job/JobInfo.Builder#setExpedited(boolean))
-for one call with the **Stop** notification. This needs notifications enabled. The candidate stays
-in memory for a limited time. The app limits job requests to one per 30 seconds per process.
+for one call with the **Stop** notification. This needs notifications enabled. Android can hold up to three
+candidates with the request. Each expires after 15 seconds. The app limits job requests to one per 30 seconds per process.
 Android may refuse or interrupt the job. A sticky service restart or reopening the app can restore
 ordinary participation. Turning background use off cancels the scan. **Stop** also ends participation.
 
@@ -124,7 +124,10 @@ All scans filter on the DropNet service UUID. Actual timing can vary from
 * Allow three links in total, up to two incoming and two outgoing. Android 8–9 allows one
   outgoing request at a time. Low-RAM devices use one slot each way. A TX subscription can
   defer a call by 2 seconds.
-  Allow 15 seconds for setup and 10 seconds per GATT operation. Request MTU 517 and proceed
+  When calls cross, keep the first HELLO if only one caller has written, otherwise prefer the
+  smaller initiator nonce. Allow 15 seconds for setup, 4 seconds for service discovery and
+  10 seconds for other GATT operations. After a discovery or subscription timeout, wait at
+  least 5 minutes before calling that peer. Continue to answer. Request MTU 517 and proceed
   after 3 seconds without a reply, initially using 23 if the size is unknown. The MTU limits
   the data per Bluetooth operation.
   The caller requests high connection priority during exchange and restores balanced priority on close.
@@ -198,10 +201,10 @@ matches share one line with a count and the first and last times. Save reports b
 Failed outgoing calls add the time spent in each setup stage reached, in order, before `FAILED`.
 `stage` and `reason` name where and why the call ended.
 For example, the following caller connected in 420 ms. Service search was still unfinished
-10 seconds later.
+4 seconds later.
 
 ```text
-+10420 ms ble central mtu=23 sent=0 received=0 bytes=0 ms=10420 connect_ms=420 search_ms=10000 stage=search reason=stage_timeout FAILED
++4420 ms ble central mtu=23 sent=0 received=0 bytes=0 ms=4420 connect_ms=420 search_ms=4000 stage=search reason=stage_timeout stage_time=1to5s FAILED
 ```
 
 | Field | Interval on the app worker |
