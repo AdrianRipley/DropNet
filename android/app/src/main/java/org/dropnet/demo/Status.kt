@@ -14,9 +14,10 @@ class Status(val text: String, val icon: Int, val problem: Boolean = false, val 
             val host = ui.host
             fun problem(text: Int, action: Int = 0, fix: () -> Unit = {}) =
                 Status(ui.getString(text), R.drawable.ic_warning, true, action, fix)
+            if (host.stopNotSaved) return problem(R.string.error_node, R.string.service_stop) { host.participate(false, false) }
             if (host.identityProblem != null) return problem(R.string.status_identity, R.string.explain) { ui.open(Place.IDENTITY) }
             if (!host.participating) return problem(R.string.status_stopped, R.string.start) { host.participate(true, host.background) }
-            return when (host.radio) {
+            val status = when (host.radio) {
                 Host.Radio.OFF, Host.Radio.STARTING -> Status(ui.getString(R.string.status_starting), R.drawable.ic_network)
                 Host.Radio.ON -> Status(met(ui, overview), R.drawable.ic_network)
                 Host.Radio.ON_SCAN_ONLY -> Status(ui.getString(R.string.status_scan_only), R.drawable.ic_info)
@@ -35,6 +36,10 @@ class Status(val text: String, val icon: Int, val problem: Boolean = false, val 
                 Host.Radio.NO_PERMISSION -> problem(R.string.status_permission, R.string.allow) { ui.askPermissions(host.missingPermissions()) }
                 Host.Radio.UNSUPPORTED -> problem(R.string.status_unsupported)
             }
+            if (!host.stopHidden) return status
+            val warning = status.text + "\n" + ui.getString(R.string.permission_notifications)
+            return if (status.action != 0) Status(warning, status.icon, true, status.action, status.fix)
+            else Status(warning, R.drawable.ic_warning, true, R.string.service_stop) { host.participate(false, false) }
         }
 
         private fun met(ui: ScreenActivity, overview: Overview): String =

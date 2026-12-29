@@ -26,6 +26,8 @@ interface Host {
 
     /** The user's wish to take part, also when the radio cannot work right now. */
     val participating: Boolean
+    val stopNotSaved: Boolean get() = false
+    val stopHidden: Boolean get() = false
 
     /** Whether taking part goes on with the screen closed (foreground service with a notification). */
     val background: Boolean

@@ -3,10 +3,14 @@ package org.dropnet.demo
 
 import org.dropnet.core.Session
 
+// Unmeasured. Leave time to answer a peer whose service we could not find.
+internal const val DISCOVERY_MS = 4_000L
+internal const val STALLED_PAUSE_MS = 300_000L
+
 /** Monotonic time spent in each part of an outgoing call, including worker queueing. */
 internal class BleSetup(private val start: Long) {
     enum class Stage { CONNECT, SEARCH, SIZE, SUBSCRIBE, FIRST_FRAME }
-    enum class Reason { SETUP_TIMEOUT, STAGE_TIMEOUT, WRITE_TIMEOUT, REJECTED, CALLBACK, DISCONNECTED, STOPPED, ERROR }
+    enum class Reason { SETUP_TIMEOUT, STAGE_TIMEOUT, WRITE_TIMEOUT, REJECTED, CALLBACK, DISCONNECTED, STOPPED, ERROR, YIELDED }
     private val entered = LongArray(Stage.entries.size) { start }
     private var firstFrame: Long? = null
     // A timer can already be ahead of the callback in the storage queue.
@@ -27,6 +31,9 @@ internal class BleSetup(private val start: Long) {
         if (firstFrame == null && stage == Stage.FIRST_FRAME) firstFrame = now
     }
 
+    val stalled get() = (stage == Stage.SEARCH || stage == Stage.SUBSCRIBE) &&
+        (reason == Reason.STAGE_TIMEOUT || reason == Reason.SETUP_TIMEOUT)
+
     fun failed(why: Reason) { reason = why }
 
     fun arrived(which: Stage, status: Int, now: Long) {
@@ -46,7 +53,8 @@ internal class BleSetup(private val start: Long) {
                 append(' ').append(Stage.entries[i].name.lowercase()).append("_ms=").append(end - entered[i])
             }
             val phase = if (firstFrame == null) stage.name.lowercase() else "transfer"
-            reason?.let { append(" stage=$phase reason=${it.name.lowercase()}") }
+            append(" stage=$phase")
+            reason?.let { append(" reason=${it.name.lowercase()}") }
             fun callback(name: String, result: Callback?) {
                 if (result == null || result.at > now) return
                 append(" ${name}_status=${result.status}")
@@ -56,6 +64,13 @@ internal class BleSetup(private val start: Long) {
             }
             callback("search", search)
             callback("subscribe", subscribe)
+            val elapsed = now - (firstFrame ?: entered[stage.ordinal])
+            append(" stage_time=").append(when {
+                elapsed < 1000 -> "lt1s"
+                elapsed < 5000 -> "1to5s"
+                elapsed < 10_000 -> "5to10s"
+                else -> "ge10s"
+            })
         }
     }
 }
