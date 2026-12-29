@@ -59,7 +59,7 @@ abstract class ScreenActivity : Activity() {
         super.onCreate(savedInstanceState)
         host = Host.of(this)
         installation = Choices.installation(this)
-        // The list of recent apps must not show conversations.
+        // Older versions may show the last screen. FLAG_SECURE would also disable intentional screenshots.
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         @Suppress("DEPRECATION") // From Android 15 the content always reaches the edges.
         if (Build.VERSION.SDK_INT in 30..34) window.setDecorFitsSystemWindows(false)

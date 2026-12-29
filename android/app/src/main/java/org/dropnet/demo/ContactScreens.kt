@@ -4,6 +4,7 @@ package org.dropnet.demo
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -113,7 +114,7 @@ class ContactScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         return stacked(bar, page)
     }
 
-    override fun refresh() = load({ node -> node.contacts().firstOrNull { it.id == who } }, ::show)
+    override fun refresh() = load({ node -> node.contact(who) }, ::show)
 
     private fun show(found: Contact?) {
         val person = found ?: return ui.close(this)
@@ -159,8 +160,9 @@ class ContactScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
     private fun verify(shown: Contact) {
         ask({ it.verify(who, shown.shownKey) }) { done ->
             if (done) {
-                args.remove(ADDED)
+                args.putString(ADDED, AddResult.ADDED.name)
                 args.remove(SCAN)
+                page.scrollTo(0, 0)
             }
             ui.say(if (done) R.string.confirm_done else R.string.number_new)
             refresh()
@@ -239,6 +241,18 @@ class ContactScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
     }
 }
 
+/** Only copied text. Never follow a URI or send the clipboard contents to another app. */
+internal fun Context.pasteCode(take: (String) -> Unit, error: (Int) -> Unit) {
+    val clip = getSystemService(ClipboardManager::class.java).primaryClip
+    val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
+    if (text.isNullOrBlank()) return error(R.string.paste_empty)
+    val codes = Words.codes(text)
+    if (codes.size > 1) return error(R.string.paste_several)
+    val code = codes.firstOrNull() ?: text.trim(' ', '\t', '\r', '\n')
+    if (code.length != PublicIdentity.PREFIX.length + 86) return error(R.string.added_bad_code)
+    take(code)
+}
+
 /** A new contact: first the code, from the camera, the clipboard or a link, then the name. */
 class AddScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
     private lateinit var page: WideScroll
@@ -302,17 +316,11 @@ class AddScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
     private fun scan() = ui.start(Intent(ui, ScanActivity::class.java), SCAN)
 
     override fun result(request: Int, data: Intent?) {
-        if (request == SCAN) data?.getStringExtra(ScanActivity.EXTRA_TEXT)?.let { take(it, true) }
+        if (request != SCAN || data == null) return
+        data.getStringExtra(ScanActivity.EXTRA_TEXT)?.let { take(it, !data.getBooleanExtra(ScanActivity.PASTED, false)) }
     }
 
-    private fun paste() {
-        val clip = ui.getSystemService(ClipboardManager::class.java).primaryClip
-        // Only a text that is there: an address would have to be read from another app, which can take its time.
-        val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
-        if (text.isNullOrBlank()) return say(text(R.string.paste_empty))
-        val codes = Words.codes(text)
-        if (codes.size > 1) say(text(R.string.paste_several)) else take(codes.firstOrNull() ?: text, false)
-    }
+    private fun paste() = ui.pasteCode({ take(it, false) }, { say(text(it)) })
 
     /** Keeps the code only if the whole text is one: a problem with it is told now, not after the name was written. */
     private fun take(text: String, live: Boolean) {
@@ -471,6 +479,7 @@ class IdentityScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
     private lateinit var page: WideScroll
     private lateinit var title: TextView
     private lateinit var text: TextView
+    private lateinit var retry: Button
     private lateinit var replace: Button
     override val lowerEdge: View get() = page
 
@@ -478,6 +487,18 @@ class IdentityScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         page = ui.page {
             title = words("", R.style.Words_Title, 8).also(::heading)
             text = words("", above = 12)
+            retry = button(R.string.identity_retry, above = 16) {
+                retry.isEnabled = false
+                replace.isEnabled = false
+                ui.host.retryIdentity { ok ->
+                    if (ui.has(this@IdentityScreen)) {
+                        retry.isEnabled = true
+                        replace.isEnabled = true
+                        if (!ok) ui.say(R.string.error_node)
+                        refresh()
+                    }
+                }
+            }
             replace = button(R.string.identity_new, icon = R.drawable.ic_lock, above = 24) { confirm() }
         }
         return stacked(Bar(ui, ui.getText(R.string.identity_title), true), page)
@@ -496,10 +517,12 @@ class IdentityScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         setTitle(R.string.identity_new_title)
         setMessage(R.string.identity_new_text)
         setPositiveButton(R.string.identity_new) { _, _ ->
+            retry.isEnabled = false
             replace.isEnabled = false
             ui.host.replaceIdentity { ok ->
                 if (!ui.isDestroyed) ui.say(if (ok) R.string.identity_new_done else R.string.identity_new_failed)
                 if (ui.has(this@IdentityScreen)) {
+                    retry.isEnabled = true
                     replace.isEnabled = true
                     refresh()
                 }

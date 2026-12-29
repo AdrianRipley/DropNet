@@ -85,7 +85,12 @@ private class InteropNode(folder: File) {
         }
         "verify" -> mapOf("ok" to (node.contacts().firstOrNull { it.id == order.long("contact") }?.let { node.verify(it.id, it.shownKey) } ?: false))
         "remove" -> emptyMap<String, Any?>().also { node.removeContact(order.long("contact")) }
-        "send" -> mapOf("result" to node.send(order.long("contact"), order["text"] as String, order.int("days")).name.lowercase())
+        // The interop API follows the Python node, which raises errors for these two failures.
+        "send" -> when (val result = node.send(order.long("contact"), order["text"] as String, order.int("days"))) {
+            SendResult.KEY_UNAVAILABLE -> mapOf("error" to "no room for a current receive key")
+            SendResult.SAVE_FAILED -> mapOf("error" to "could not save message")
+            else -> mapOf("result" to result.name.lowercase())
+        }
         "messages" -> mapOf("messages" to node.messages(order.long("contact"), 1_000).map {
             mapOf("id" to it.id, "text" to it.text, "created" to it.created, "expires" to it.expires, "state" to it.state.name.lowercase(),
                 "taken_by" to it.takenBy)

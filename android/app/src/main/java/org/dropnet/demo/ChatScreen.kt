@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package org.dropnet.demo
 
+import android.graphics.Rect
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.ViewTreeObserver
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -17,6 +19,7 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
+import org.dropnet.core.Boundary
 import org.dropnet.core.ChatMessage
 import org.dropnet.core.Contact
 import org.dropnet.core.ContactState
@@ -26,15 +29,20 @@ import org.dropnet.core.SendResult
 
 /** The messages with one contact and the field to write the next one. */
 class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
-    private class Data(val contact: Contact?, val messages: List<ChatMessage>, val identity: Boolean, val overview: Overview)
+    private class Data(val boundary: Boundary?, val contact: Contact?, val messages: List<ChatMessage>, val identity: Boolean, val overview: Overview)
 
     val contact = args.getLong(CONTACT)
-    private var limit = args.getInt(LIMIT, PAGE)
+    @Volatile private var boundary = if (args.containsKey(EDGE_ID))
+        Boundary(args.getLong(EDGE_TIME), args.getLong(EDGE_ID), args.getBoolean(FORWARD)) else null
+    private var displayed = boundary
+    private val seen = mutableSetOf<Long>()
+    private lateinit var forward: Button
     private lateinit var bar: Bar
     private val list = WideList(ui)
     private val head = Column(ui)
     private val foot = Column(ui)
     private val status = StatusLine(ui)
+    private lateinit var help: TextView
     private lateinit var hint: TextView
     private val adapter = MessageAdapter()
     private lateinit var older: Button
@@ -58,7 +66,7 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         bar.button(R.drawable.ic_info, R.string.contact_details) { ui.open(Place.CONTACT, ContactScreen.args(contact)) }
 
         head.setPadding(ui.dp(20), 0, ui.dp(20), 0)
-        older = head.button(R.string.messages_older, R.style.Action_Quiet) { limit += PAGE; args.putInt(LIMIT, limit); refresh() }
+        older = head.button(R.string.messages_older, R.style.Action_Quiet) { move(messages.firstOrNull(), false) }
         empty = head.put(Column(ui)).apply {
             emptyText = words("", above = 24)
             button(R.string.my_code_show, R.style.Action_Quiet, R.drawable.ic_qr, 20) { ui.open(Place.MY_CODE) }
@@ -69,8 +77,12 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         list.setPadding(0, 0, 0, ui.dp(8))
         list.addHeaderView(head, null, false)
         foot.setPadding(ui.dp(20), 0, ui.dp(20), 0)
+        forward = foot.button(R.string.messages_newer, R.style.Action_Quiet) { move(messages.lastOrNull(), true) }
+        forward.visibility = View.GONE
         foot.put(status, 8)
         hint = foot.point(R.drawable.ic_info, "", R.style.Words_Soft)
+        help = foot.words(R.string.message_help, R.style.Words_Soft)
+        help.visibility = View.GONE
         // Without words their signs would show alone until the messages are read.
         status.visibility = View.GONE
         hint.visibility = View.GONE
@@ -79,6 +91,18 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         list.transcriptMode = AbsListView.TRANSCRIPT_MODE_NORMAL
         list.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> if (waiting) { waiting = false; list.post(::refresh) } }
         list.adapter = adapter
+        list.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            private val listener = ViewTreeObserver.OnDrawListener { markVisible() }
+            private val focus = ViewTreeObserver.OnWindowFocusChangeListener { if (it) list.invalidate() }
+            override fun onViewAttachedToWindow(view: View) {
+                view.viewTreeObserver.addOnDrawListener(listener)
+                view.viewTreeObserver.addOnWindowFocusChangeListener(focus)
+            }
+            override fun onViewDetachedFromWindow(view: View) {
+                view.viewTreeObserver.removeOnDrawListener(listener)
+                view.viewTreeObserver.removeOnWindowFocusChangeListener(focus)
+            }
+        })
         list.setOnItemClickListener { _, _, position, _ -> messages.getOrNull(position - list.headerViewsCount)?.let(::details) }
         list.setOnItemLongClickListener { _, _, position, _ ->
             messages.getOrNull(position - list.headerViewsCount)?.let { details(it); true } ?: false
@@ -88,7 +112,7 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
             setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_down, 0, 0, 0)
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             visibility = View.GONE
-            setOnClickListener { visibility = View.GONE; toEnd() }
+            setOnClickListener { visibility = View.GONE; latest() }
         }
         val body = FrameLayout(ui).apply {
             addView(list)
@@ -124,13 +148,16 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
     override fun refresh() {
         composer.show(Memory.drafts[contact].orEmpty())
         load({ node ->
-            val person = node.contacts().firstOrNull { it.id == contact }
-            val found = if (person == null) emptyList() else node.messages(contact, limit)
-            Data(person, found, node.me != null, node.overview())
+            val edge = boundary
+            val person = node.contact(contact)
+            val found = if (person == null) emptyList() else node.messages(contact, PAGE + 1, edge)
+            Data(edge, person, found, node.me != null, node.overview())
         }, ::show)
     }
 
     private fun show(data: Data) {
+        if (data.boundary != boundary) return
+        if (data.messages.isEmpty() && data.boundary != null) return latest()
         val person = data.contact ?: return ui.close(this)
         name = person.name
         bar.title.text = name
@@ -146,25 +173,66 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         val anchorView = list.getChildAt(maxOf(0, list.headerViewsCount - list.firstVisiblePosition))
         val offset = anchorView?.top ?: 0
 
-        messages = data.messages
-        older.visibility = if (messages.size >= limit) View.VISIBLE else View.GONE
+        val switching = displayed != data.boundary
+        displayed = data.boundary
+        val ahead = data.boundary?.newer == true
+        val extra = data.messages.size > PAGE
+        messages = if (ahead) data.messages.take(PAGE) else data.messages.takeLast(PAGE)
+        seen.retainAll(messages.mapTo(HashSet()) { it.id })
+        older.visibility = if (ahead || extra) View.VISIBLE else View.GONE
+        val hasNewer = if (ahead) extra else data.boundary != null
+        forward.visibility = if (hasNewer) View.VISIBLE else View.GONE
+        help.visibility = if (messages.isNotEmpty() && !hasNewer) View.VISIBLE else View.GONE
         empty.visibility = if (messages.isEmpty()) View.VISIBLE else View.GONE
         emptyText.text = text(R.string.chat_empty, name)
         showNext(data)
         adapter.notifyDataSetChanged()
 
-        val arrived = !firstTime && messages.lastOrNull()?.let { new -> before.none { it.id == new.id } } == true
-        if (atEnd && messages.isNotEmpty()) toEnd()
+        val arrived = !switching && !firstTime && messages.lastOrNull()?.let { new -> before.none { it.id == new.id } } == true
+        if (switching) {
+            newer.visibility = View.GONE
+            if (ahead) list.setSelection(list.headerViewsCount) else toEnd()
+        } else if (atEnd && messages.isNotEmpty()) toEnd()
         else {
             val index = messages.indexOfFirst { it.id == anchor }
             if (index >= 0) list.setSelectionFromTop(index + list.headerViewsCount, offset)
             if (arrived && messages.last().state == MessageState.RECEIVED) newer.visibility = View.VISIBLE
         }
-        if (!firstTime) announce(before, arrived)
+        if (!firstTime && !switching) announce(before, arrived)
         firstTime = false
-        // Only what has come to the screen counts as read.
-        val last = messages.lastOrNull { it.state == MessageState.RECEIVED } ?: return
-        if (ui.shows(this)) ask({ it.markRead(contact, last.id) }) {}
+    }
+
+    private fun move(row: ChatMessage?, ahead: Boolean) {
+        if (row == null) return
+        boundary = Boundary(row.received, row.id, ahead)
+        args.putLong(EDGE_TIME, row.received)
+        args.putLong(EDGE_ID, row.id)
+        args.putBoolean(FORWARD, ahead)
+        refresh()
+    }
+
+    private fun latest() {
+        boundary = null
+        args.remove(EDGE_ID)
+        firstTime = true
+        refresh()
+    }
+
+    // ListView also binds rows for measurement. Only a drawn text area in the foreground counts.
+    private val visible = Rect()
+    private fun markVisible() {
+        if (!ui.shows(this) || !list.hasWindowFocus() || !list.isShown) return
+        val ids = buildList {
+            for (index in 0 until list.childCount) {
+                val row = list.getChildAt(index)
+                val message = row.tag as? ChatMessage ?: continue
+                if (message.unread && message.id !in seen && row.findViewById<View>(R.id.text).getGlobalVisibleRect(visible))
+                    add(message.id)
+            }
+        }
+        if (ids.isEmpty()) return
+        seen.addAll(ids)
+        ui.host.ask({ it.markRead(contact, ids) }) { if (it.isFailure) seen.removeAll(ids.toSet()) }
     }
 
     /**
@@ -176,11 +244,14 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         val open = data.identity && data.contact?.state == ContactState.VERIFIED
         val going = messages.lastOrNull { it.state != MessageState.RECEIVED && it.currentCode == true }?.state
             ?.takeIf { open && Words.onItsWay(it) }
-        val missing = Status.of(ui, data.overview).takeIf { open && it.problem && messages.any { m -> m.state == MessageState.WAITING && m.currentCode == true } }
+        val missing = Status.of(ui, data.overview).takeIf {
+            open && (it.problem || data.overview.encounters == 0) &&
+                messages.any { m -> Words.onItsWay(m.state) && m.currentCode == true }
+        }
         val met = messages.any { it.currentCode == true && (it.state == MessageState.RECEIVED || it.state == MessageState.DELIVERED) }
         status.visibility = if (missing == null) View.GONE else View.VISIBLE
         missing?.let(status::show)
-        hint.visibility = if (going == null || met || missing != null) View.GONE else View.VISIBLE
+        hint.visibility = if (going == null || met || missing?.problem == true) View.GONE else View.VISIBLE
         hint.text = text(if (going == MessageState.TRAVELLING) R.string.chat_travelling else R.string.chat_waiting, name)
     }
 
@@ -268,7 +339,7 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
             if (result == SendResult.SAVED && Memory.drafts[contact] == written) Memory.drafts.remove(contact)
             if (ui.has(screen)) {
                 composer.show(Memory.drafts[contact].orEmpty())
-                if (result == SendResult.SAVED) { toEnd(); firstTime = true; refresh() }
+                if (result == SendResult.SAVED) latest()
                 else ui.say(if (result == null) R.string.error_node else Words.notSent(result))
             } else Memory.listener?.invoke()
         }
@@ -283,6 +354,7 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
         override fun getView(position: Int, old: View?, parent: ViewGroup): View {
             val message = messages[position]
             val view = old ?: ui.layoutInflater.inflate(R.layout.message, parent, false)
+            view.tag = message
             val mine = message.state != MessageState.RECEIVED
             val day = view.findViewById<TextView>(R.id.day)
             val newDay = position == 0 || !Words.sameDay(messages[position - 1].received, message.received)
@@ -320,7 +392,9 @@ class ChatScreen(ui: ScreenActivity, args: Bundle) : Screen(ui, args) {
 
     companion object {
         private const val CONTACT = "contact"
-        private const val LIMIT = "limit"
+        private const val EDGE_TIME = "edge_time"
+        private const val EDGE_ID = "edge_id"
+        private const val FORWARD = "forward"
         private const val PAGE = 200
         fun args(contact: Long) = Bundle().apply { putLong(CONTACT, contact) }
     }

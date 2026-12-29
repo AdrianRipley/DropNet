@@ -165,11 +165,15 @@ object PlatformCheck {
         val file = File(context.noBackupFilesDir, "identity_v1.bin")
         val bytes = file.readBytes()
         file.writeBytes(bytes.copyOf(12))
-        check(runCatching { IdentityStore.loadOrCreate(context) }.isFailure)
-        check(runCatching { IdentityStore.loadOrCreate(context, true) }.isFailure)
-        check(file.length() == 12L)
+        repeat(2) { check(runCatching { IdentityStore.loadOrCreate(context) }.exceptionOrNull() is IdentityStore.Lost) }
+        check(file.readBytes().contentEquals(bytes.copyOf(12)))
         file.writeBytes(bytes)
+        // Even a confirmation already on screen cannot replace a key that has come back.
+        check(runCatching { IdentityStore.loadOrCreate(context, true) }.isFailure)
         check(IdentityStore.loadOrCreate(context).public == first)
+        file.writeBytes(bytes.copyOf(12))
+        val recovered = IdentityStore.loadOrCreate(context, true).public
+        check(recovered != first && IdentityStore.loadOrCreate(context).public == recovered)
         check(file.delete())
         check(runCatching { IdentityStore.loadOrCreate(context) }.exceptionOrNull() is IdentityStore.Lost)
         check(IdentityStore.loadOrCreate(context, true).public != first)

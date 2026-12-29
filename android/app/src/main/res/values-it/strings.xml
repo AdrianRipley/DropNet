@@ -108,9 +108,9 @@
     <string name="state_waiting">In attesa</string>
     <string name="state_travelling">In viaggio</string>
     <plurals name="state_travelling_by">
-        <item quantity="one">In viaggio · %d conferma di custodia</item>
-        <item quantity="many">In viaggio · %d conferme di custodia</item>
-        <item quantity="other">In viaggio · %d conferme di custodia</item>
+        <item quantity="one">In viaggio · %d passaggio</item>
+        <item quantity="many">In viaggio · %d passaggi</item>
+        <item quantity="other">In viaggio · %d passaggi</item>
     </plurals>
     <string name="state_delivered">Consegnato</string>
     <string name="state_expired">Scaduto</string>
@@ -118,8 +118,8 @@
     <string name="earlier_code">Codice precedente · %s</string>
     <string name="unknown_code">Codice sconosciuto · %s</string>
     <string name="meaning_received">Questo messaggio è stato scritto per te. I telefoni che l’hanno portato non potevano leggerlo.</string>
-    <string name="meaning_waiting">Nessun telefono ha ancora segnalato di aver salvato una copia. Una potrebbe già essere in viaggio.</string>
-    <string name="meaning_travelling">Almeno un telefono ha segnalato di aver salvato una copia. Le segnalazioni possono ripetersi e non confermano la consegna.</string>
+    <string name="meaning_waiting">Nessun telefono ha ancora confermato di aver preso una copia. Una potrebbe già essere in viaggio.</string>
+    <string name="meaning_travelling">Almeno un telefono ha preso una copia. Lo stesso telefono può contare più volte. La consegna non è ancora confermata.</string>
     <string name="meaning_delivered">È tornata la conferma di consegna di questo messaggio. Non dice se qualcuno lo ha letto.</string>
     <string name="meaning_expired">Il tempo è finito e non è tornata nessuna conferma. Potrebbe essere arrivato lo stesso.</string>
     <string name="meaning_cancelled">L’annullamento chiede ai telefoni di scartare le copie. Quelle già passate ad altri possono ancora arrivare.</string>
@@ -157,9 +157,9 @@
     <string name="lifetime_1">Per qualcosa che domani non serve più</string>
     <string name="lifetime_3">Va bene quasi sempre</string>
     <string name="lifetime_7">Più possibilità di arrivare</string>
-    <string name="chat_empty">Tu e %1$s dovete scansionare i codici a vicenda. Se li avete inviati come testo, verificate entrambi i numeri.</string>
+    <string name="chat_empty">Ora anche %1$s deve aggiungerti e verificarti. Mostra il tuo codice o confrontate entrambi i numeri.</string>
     <string name="chat_waiting">Se %1$s è qui con te, può volerci qualche minuto. Dopo dieci, controllate su entrambi i telefoni: DropNet aperta, “Partecipa alla rete” attiva, Bluetooth acceso. Fino ad Android 11 serve accesa anche la posizione.</string>
-    <string name="chat_travelling">Un telefono ha segnalato di aver salvato una copia. Tu e %1$s vi siete verificati a vicenda? La conferma può impiegare più di un’ora a tornare.</string>
+    <string name="chat_travelling">Un telefono ha preso una copia. Tu e %1$s vi siete verificati a vicenda? La conferma può impiegare più di un’ora a tornare.</string>
     <string name="chat_pending">Non puoi ancora scrivere a %1$s. Prima controlla che il codice sia davvero di %1$s: altrimenti i tuoi messaggi potrebbe leggerli qualcun altro.</string>
     <string name="chat_changed">Verifica di nuovo il codice di %1$s prima di scrivere. Le copie già passate ad altri possono ancora arrivare al vecchio telefono.</string>
     <string name="chat_draft_kept">Il testo già scritto resta conservato.</string>
@@ -254,7 +254,7 @@
     <string name="take_part">Partecipa alla rete</string>
     <string name="take_part_detail">Invia, riceve e porta messaggi quando ci sono altri telefoni vicini</string>
     <string name="background">Continua in secondo piano</string>
-    <string name="background_detail">Anche a schermo spento, con una notifica fissa. Consuma un po’ di batteria.</string>
+    <string name="background_detail">Anche a schermo spento. Usa la batteria. Consenti le notifiche per vedere quando è attivo.</string>
     <string name="autostart">Riparti con il telefono</string>
     <string name="autostart_detail">Dopo un riavvio, senza aprire l’app</string>
     <string name="now_title">Ora su questo telefono</string>
@@ -281,7 +281,7 @@
         <item quantity="many">%d tuoi messaggi in viaggio</item>
         <item quantity="other">%d tuoi messaggi in viaggio</item>
     </plurals>
-    <string name="space_used">%s di spazio usato</string>
+    <string name="space_used">%s per buste salvate e ricevute condivise, chat escluse</string>
     <string name="files_title">File</string>
     <string name="files_text">Il testo dei messaggi è cifrato. Dimensioni, scadenze e ricevute sono visibili. I file possono contenere copie per altri. Per restare offline scegli una cartella locale. Alcuni servizi sincronizzano online.</string>
     <string name="import_row">Importa un file</string>
@@ -364,10 +364,10 @@
 
     <!-- Problems with the keys -->
     <string name="identity_title">Chiavi di questo telefono</string>
-    <string name="identity_lost_title">Le chiavi sono andate perse</string>
-    <string name="identity_lost_text">Le chiavi che aprono i tuoi messaggi erano protette da questo telefono e non si possono più recuperare. Può succedere dopo un ripristino del blocco schermo o un guasto del sistema.\n\nI messaggi e i contatti già presenti restano. Non puoi scrivere né ricevere messaggi nuovi, ma il telefono porta ancora quelli degli altri.\n\nCon chiavi nuove avrai un codice nuovo: ogni tuo contatto dovrà verificarlo di nuovo.</string>
+    <string name="identity_lost_title">Chiavi mancanti o danneggiate</string>
+    <string name="identity_lost_text">Non puoi inviare o aprire nuovi messaggi. Le chat e i contatti restano qui. Il telefono continua a portare i messaggi degli altri. Riprova prima di creare una nuova identità.</string>
     <string name="identity_unreadable_title">Per ora le chiavi non si possono leggere</string>
-    <string name="identity_unreadable_text">Sono ancora su questo telefono, ma il sistema non le consegna. Riavvia il telefono e riapri DropNet.\n\nNon disinstallare l’app e non cancellarne i dati: perderesti le chiavi per sempre. Intanto il telefono porta ancora i messaggi degli altri.</string>
+    <string name="identity_unreadable_text">Ora non puoi inviare o aprire nuovi messaggi. Le chat e i contatti restano qui. Riprova o riavvia il telefono. Non disinstallare l’app e non cancellarne i dati.</string>
     <string name="identity_new">Crea una nuova identità</string>
     <string name="identity_new_title">Creare chiavi nuove?</string>
     <string name="identity_new_text">Il tuo codice cambia. I messaggi ancora in viaggio verso il vecchio codice non si potranno mai aprire, e ogni contatto dovrà rifare la verifica.</string>
@@ -383,4 +383,9 @@
     <string name="licence_zxing_detail">Codici QR · Apache License 2.0</string>
     <string name="licence_kotlin_detail">Linguaggio di programmazione · Apache License 2.0</string>
     <string name="licence_font_detail">Carattere tipografico · SIL Open Font License 1.1</string>
+    <string name="messages_newer">Mostra messaggi più recenti</string>
+    <string name="identity_retry">Riprova a leggere le chiavi</string>
+    <string name="send_key_unavailable">Invio non riuscito. Una chiave non è disponibile. Controlla data e ora e riprova.</string>
+    <string name="send_failed">Non è stato possibile salvare il messaggio. Riprova.</string>
+    <string name="message_help">Tocca un messaggio per vedere dettagli e opzioni.</string>
 </resources>

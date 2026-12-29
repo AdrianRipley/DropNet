@@ -29,6 +29,7 @@ internal object Sql {
 
     const val HAS_META = "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'meta'"
     const val META_GET = "SELECT value FROM meta WHERE name = ?"
+    const val META_DELETE = "DELETE FROM meta WHERE name = ?"
     const val META_SET = "INSERT OR REPLACE INTO meta(name, value) VALUES(?, ?)"
 
     /** Both answer with a row, so they go through `query`, outside any transaction. */
@@ -105,11 +106,19 @@ internal object Sql {
 
     const val MESSAGE_ADD_CODE = "ALTER TABLE message ADD COLUMN current_code INTEGER"
     const val PREVIOUS_CODE = "UPDATE message SET current_code = 0 WHERE contact = ? AND current_code = 1"
-    private const val MESSAGE_COLUMNS = "id, contact, mine, body, created, received, expires, state, taken, unsupported, envelope, secret, current_code"
+    private const val MESSAGE_COLUMNS = "message.id, contact, mine, body, created, received, expires, message.state, taken, " +
+        "unsupported, envelope, secret, current_code, unread"
+    // The contact index supplies the last row, including the row id tie-breaker, without loading every body.
+    const val CHATS = "SELECT $MESSAGE_COLUMNS, c.id, name, ed, x, c.state, pending_ed, pending_x, receive_key, receive_last, " +
+        "(SELECT count(*) FROM message WHERE contact = c.id AND unread = 1) FROM contact AS c " +
+        "LEFT JOIN message ON message.id = (SELECT id FROM message WHERE contact = c.id ORDER BY received DESC, id DESC LIMIT 1) " +
+        "ORDER BY name LIMIT 10000"
     const val MESSAGE_INSERT = "INSERT OR IGNORE INTO message(contact, mine, body, created, received, expires, envelope, secret, state, " +
         "taken, unread, unsupported, current_code) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 1)"
     /** Own messages have their time of writing in `received`, the others their time of arrival. */
     const val MESSAGES = "SELECT $MESSAGE_COLUMNS FROM message WHERE contact = ? ORDER BY received DESC, id DESC LIMIT ?"
+    const val OLDER = "SELECT $MESSAGE_COLUMNS FROM message WHERE contact = ? AND (received, id) < (?, ?) ORDER BY received DESC, id DESC LIMIT ?"
+    const val NEWER = "SELECT $MESSAGE_COLUMNS FROM message WHERE contact = ? AND (received, id) > (?, ?) ORDER BY received, id LIMIT ?"
     const val MESSAGE = "SELECT $MESSAGE_COLUMNS FROM message WHERE id = ?"
     const val MESSAGE_STATE = "UPDATE message SET state = ?, secret = NULL WHERE id = ?"
     const val MESSAGE_CLOSED = "UPDATE message SET state = ?, secret = NULL WHERE envelope = ? AND mine = 1 AND state = ?"
@@ -121,8 +130,7 @@ internal object Sql {
     const val ON_WAY_COUNT = "SELECT count(*), ifnull(sum(taken > 0), 0) FROM message WHERE mine = 1 AND state = ? AND expires > ?"
     const val LAST_WRITTEN = "SELECT max(created) FROM message WHERE mine = 1"
     const val UNREAD = "SELECT count(*) FROM message WHERE unread = 1"
-    const val UNREAD_OF = "SELECT count(*) FROM message WHERE contact = ? AND unread = 1"
-    const val MARK_READ = "UPDATE message SET unread = 0 WHERE contact = ? AND id <= ? AND unread = 1"
+    const val MARK_READ = "UPDATE message SET unread = 0 WHERE contact = ? AND id = ? AND unread = 1"
 
     const val KEYS = "SELECT public, last_hour, due_seen FROM receive_key ORDER BY last_hour DESC LIMIT ${Limits.RECEIVE_KEYS}"
     const val KEY_INSERT = "INSERT INTO receive_key(public, last_hour, due_seen) VALUES(?, ?, NULL)"
@@ -375,11 +383,12 @@ internal class Known(val contact: Contact, val receiveKey: ByteArray?, val recei
 internal fun Db.count(sql: String, vararg args: Any?): Int = query(sql, *args) { it.long(0) }.single().toInt()
 
 /** A row that cannot be read as a contact is left out. */
-private fun known(row: Db.Row): Known? = runCatching {
-    val pending = if (row.isNull(5)) null else PublicIdentity(row.bytes(5), row.bytes(6))
-    Known(Contact(row.long(0), row.text(1), PublicIdentity(row.bytes(2), row.bytes(3)), ContactState.values()[row.long(4).toInt()], pending),
-        if (row.isNull(7)) null else row.bytes(7), if (row.isNull(8)) 0 else row.long(8))
+internal fun known(row: Db.Row, start: Int = 0): Known? = runCatching {
+    val pending = if (row.isNull(start + 5)) null else PublicIdentity(row.bytes(start + 5), row.bytes(start + 6))
+    Known(Contact(row.long(start), row.text(start + 1), PublicIdentity(row.bytes(start + 2), row.bytes(start + 3)),
+        ContactState.entries[row.long(start + 4).toInt()], pending),
+        if (row.isNull(start + 7)) null else row.bytes(start + 7), if (row.isNull(start + 8)) 0 else row.long(start + 8))
 }.getOrNull()
 
-internal fun Db.contacts(): List<Known> = query(Sql.CONTACTS, row = ::known).filterNotNull()
-internal fun Db.contact(id: Long): Known? = query(Sql.CONTACT_BY_ID, id, row = ::known).firstOrNull()
+internal fun Db.contacts(): List<Known> = query(Sql.CONTACTS) { known(it) }.filterNotNull()
+internal fun Db.contact(id: Long): Known? = query(Sql.CONTACT_BY_ID, id) { known(it) }.firstOrNull()
