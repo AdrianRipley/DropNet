@@ -49,7 +49,7 @@ struct AddContactView: View {
     /// The contact with this name and another code: is it the same person?
     @State private var known: Contact?
     @State private var scannedChange: Contact?
-    /// The keyboard goes away with a button, or it would cover what the app answers.
+    /// The keyboard goes away when an answer appears under a button, or it would cover it.
     @FocusState private var typing: Bool
 
     init(start: Start) {
@@ -129,9 +129,8 @@ struct AddContactView: View {
                     .accessibilityIdentifier("code")
                 Button("Paste") { if let text = Clipboard.text { pasted = text } }.rainFont(.label)
                 Button("Go on") {
-                    typing = false
                     if let code = contactCode(pasted) { problem = nil; step = .name(code: code, scanned: false) }
-                    else { problem = .invalidCode }
+                    else { typing = false; problem = .invalidCode }
                 }
                 .buttonStyle(RainAction())
                 .disabled(pasted.isEmpty)
