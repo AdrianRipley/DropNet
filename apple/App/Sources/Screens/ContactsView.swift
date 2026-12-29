@@ -30,14 +30,26 @@ struct ContactsView: View {
                 #endif
                 .disabled(node.me == nil)
                 .accessibilityIdentifier("myCode")
+            } footer: {
+                if node.me == nil { Text("The keys of this device cannot be used now. See Network.").rainFont(.detail) }
+            }
+            // On its own, so that the row above keeps its round shape.
+            Section {
                 NavigationLink { SeveralContactsView() } label: {
-                    Label("Write to several contacts", systemImage: "person.2").rainFont(.label)
+                    Label { Text("Write to several contacts") } icon: {
+                        Image(systemName: "person.2")
+                            #if os(macOS)
+                            .padding(.trailing, 12)
+                            #endif
+                    }
+                    .rainFont(.label)
+                    #if os(macOS)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    #endif
                 }
                 .disabled(node.me == nil)
                 .accessibilityIdentifier("writeSeveral")
                 .rainRow()
-            } footer: {
-                if node.me == nil { Text("The keys of this device cannot be used now. See Network.").rainFont(.detail) }
             }
             Section {
                 ForEach(contacts) { contact in
@@ -358,7 +370,7 @@ private struct SeveralContactsView: View {
         .rainList()
         .safeAreaInset(edge: .bottom) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Messages to send: \(selected.count)").rainFont(.label)
+                Text("Messages to send: \(selected.count)").rainFont(.label).foregroundStyle(Color("RainText"))
                     .accessibilityIdentifier("sendCount")
                 if let problem { Text(problem).rainFont(.detail) }
                 MessageComposer(recipients: selected, text: $text, sending: $sending, problem: $problem) { _ in
