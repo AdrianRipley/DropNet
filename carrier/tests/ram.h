@@ -9,7 +9,7 @@ typedef struct {
     uint64_t wall, now;
     uint32_t seed;
     int64_t cut;
-    unsigned changes, erases[2];
+    unsigned changes, writes, erases[2];
     bool no_rng;
 } device;
 
@@ -52,6 +52,7 @@ static bool change(device *d, uint32_t pos, const byte *data, size_t n)
 
 static bool save(void *arg, uint32_t pos, const byte *p, size_t n)
 {
+    ((device *)arg)->writes++;
     return change(arg,pos,p,n);
 }
 
