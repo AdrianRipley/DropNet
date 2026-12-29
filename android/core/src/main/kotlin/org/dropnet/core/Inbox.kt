@@ -200,7 +200,8 @@ internal class Inbox(private val db: Db, private val identity: LocalIdentity?, p
      */
     fun rotate(now: Long) {
         if (identity == null) return
-        discardIncompleteKey()
+        // A cleanup that fails keeps its marker for the next turn. The keys already here still load, and no new one is made.
+        val cleaned = try { discardIncompleteKey(); true } catch (_: Exception) { false }
         val hour = now / HOUR_MILLIS
         rotationHour = hour
         val confirmed = clock.confirmed(now)
@@ -232,7 +233,7 @@ internal class Inbox(private val db: Db, private val identity: LocalIdentity?, p
         complete = waiting.isEmpty()
         // One that may come back still counts as the pair of its week: another at every failure would take all the places.
         val current = newest(here.map { it.first } + waiting)
-        if (kept.size < Limits.RECEIVE_KEYS && (current == null || hour - (current.second - RECEIVE_KEY_HOURS) >= Limits.NEW_KEY_HOURS)) {
+        if (cleaned && kept.size < Limits.RECEIVE_KEYS && (current == null || hour - (current.second - RECEIVE_KEY_HOURS) >= Limits.NEW_KEY_HOURS)) {
             val private = X25519PrivateKeyParameters(random).encoded
             try {
                 val made = Sealing.publicOf(private) to hour + RECEIVE_KEY_HOURS

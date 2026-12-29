@@ -58,7 +58,10 @@ object IdentityStore {
                 return record(previous)
             }
         }
-        if (!replaceLost && (exists || recorded != null || wrapped)) throw Lost()
+        // A first start cut short leaves a wrapping key and nothing else: no file, no record and no history.
+        val unfinished = wrapped && !exists && recorded == null &&
+            listOf("dropnet4.sqlite", "dropnet.sqlite", "dropnet-old.sqlite").none { context.getDatabasePath(it).exists() }
+        if (!replaceLost && !unfinished && (exists || recorded != null || wrapped)) throw Lost()
         // Never pair old ciphertext with a new alias. A damaged file with its own key stays until atomic rename.
         if (exists && key == null) check(file.delete()) { "cannot remove the lost identity" }
         val wrapping = key ?: generateKey()

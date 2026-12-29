@@ -159,7 +159,7 @@ internal class BleLink(
 
     private fun fail(why: Reason) {
         aborted = true
-        setup?.failed(why)
+        setup?.failed(why, SystemClock.elapsedRealtime())
         close()
     }
 

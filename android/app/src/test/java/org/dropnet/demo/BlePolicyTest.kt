@@ -333,6 +333,19 @@ class BlePolicyTest {
         assertTrue(single.receive(fast.write(517)))
     }
 
+    @Test fun overallLimitAfterSlowConnectionDoesNotHoldOffThePeer() {
+        for (spent in listOf(DISCOVERY_MS - 1 to false, DISCOVERY_MS to true)) {
+            val setup = BleSetup(0)
+            setup.advance(Stage.SEARCH, 15_000 - spent.first)
+            setup.failed(Reason.SETUP_TIMEOUT, 15_000)
+            assertEquals(spent.second, setup.stalled)
+        }
+        val setup = BleSetup(0)
+        setup.advance(Stage.SEARCH, 100)
+        setup.failed(Reason.STAGE_TIMEOUT, 100 + DISCOVERY_MS)
+        assertTrue(setup.stalled)
+    }
+
     @Test fun onlySearchAndSubscribeTimeoutsHoldOffCallsButNeverAnswers() {
         assertTrue(DISCOVERY_MS in 4000L..5000L)
         for (stage in Stage.entries) for (reason in Reason.entries) {

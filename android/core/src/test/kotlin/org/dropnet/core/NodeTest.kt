@@ -92,6 +92,26 @@ class NodeTest {
         assertEquals(listOf(Sql.CONTACT_BY_ID), log)
     }
 
+    @Test fun aCleanupThatKeepsFailingDoesNotHideTheKeysAlreadyHere() {
+        val peer = Peer("peer", time)
+        val orphan = ByteArray(32) { 7 }
+        peer.db.exec(Sql.META_SET, "pending_receive_key", orphan)
+        var refuse = true
+        val vault = object : KeyVault by peer.vault {
+            override fun delete(name: String) { if (refuse) throw java.io.IOException("busy") else peer.vault.delete(name) }
+        }
+        val node = Node(peer.db, peer.identity, vault, { time.wall }, { time.elapsed })
+        time.advance(Limits.NEW_KEY_HOURS * HOUR_MILLIS)
+        node.inbox.rotate(time.wall)
+        assertEquals(1, node.inbox.announcement(time.wall).size)
+        assertEquals(1, peer.db.query(Sql.KEYS) { it.bytes(0) }.size)
+        assertEquals(1, peer.count("meta", "name = 'pending_receive_key'"))
+        refuse = false
+        node.inbox.rotate(time.wall)
+        assertEquals(2, peer.db.query(Sql.KEYS) { it.bytes(0) }.size)
+        assertEquals(0, peer.count("meta", "name = 'pending_receive_key'"))
+    }
+
     @Test fun aRestartAfterEachRotationWriteKeepsOnlyCommittedKeys() {
         class Interrupted : Error()
         // Marker, vault, insertion, marker removal, transaction commit.

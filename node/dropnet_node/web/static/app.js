@@ -895,7 +895,9 @@ function addView() {
         .addEventListener('close', () => { if (!yes) name.focus(); });
       return;
     }
-    const message = t(`add.${answer.result}`);
+    // The same changed code again: it is saved, and it still waits for confirmation.
+    const blocked = answer.result === 'unchanged' && contact(answer.contact)?.state === 'key_changed';
+    const message = t(blocked ? 'add.key_changed' : `add.${answer.result}`);
     if (answer.contact !== null) {
       flash = message;
       location.hash = `#/contact/${answer.contact}`;

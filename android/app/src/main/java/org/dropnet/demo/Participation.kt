@@ -172,7 +172,14 @@ class Participation private constructor(
             catchUp()
             return it
         }
-        Erase.resume(context)
+        if (Erase.pending(context)) {
+            Erase.resume(context)
+            // The erase cleared every saved choice, also one made while it was pending.
+            main.post {
+                if (participating) prefs.edit().putBoolean("backgroundWanted", background)
+                    .putBoolean("whileOpenWanted", !background).apply()
+            }
+        }
         val identity = runCatching { IdentityStore.loadOrCreate(context) }
         identityProblem = when (identity.exceptionOrNull()) {
             null -> null

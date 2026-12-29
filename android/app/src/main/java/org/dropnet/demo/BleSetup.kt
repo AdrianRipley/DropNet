@@ -31,10 +31,15 @@ internal class BleSetup(private val start: Long) {
         if (firstFrame == null && stage == Stage.FIRST_FRAME) firstFrame = now
     }
 
+    private var short = false
+    // The overall limit can end a search that a slow connection left too little time. That says nothing about the peer.
     val stalled get() = (stage == Stage.SEARCH || stage == Stage.SUBSCRIBE) &&
-        (reason == Reason.STAGE_TIMEOUT || reason == Reason.SETUP_TIMEOUT)
+        (reason == Reason.STAGE_TIMEOUT || reason == Reason.SETUP_TIMEOUT && !short)
 
-    fun failed(why: Reason) { reason = why }
+    fun failed(why: Reason, now: Long? = null) {
+        reason = why
+        short = now != null && now - entered[stage.ordinal] < DISCOVERY_MS
+    }
 
     fun arrived(which: Stage, status: Int, now: Long) {
         val callback = Callback(now, status)
