@@ -6,6 +6,7 @@ import android.app.Activity
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.app.Application
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.BluetoothLeScanner
 import android.bluetooth.le.ScanResult
@@ -30,6 +31,39 @@ internal fun participationMode(settings: Map<String, *>) = when (settings["backg
     else -> ParticipationMode.PAUSED
 }
 
+/** Main thread changes consent. A worker ticket cannot survive Stop, even if
+ * the person starts again before opening storage has finished. */
+internal class ParticipationGate(initial: ParticipationMode, private val permitted: () -> Boolean) {
+    @Volatile var mode = initial
+        private set
+    @Volatile private var generation = 0L
+    var stopNotSaved = false
+        private set
+
+    fun choose(choice: ParticipationMode) {
+        mode = choice
+        generation++
+        if (choice != ParticipationMode.PAUSED) stopNotSaved = false
+    }
+
+    fun stopSaved(saved: Boolean) {
+        if (mode == ParticipationMode.PAUSED) stopNotSaved = !saved
+    }
+
+    fun eligible(backgroundOnly: Boolean = true) =
+        (mode == ParticipationMode.BACKGROUND || !backgroundOnly && mode == ParticipationMode.OPEN) && permitted()
+
+    inner class Start(private val backgroundOnly: Boolean) {
+        private val issued = generation
+        fun allowed() = issued == generation && eligible(backgroundOnly)
+        fun <T : Any> open(load: () -> T): T? = if (allowed()) load().takeIf { allowed() } else null
+    }
+}
+
+/** Retry once. Never infer disk success from the in-memory preference values. */
+internal fun saveStop(write: () -> Boolean): Boolean =
+    runCatching(write).getOrDefault(false) || runCatching(write).getOrDefault(false)
+
 /** Main-thread facade. Node, SQLite, events and all BLE callbacks share the worker looper. */
 class Participation private constructor(
     private val context: Application,
@@ -45,7 +79,7 @@ class Participation private constructor(
     }
     private var peers = BlePeers()
     private var metrics = BleMetrics()
-    private val handoff = ScanHandoff<ScanResult>()
+    private val handoff = ScanHandoff<BluetoothDevice>()
     private val userStopped by lazy { ScanReceiver.userStopped(context) }
     private var calling: ScanRuns.Call? = null
     private var shortCall: BleLink? = null
@@ -66,7 +100,21 @@ class Participation private constructor(
     private var visible = false
     private var service = false
     private var interrupted = prefs.all.let { it["serviceRunning"] == true || it["serviceDenied"] == true }
-    @Volatile private var mode = participationMode(prefs.all)
+    private val gate = ParticipationGate(participationMode(prefs.all)) { missingPermissions().isEmpty() }
+    private val mode get() = gate.mode
+    internal fun eligible() = gate.eligible()
+    override val stopNotSaved get() = gate.stopNotSaved
+
+    override var stopHidden = false
+        private set
+
+    private fun updateNotification() {
+        val hidden = background && !ParticipationService.canNotify(context)
+        if (hidden != stopHidden) {
+            stopHidden = hidden
+            changed()
+        }
+    }
 
     override var radio = Host.Radio.OFF
         private set
@@ -97,11 +145,15 @@ class Participation private constructor(
                 started.remove(activity)
                 if (started.isEmpty() && !activity.isChangingConfigurations) {
                     visible = false
-                    if (!service || !background) refresh() else worker.post { transport?.start(true, false) }
+                    if (!service || !background) refresh() else {
+                        val start = gate.Start(true)
+                        worker.post { if (start.allowed()) transport?.start(true, false) }
+                    }
                 }
             }
             override fun onActivityResumed(activity: Activity) {
                 if (activity !in started) onActivityStarted(activity)
+                updateNotification()
                 worker.post { catchUp() }
             }
             override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
@@ -189,11 +241,12 @@ class Participation private constructor(
         }
     }
 
-    // Keep scan extras and all address handling off the main thread. The scheduler sees only a job id.
+    // Keep scan extras and all address handling off the main thread.
     @Suppress("DEPRECATION")
     internal fun scanned(intent: Intent, received: Long, finish: () -> Unit) {
         worker.post {
             try {
+                metrics.scanWake(received - origin)
                 val current = transport
                 val optedIn = background && prefs.getBoolean("serviceRunning", false)
                 val action = scanAction(Build.VERSION.SDK_INT, optedIn, current != null,
@@ -216,39 +269,43 @@ class Participation private constructor(
                 val now = SystemClock.elapsedRealtime()
                 for (result in results) metrics.sighting(result.seenMillis, received, now)
                 if (shortCall != null) return@post
-                val match = results.firstOrNull { it.usable() && peers.canCall(it.device.address, now) } ?: return@post
-                if (!handoff.offer(match, now)) return@post
-                worker.postDelayed({ handoff.expire(match) }, FRESH_MS)
+                val matches = results.asSequence().filter { it.usable() && peers.canCall(it.device.address, now) }
+                    .map { Candidate(it.device, it.seenMillis) }
+                if (!handoff.offer(matches, now)) return@post
+                val extras = candidateExtras(handoff.candidates)
+                worker.postDelayed({ handoff.expire(now) }, FRESH_MS)
                 if (action == ScanAction.START_SERVICE) {
                     // Keep the broadcast alive until Android accepts the request.
-                    context.startForegroundService(Intent(context, ParticipationService::class.java))
-                } else if (!ScanJob.schedule(context)) event("ble job deferred")
+                    context.startForegroundService(Intent(context, ParticipationService::class.java).putExtras(extras))
+                } else if (!ScanJob.schedule(context, extras)) event("ble job deferred")
             } catch (_: RuntimeException) {
                 event("ble scan failed")
             } finally { finish() }
         }
     }
 
-    internal fun callOnce(job: ScanRuns.Call) {
+    internal fun callOnce(extras: Bundle, job: ScanRuns.Call) {
+        val start = gate.Start(true)
         worker.post {
             if (!job.active) return@post
-            val result = handoff.take()
             try {
-                if (transport != null || shortCall != null || result == null || !result.usable() ||
-                    !background || missingPermissions().isNotEmpty()) return@post
-                val device = result.device
-                if (!peers.canCall(device.address, SystemClock.elapsedRealtime())) return@post
-                val label = peers.label(device.address)
-                val encounter = peers.pauses.Encounter(label, true)
-                val current = open()
+                if (transport != null || shortCall != null || !start.allowed() || userStopped ||
+                    !prefs.getBoolean("serviceRunning", false)) return@post
+                val candidates = handoff.take(extras.candidates())
+                if (candidates.none { it.fresh(SystemClock.elapsedRealtime()) }) return@post
+                val current = start.open(::open) ?: return@post
                 val twoMegabit = runCatching {
                     context.getSystemService(BluetoothManager::class.java)?.adapter?.isLe2MPhySupported == true
                 }.getOrDefault(false)
-                if (!job.active || !result.usable() || !background) return@post
-                val link = BleLink(device, true, worker, current, label, metrics, ::catchUp, { false }, { it.lost() }) { _, outcome, line ->
+                if (!job.active || !start.allowed() || !ParticipationService.canNotify(context)) return@post
+                val now = SystemClock.elapsedRealtime()
+                val device = candidates.firstOrNull { it.fresh(now) && peers.canCall(it.device.address, now) }?.device ?: return@post
+                val label = peers.label(device.address)
+                val encounter = peers.pauses.Encounter(label, true)
+                val link = BleLink(device, true, worker, current, label, metrics, ::catchUp, { false }, { it.lost() }) { ended, outcome, line ->
                     metrics.ended(true, outcome)
                     event(line)
-                    encounter.ended(SystemClock.elapsedRealtime(), outcome, false, Random.nextLong(3000))
+                    encounter.ended(SystemClock.elapsedRealtime(), outcome, false, Random.nextLong(3000), ended.stalledSetup)
                     shortCall = null
                     calling = null
                     main.post { job.done() }
@@ -308,28 +365,43 @@ class Participation private constructor(
     }
 
     override fun participate(on: Boolean, background: Boolean) {
-        mode = when {
+        gate.choose(when {
             !on -> ParticipationMode.PAUSED
             background -> ParticipationMode.BACKGROUND
             else -> ParticipationMode.OPEN
-        }
-        prefs.edit().putBoolean("backgroundWanted", this.background).putBoolean("whileOpenWanted", on && !background).apply {
-            if (!this@Participation.background) {
-                interrupted = false
-                remove("serviceRunning")
-                remove("serviceDenied")
-            }
-        }.apply()
+        })
+        if (!this.background) interrupted = false
         val intent = Intent(context, ParticipationService::class.java)
-        if (this.background && missingPermissions().isEmpty()) {
-            try { context.startForegroundService(intent) } catch (_: RuntimeException) { denied() }
-        } else {
-            worker.post {
+        val startService = eligible()
+        // Start saving immediately even if the worker is opening storage.
+        prefs.edit().putBoolean("backgroundWanted", this.background).putBoolean("whileOpenWanted", on && !background).apply {
+            if (!on || !background) remove("serviceRunning").remove("serviceDenied")
+        }.apply()
+        worker.post {
+            if (!on) {
+                // Commit waits for apply. Force a real edit even on retry, without
+                // overwriting a newer choice. Do this even without a transport.
+                val saved = saveStop {
+                    prefs.edit().putBoolean("stopCheckpoint", !prefs.getBoolean("stopCheckpoint", false)).commit()
+                }
+                if (!saved) event("stop save failed")
+                main.post {
+                    if (!participating) {
+                        gate.stopSaved(saved)
+                        if (!saved) notice(R.string.error_node)
+                        changed()
+                    }
+                }
+            }
+            if (!startService) {
                 handoff.reset()
                 ScanReceiver.stop(context)
                 ScanJob.cancel(context)
+                main.post { if (!eligible()) context.stopService(intent) }
             }
-            context.stopService(intent)
+        }
+        if (startService) {
+            try { context.startForegroundService(intent) } catch (_: RuntimeException) { denied() }
         }
         refresh()
     }
@@ -346,7 +418,7 @@ class Participation private constructor(
         refresh()
     }
 
-    internal fun serviceChanged(active: Boolean) {
+    internal fun serviceChanged(active: Boolean, extras: Bundle? = null) {
         if (active) {
             interrupted = false
             prefs.edit().putBoolean("serviceRunning", true).remove("serviceDenied").apply()
@@ -355,13 +427,15 @@ class Participation private constructor(
             if (visible) notice(R.string.service_denied)
         }
         service = active
-        refresh()
+        refresh(extras)
     }
 
-    private fun refresh() {
+    private fun refresh(extras: Bundle? = null) {
+        updateNotification()
         val enabled = participating && (visible || (background && service))
         val listen = background && service
         val foreground = visible
+        val start = gate.Start(listen)
         val missing = participating && missingPermissions().isNotEmpty()
         radio = when {
             participating && missing -> Host.Radio.NO_PERMISSION
@@ -374,15 +448,17 @@ class Participation private constructor(
                 stopTransport()
                 return@post
             }
+            if (!start.allowed()) return@post
             shortCall?.stop()
             runCatching {
-                val current = open()
+                val current = start.open(::open) ?: return@post
                 if (transport == null) {
                     transport = BleTransport(context, worker, current, schedule, peers, metrics, ::arm, ::catchUp, ::radioChanged, ::event)
                     if (!prefs.edit().putBoolean("scanning", true).commit()) event("scan quota save failed")
                 } else radioChanged(lastRadio)
+                if (!start.allowed()) return@post
                 transport!!.start(listen, foreground)
-                if (listen) handoff.take()?.let { transport?.matches(listOf(it)) }
+                if (listen) transport?.recovered(handoff.take(extras.candidates()))
                 arm()
             }.onFailure {
                 stopTransport()
