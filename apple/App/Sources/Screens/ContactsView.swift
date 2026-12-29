@@ -167,11 +167,14 @@ struct ContactView: View {
                     .background(person.state == .keyChanged ? Color("RainEmber") : Color.clear, in: RoundedRectangle(cornerRadius: 16))
                     #endif
                 } footer: {
-                    switch person.state {
-                    case .verified: Text("Messages are locked for the key that you verified.")
-                    case .pending: Text("This code arrived in a way that others could have changed. Compare the safety number before writing.")
-                    case .keyChanged: Text("A different code came with this name. It can be a new installation of your contact, or somebody else.")
+                    Group {
+                        switch person.state {
+                        case .verified: Text("Messages are locked for the key that you verified.")
+                        case .pending: Text("This code arrived in a way that others could have changed. Compare the safety number before writing.")
+                        case .keyChanged: Text("A different code came with this name. It can be a new installation of your contact, or somebody else.")
+                        }
                     }
+                    .foregroundStyle(Color("RainText"))
                 }
                 .listRowBackground(person.state == .keyChanged ? Color("RainEmber") : Color("RainSheet"))
                 Section {

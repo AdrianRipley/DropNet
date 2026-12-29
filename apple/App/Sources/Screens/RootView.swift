@@ -143,7 +143,7 @@ private struct WideLayout: View {
                 }
             }
             #if os(macOS)
-            .tint(Color("RainOutgoing")) // the chosen row, whose words are white
+            .tint(Color("AccentColor")) // the chosen row: the system darkens it and writes on it in white
             #endif
             .scrollContentBackground(.hidden)
             .background(Color("RainSheet").ignoresSafeArea())
