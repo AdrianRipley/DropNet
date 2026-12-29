@@ -150,6 +150,31 @@ original sender per 100 generated messages by hour end. Low counts and
 zero sample variance cannot establish equivalence. All intervals concern
 random seeds only.
 
+**Movement alone.** The [architecture comparison](../docs/ARCHITECTURE.md#where-a-carrier-helps)
+pairs `mobile` with `fixed` on the same exploration seeds. Both add the same
+two carriers and 60 visits. Only the group assignment changes. This is a
+separate exploratory contrast. The standard exploration summary compares
+each of these two rules with `base` and covers 15 contrasts (720 comparisons).
+
+For the single movement contrast the 95% family covers 2 setup failure
+rates × 3 densities × (3 clean + 5 hostile metrics) = 48 comparisons. For
+each seed subtract fixed from mobile. The interval is the mean difference
+± 3.644055 times the sample standard deviation of the differences divided
+by √30 (two-sided Student t with 29 degrees of freedom). In sparse, clean
+traffic the change in delivery at 20% failure was **+11.83 percentage points**
+(7.47 to 16.20). At 50% failure it was **+4.17** (−0.23 to 8.56), consistent
+with no change. Reproduce these two rows from `simulator/scripts/`.
+
+```sh
+python3 -B -c '
+import policy_trial as p
+for f in (.2, .5):
+    m, b = ([p.run(s, "sparse", f, p.EXPLORE[k], False)
+             for s in p.SEEDS["explore"]] for k in ("mobile", "fixed"))
+    print(f, p.critical(30, 48), p.paired(m, b, "delivery_pct", p.critical(30, 48)))
+'
+```
+
 `delivery_pct` counts delivery by the end of the hour. `wait_s` averages
 time to delivery capped at 1,800 seconds across all messages, assigning the
 cap to missing deliveries. All messages have at least that much follow-up.

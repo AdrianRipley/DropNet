@@ -226,7 +226,9 @@ class ReviewTest(unittest.TestCase):
         a, b, to_b, to_a = self.pair()
         other = self.node('c')
         b.add_contact('a', other.me.code(), True)
-        b.add_contact('a', a.me.code(), True)  # scanned in person, the right one
+        _, restored = b.add_contact('a', a.me.code(), True)
+        self.assertEqual(ContactState.KEY_CHANGED, restored.state)
+        self.assertTrue(b.verify(to_a, restored.shown_key))
         self.assertEqual(ContactState.VERIFIED, b.contacts()[0].state)
 
     # 9. Memory of delivered ids

@@ -256,6 +256,24 @@ class LifeTest(Case):
         self.assertEqual({link.state for link in program.links()}, {'off'})
         await task
 
+    async def test_address_privacy_warning_on_start_and_resume(self):
+        program = self.program(start=True)
+        warnings = []
+        program.on_warning = warnings.append
+        await self.running(program)
+        await until(lambda: all(link.state == 'on' for link in program.links()))
+        privacy = program._links[LinkKind.BLUETOOTH].options['on_privacy']
+        privacy(False)
+        privacy(False)
+        self.assertEqual(warnings, ['banner.privacyOff'])
+        self.assertEqual(views.state(program)['privacyWarning'], warnings[0])
+        privacy(True)
+        self.assertIsNone(program.privacy_warning)
+        privacy(None)
+        self.assertEqual(warnings[-1], 'banner.privacyUnknown')
+        await program.set_running(False)
+        self.assertIsNone(program.privacy_warning)
+
     async def test_only_the_computer_that_is_always_on_switches_the_radio_on(self):
         for always_on in (False, True):
             program = self.program(always_on=always_on, port=4000, peers=(('10.0.0.1', 5000),), loopback=True)

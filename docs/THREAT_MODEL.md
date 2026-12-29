@@ -74,12 +74,16 @@ bytes and receipt matches. HELLO exposes an hour, inventory size class,
 room and a digest. The nonces are public. A candidate inventory can be
 compared and a neighbour can ask about particular copies. A rotating address,
 randomised expiry, shuffling and delayed receipts cannot prevent correlation.
+A Bluetooth address can also stay fixed. BlueZ defaults to address privacy off
+in its [sample configuration](https://raw.githubusercontent.com/bluez/bluez/master/src/main.conf).
+See the [Linux options](../node/README.md#address-privacy-and-incoming-calls).
 A continuous observer may infer when a device writes or receives. Storage replies
 are independent of private opening, but timing can still vary.
 
 **Protection from a wrong contact.** A substituted code can pin the wrong
 keys. [Check both codes](GUIDE.md#adding-a-person). A changed code blocks
-new sends until explicit confirmation. Even after local cancellation,
+new sends until explicit confirmation, even when the earlier code returns
+by paste or in-person scan. Even after local cancellation,
 earlier copies may still reach whoever holds the old keys.
 
 **Compromise, revocation and erasure.** An unlocked or compromised endpoint
@@ -118,6 +122,11 @@ neighbours. Process restarts can clear quotas. A peer can occupy incoming
 slots, force repeated comparisons or monopolise a small carrier's single
 link. Bounded attempts cannot guarantee space, airtime, CPU, flash lifetime
 or energy for a particular sender. Jamming can stop communication entirely.
+A flood can [displace every earlier carried copy](STORE_PROTECTION.md)
+while locally written ones stay available for retry. A neighbour that
+recognises the load may infer local authorship from the surviving offers,
+including their number, sizes and expiry hours. Random offer order does
+not hide this difference. Other arrivals can weaken the inference.
 Even useful extra contacts can [spread more junk](ARCHITECTURE.md#where-a-carrier-helps).
 
 **Trusted time.** Bad clocks can expire copies early, retain them too long

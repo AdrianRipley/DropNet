@@ -115,6 +115,13 @@ class Link:
         await tx.subscribe(self.notified)
         self.write = self.central_writer(rx)
 
+    async def advertise(self):
+        ad = AdvertisingData([(AdvertisingData.FLAGS, b'\x06'),
+                              (AdvertisingData.COMPLETE_LIST_OF_128_BIT_SERVICE_CLASS_UUIDS,
+                               UUID(self.profile.service).to_bytes())])
+        await self.device.start_advertising(advertising_data=bytes(ad))
+        print('Bumble advertising', self.profile.service)
+
     async def peripheral(self):
         p = self.profile
         ready = asyncio.get_running_loop().create_future()
@@ -142,11 +149,7 @@ class Link:
         tx.on('subscription', subscribe)
         self.device.add_service(gatt.Service(p.service, [rx, tx]))
         self.device.on('connection', lambda _: print('Bumble connected as peripheral'))
-        ad = AdvertisingData([(AdvertisingData.FLAGS, b'\x06'),
-                              (AdvertisingData.COMPLETE_LIST_OF_128_BIT_SERVICE_CLASS_UUIDS,
-                               UUID(p.service).to_bytes())])
-        await self.device.start_advertising(advertising_data=bytes(ad))
-        print('Bumble advertising', p.service)
+        await self.advertise()
         connection = await ready
         self.set_mtu(connection.att_mtu)
         self.write = lambda data: self.device.notify_subscriber(connection, tx, data)

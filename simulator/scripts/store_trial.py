@@ -24,6 +24,8 @@ CASES = LOAD + ('bridge', 'crowd', 'return', 'traveller')
 RULES = ('base', 'reserve', 'slow', 'random', 'variety')
 METRICS = ('admitted', 'survive', 'out', 'new_out', 'givers_out')
 SEEDS = range(7100, 7130)
+BATCHES = (1, 2, 4, 8, 64)
+LOCAL = 5
 
 
 def visits(case, seed):
@@ -71,7 +73,9 @@ def allowed(rule, size, mine, stores):
 
 
 def victim(groups, via, now, rng):
-    """Ascending (arrival, index) within each giver. No local writes in these traces."""
+    """Ascending (arrival, index) within each giver. Local writes have no giver group."""
+    if not groups:
+        return None
     minimum, cutoff = policy.eviction(max(map(len, groups.values())), len(groups.get(via, ())), now)
     if rng is None:
         return min((items[0] for items in groups.values()
@@ -104,7 +108,7 @@ class Holding:
     def carry(self, key, via):
         now = key[0]
         if self.store is not None:
-            accepted = self.store.carry(envelope(key), via, now, 'other')
+            accepted = self.store.carry(envelope(key), via, now, 'own' if via is None else 'other')
         if len(self.live) == PHONE.envelopes:
             old = victim(self.groups, via, now, self.rng)
             if old is None:
@@ -119,7 +123,8 @@ class Holding:
                 self.remembered.append(old)
         if self.store is not None and not accepted:
             raise RuntimeError('SQLite refused an expected copy')
-        self.groups.setdefault(via, []).append(key)
+        if via is not None:
+            self.groups.setdefault(via, []).append(key)
         self.live[key] = via
         if self.full is None and len(self.live) == PHONE.envelopes:
             self.full = now
@@ -193,15 +198,22 @@ def probe(holding, seed, variety):
     return [keys[k] for k in receiver.carry]
 
 
-def run(case, seed, rule, store=None):
+def run(case, seed, rule, store=None, batch=None):
     trial = Holding(rule, seed, store)
     initial = 1792 if case == 'return' else 600
     for i in range(initial):
         trial.carry((0, i), f'prior{i % 20}')
+    if batch is not None:
+        if case not in LOAD or rule != 'base' or batch not in BATCHES:
+            raise ValueError('batch study requires a baseline load case')
+        for i in range(LOCAL):
+            trial.carry((0, initial + i), None)
     good = set()
     attempted = bad = demand = 0
     by_label = Counter()
     for now, via, supply, honest in visits(case, seed):
+        if batch is not None and not honest:
+            supply = batch
         tried, added = trial.receive(now, via, supply)
         attempted += tried
         if honest:
@@ -211,12 +223,19 @@ def run(case, seed, rule, store=None):
         else:
             bad += added
     admitted = sum(by_label.values())
-    original = sum(t == 0 for t, _ in trial.live)
+    own = {key for key, label in trial.live.items() if label is None}
+    original = sum(t == 0 for t, _ in trial.live) - len(own)
     fresh = sum(t in good for t, _ in trial.live)
     result = dict(seed=seed, initial=initial, demand=demand, admitted=admitted, least=min(by_label.values()),
                   original=original, fresh=fresh, survive=original + fresh, size=len(trial.live),
-                  junk=len(trial.live) - original - fresh, load_admitted=bad, attempts=attempted,
-                  evictions=initial + admitted + bad - len(trial.live), full_ms=trial.full)
+                  junk=len(trial.live) - original - fresh - len(own), load_admitted=bad, attempts=attempted,
+                  evictions=initial + (LOCAL if batch else 0) + admitted + bad - len(trial.live), full_ms=trial.full)
+    if batch is not None:
+        taken = probe(trial, seed, False)
+        result.update(own=len(own),
+                      original_out=sum(t == 0 and i < initial for t, i in taken),
+                      new_out=sum(t in good for t, _ in taken), own_out=len(own.intersection(taken)))
+        return result
     output = {}
     for name in (rule, 'variety') if rule == 'base' else (rule,):
         taken = probe(trial, seed, name == 'variety')
@@ -227,11 +246,22 @@ def run(case, seed, rule, store=None):
     return output
 
 
-def yardstick(case, seed):
+def yardstick(case, seed, batch=None):
     with tempfile.TemporaryDirectory() as folder:
         store = Store(Path(folder) / 'trial.db', PHONE, None, True, None)
         with closing(store.db), store.transaction():
-            return run(case, seed, 'base', store)
+            return run(case, seed, 'base', store, batch)
+
+
+def pressure(case, batch):
+    """Five local writes plus the original load trace with a smaller or full batch."""
+    rows = [yardstick(case, seed, batch) if seed == SEEDS[0] else run(case, seed, 'base', batch=batch)
+            for seed in SEEDS]
+    means = {k: statistics.fmean(r[k] for r in rows) for k in rows[0] if k not in ('seed', 'full_ms')}
+    hashes = base.source_hashes(Path(__file__).resolve(), base.ROOT.parent / 'node/dropnet_node/store.py')
+    return dict(schema=1, case=case, batch=batch, local=LOCAL, python=sys.version.split()[0],
+                sqlite=sqlite3.sqlite_version, sha256=hashes, seeds=list(SEEDS), sqlite_seeds=[SEEDS[0]],
+                runs=rows, means=means, none_left=sum(not r['original'] for r in rows))
 
 
 def campaign(case):
@@ -261,5 +291,9 @@ def campaign(case):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('case', choices=CASES)
+    parser.add_argument('--batch', type=int, choices=BATCHES, help='baseline with five local writes, load cases only')
     args = parser.parse_args()
-    print(json.dumps(campaign(args.case), sort_keys=True, allow_nan=False))
+    if args.batch and args.case not in LOAD:
+        parser.error('--batch requires a load case')
+    result = pressure(args.case, args.batch) if args.batch else campaign(args.case)
+    print(json.dumps(result, sort_keys=True, allow_nan=False))
