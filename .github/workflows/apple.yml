@@ -30,6 +30,7 @@ jobs:
     uses: ./.github/workflows/changes.yml
     with:
       paths: apple protocol LICENSE
+      short_on_branches: true
 
   core:
     needs: inputs
@@ -148,10 +149,19 @@ jobs:
       - name: Open every screen with invented content
         env:
           DESTINATION: ${{ matrix.destination }}
+          # A push to a work branch leaves out five languages. Before a merge, start this workflow by hand on the
+          # branch: it opens every language, and the main branch then does not repeat it.
+          SHORT: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/work/') }}
         timeout-minutes: 65 # a limit of the step keeps the pictures, that of the job does not
         run: |
+          options=()
+          if [[ $SHORT == true ]]; then
+            for language in Italian French Spanish German Portuguese; do # large text is in Italian and stays
+              options+=("-skip-testing:DropNetUITests/ScreensTest/test$language")
+            done
+          fi
           xcodebuild test -project DropNet.xcodeproj -scheme DropNet -destination "$DESTINATION" \
-            -derivedDataPath output/build -resultBundlePath output/screens.xcresult -quiet
+            -derivedDataPath output/build -resultBundlePath output/screens.xcresult -quiet ${options[@]+"${options[@]}"}
       - name: Say why a test failed
         if: failure()
         run: xcrun xcresulttool get test-results summary --path output/screens.xcresult

@@ -11,6 +11,10 @@ on:
         description: Check only these inputs, even on main. Skip tag replays.
         type: boolean
         default: false
+      short_on_branches:
+        description: Pushes to work branches run fewer checks, so they cannot stand in for those of the main branch.
+        type: boolean
+        default: false
     outputs:
       run:
         value: ${{ jobs.changes.outputs.run }}
@@ -37,6 +41,8 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           INPUTS: ${{ inputs.paths }}
           NARROW: ${{ inputs.narrow }}
+          SHORT_ON_BRANCHES: ${{ inputs.short_on_branches }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           read -ra paths <<< "$INPUTS"
           if [[ $NARROW != true ]]; then paths+=(.github .gitattributes); fi
@@ -55,6 +61,10 @@ jobs:
             # A newer push can cancel an earlier build. Include the branch's earlier changes.
             elif { [[ $NARROW == true && $BASE =~ ^0+$ ]] || unchanged "$BASE"; } &&
                  fork=$(git merge-base "origin/$DEFAULT_BRANCH" "$GITHUB_SHA") && unchanged "$fork"; then
+              run=false
+            fi
+            # The same files are not checked twice, as after a merge. Tags always run.
+            if [[ $run == true && $GITHUB_REF == refs/heads/* && $(python3 .github/ci/passed.py) == true ]]; then
               run=false
             fi
           fi

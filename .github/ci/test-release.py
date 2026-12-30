@@ -119,6 +119,56 @@ esac
                 redirect_stdout(output), self.assertRaises(ValueError):
             runpy.run_path(str(ci / "audit.py"), run_name="__main__")
 
+    def test_already_passed(self):
+        def git(*words):
+            return subprocess.check_output(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                                            "-c", "commit.gpgsign=false", *words], cwd=self.work, text=True).strip()
+        git("init", "-q", "-b", "main")
+        git("commit", "-q", "--allow-empty", "-m", "base")
+        git("switch", "-q", "-c", "work/a")
+        (self.work / "file").write_text("new")
+        git("add", "file")
+        git("commit", "-q", "-m", "change")
+        branch = git("rev-parse", "HEAD")
+        git("switch", "-q", "main")
+        git("merge", "-q", "--no-ff", "-m", "merge", "work/a")
+        merge = git("rev-parse", "HEAD")
+        (self.work / "file").write_text("newer")
+        git("commit", "-q", "-am", "later")
+        later = git("rev-parse", "HEAD")
+        passed = runpy.run_path(str(ci / "passed.py"))["passed"]
+        cwd = os.getcwd()
+        self.addCleanup(os.chdir, cwd)
+        os.chdir(self.work)
+
+        def ask(sha, event="push", short="false", ref="refs/heads/main", head="work/a", jobs=("success",), total=None,
+                result="success"):
+            def api(path):
+                if "/jobs?" in path:
+                    return {"total_count": total or len(jobs), "jobs": [{"conclusion": job} for job in jobs]}
+                self.assertIn("/workflows/apple.yml/runs?", path)
+                run = {"id": 1, "event": event, "head_branch": head, "html_url": "found",
+                       "conclusion": result}
+                return {"workflow_runs": [run] if f"head_sha={branch}&" in path else []}
+            return passed({"GITHUB_REPOSITORY": "o/r", "DEFAULT_BRANCH": "main", "GITHUB_SHA": sha, "GITHUB_REF": ref,
+                           "GITHUB_WORKFLOW_REF": "o/r/.github/workflows/apple.yml@refs/heads/main",
+                           "SHORT_ON_BRANCHES": short}, api) == "found"
+
+        self.assertTrue(ask(merge))
+        self.assertTrue(ask(branch))
+        self.assertFalse(ask(later))
+        self.assertFalse(ask(merge, event="pull_request"))
+        self.assertFalse(ask(merge, short="true"))
+        self.assertTrue(ask(merge, short="true", event="workflow_dispatch"))
+        self.assertTrue(ask(merge, short="true", head="main"))
+        self.assertTrue(ask(merge, short="true", ref="refs/heads/work/a"))
+        self.assertTrue(ask(merge, jobs=("success", "failure")))
+        self.assertFalse(ask(merge, jobs=("success", "skipped")))
+        self.assertFalse(ask(merge, jobs=("success", "cancelled")))
+        self.assertFalse(ask(merge, total=101))
+        self.assertFalse(ask(merge, result="cancelled"))
+        self.assertFalse(ask(merge, result=None))
+
 
 if __name__ == "__main__":
     unittest.main()
